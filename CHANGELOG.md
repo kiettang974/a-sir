@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.3 (2026-11-29)
+
+- Ngăn các nút và nhãn sơ đồ bị chồng lấn; tự yêu cầu AI sửa tối đa ba lượt và báo lỗi nếu bố cục vẫn chưa hợp lệ.
+
 ## v0.6.2 (2026-11-29)
 
 - Sửa lỗi bản cài Windows mở sai địa chỉ localhost khi không chạy dev server.

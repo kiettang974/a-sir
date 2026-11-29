@@ -1090,6 +1090,24 @@ pub fn generate_with_glossary(
         let detail = previous_errors.join("; ");
         return Err(DiagramError::InvalidDiagram(detail));
     };
+    if !diagram.ve_elements.is_empty()
+        && remaining_issues
+            .iter()
+            .any(|issue| issue.starts_with("nodes '") || issue.starts_with("labels in nodes '"))
+    {
+        return Err(DiagramError::InvalidDiagram(format!(
+            "Sơ đồ còn các nút hoặc nhãn chồng lấn sau {MAX_REPAIR_ROUNDS} lượt tự sửa: {}",
+            remaining_issues
+                .iter()
+                .filter(|issue| {
+                    issue.starts_with("nodes '") || issue.starts_with("labels in nodes '")
+                })
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        )));
+    }
     diagram.review_notes = remaining_issues;
     diagram.strategy = strategy_tag.or(diagram.strategy);
     diagram.uncertainty_mode = uncertainty_tag;

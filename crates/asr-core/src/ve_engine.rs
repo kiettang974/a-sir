@@ -4581,6 +4581,38 @@ fn lint_scene(
         .filter(|h| is_shape_t(&h.t) && !h.ghost && !h.under && !h.id.contains('~'))
         .collect();
 
+    // Independent nodes must not occupy the same area. Fully nested shapes are
+    // intentional (frames, swimlanes and containers), so only report substantial
+    // overlap when neither node contains the other.
+    for (i, a) in than.iter().enumerate() {
+        for b in than.iter().skip(i + 1) {
+            if a.w <= 0.0 || a.h <= 0.0 || b.w <= 0.0 || b.h <= 0.0 {
+                continue;
+            }
+            let a_contains_b = a.x <= b.x + 2.0
+                && a.y <= b.y + 2.0
+                && a.x + a.w >= b.x + b.w - 2.0
+                && a.y + a.h >= b.y + b.h - 2.0;
+            let b_contains_a = b.x <= a.x + 2.0
+                && b.y <= a.y + 2.0
+                && b.x + b.w >= a.x + a.w - 2.0
+                && b.y + b.h >= a.y + a.h - 2.0;
+            if a_contains_b || b_contains_a {
+                continue;
+            }
+            let common = overlap_area((a.x, a.y, a.w, a.h), (b.x, b.y, b.w, b.h));
+            let smaller = (a.w * a.h).min(b.w * b.h);
+            if smaller > 0.0 && common / smaller >= 0.30 {
+                errors.push(format!(
+                    "nodes '{}' and '{}' overlap by {:.0}% of the smaller node; move them apart",
+                    a.id,
+                    b.id,
+                    common / smaller * 100.0
+                ));
+            }
+        }
+    }
+
     for ar in lint_arrows {
         let dai: f64 = ar
             .pts
@@ -4765,6 +4797,22 @@ fn lint_scene(
         .filter(|e| e.el_type == "text" && e.container_id.is_none())
         .collect();
     let all_text: Vec<&SceneEl> = scene.iter().filter(|e| e.el_type == "text").collect();
+    for (i, a) in all_text.iter().enumerate() {
+        for b in all_text.iter().skip(i + 1) {
+            if a.container_id.is_none() || a.container_id == b.container_id {
+                continue;
+            }
+            let common = overlap_area((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+            let smaller = (a.width * a.height).min(b.width * b.height);
+            if smaller > 0.0 && common / smaller >= 0.18 {
+                errors.push(format!(
+                    "labels in nodes '{}' and '{}' overlap; move the nodes apart or shorten the labels",
+                    a.container_id.as_deref().unwrap_or("?"),
+                    b.container_id.as_deref().unwrap_or("?")
+                ));
+            }
+        }
+    }
     let mut seen_pairs: HashSet<(&str, &str)> = HashSet::new();
     for f in &free {
         for o in &all_text {

@@ -233,6 +233,8 @@ type AiCleanCallbacks = {
   openContext: () => void;
   openSummary: () => void;
   onSaved: (path: string) => void;
+  onPlayAt: (time: string) => void;
+  player: HTMLElement;
   flow: RecordFlowNav;
 };
 
@@ -241,7 +243,20 @@ type SavedAiClean = {
   savedFileName: string;
   providerName: string;
   usedContext: boolean;
+  cleanedText?: string;
 };
+
+function replaceCleanedLine(text: string, edit: AiCleanEdit, next: string): string {
+  const lines = text.split(/\r?\n/);
+  let index = edit.time
+    ? lines.findIndex((line) => line.startsWith(`[${edit.time} -->`))
+    : -1;
+  if (index < 0) index = edit.line - 1;
+  if (index < 0 || index >= lines.length) return text;
+  const prefix = lines[index].match(/^(\[[^\]]+\]\s*)/)?.[1] ?? "";
+  lines[index] = `${prefix}${next}`;
+  return lines.join("\n");
+}
 
 const savedCleanCache = new Map<number, SavedAiClean>();
 const runningCleanJobs = new Set<number>();
@@ -332,16 +347,96 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
                 el(
                   "div",
                   { className: "clean-diff-head" },
-                  el("span", {
-                    className: "model-badge",
+                  el("button", {
+                    type: "button",
+                    className: "model-badge clean-diff-time",
                     textContent: edit.time ? `${edit.time} · Dòng ${edit.line}` : `Dòng ${edit.line}`,
+                    title: edit.time ? `Nghe lại từ ${edit.time}` : "Không có mốc thời gian để phát lại",
+                    disabled: !edit.time,
+                    onclick: () => { if (edit.time) cb.onPlayAt(edit.time); },
                   }),
                   edit.reason
                     ? el("span", { className: "clean-diff-reason", textContent: edit.reason })
                     : null,
                 ),
-                el("p", { className: "clean-diff-old", textContent: edit.original }),
-                el("p", { className: "clean-diff-new", textContent: edit.suggested }),
+                el("p", {
+                  className: "clean-diff-old clean-diff-replayable",
+                  textContent: edit.original,
+                  title: edit.time ? `Bấm để nghe lại từ ${edit.time}` : "Không có mốc thời gian để phát lại",
+                  role: edit.time ? "button" : undefined,
+                  tabIndex: edit.time ? 0 : undefined,
+                  onclick: () => { if (edit.time) cb.onPlayAt(edit.time); },
+                  onkeydown: (event: KeyboardEvent) => {
+                    if (edit.time && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      cb.onPlayAt(edit.time);
+                    }
+                  },
+                }),
+                (() => {
+                  const suggested = el("p", {
+                    className: "clean-diff-new clean-diff-editable",
+                    textContent: edit.suggested || "(đã loại bỏ)",
+                    title: "Bấm để chỉnh sửa câu đã làm sạch",
+                    role: "button",
+                    tabIndex: 0,
+                  });
+                  const beginEdit = () => {
+                    if (!edit.suggested) return;
+                    const input = el("textarea", {
+                      className: "field clean-diff-editor",
+                      rows: Math.max(2, Math.min(5, Math.ceil(edit.suggested.length / 100))),
+                      value: edit.suggested,
+                      ariaLabel: `Chỉnh sửa câu tại dòng ${edit.line}`,
+                    }) as HTMLTextAreaElement;
+                    suggested.replaceWith(input);
+                    input.focus();
+                    input.setSelectionRange(input.value.length, input.value.length);
+                    let saving = false;
+                    const save = async () => {
+                      if (saving) return;
+                      saving = true;
+                      const next = input.value.replace(/\s+/g, " ").trim();
+                      if (!next || next === edit.suggested || !saved.cleanedText) {
+                        renderSaved(saved);
+                        return;
+                      }
+                      const cleanedText = replaceCleanedLine(saved.cleanedText, edit, next);
+                      const updated = { ...saved, cleanedText };
+                      const { cleanedText: _text, ...meta } = updated;
+                      try {
+                        const path = await invoke<string>("save_ai_clean", { id: jobId, cleanedText, meta });
+                        edit.suggested = next;
+                        saved.cleanedText = cleanedText;
+                        saved.savedFileName = path.split(/[/\\\\]/).pop() ?? path;
+                        savedCleanCache.set(jobId, saved);
+                        renderSaved(saved);
+                      } catch (e) {
+                        input.setCustomValidity(`Không lưu được: ${e}`);
+                        input.reportValidity();
+                        saving = false;
+                      }
+                    };
+                    input.addEventListener("blur", () => { void save(); }, { once: true });
+                    input.addEventListener("keydown", (event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        renderSaved(saved);
+                      } else if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        input.blur();
+                      }
+                    });
+                  };
+                  suggested.addEventListener("click", beginEdit);
+                  suggested.addEventListener("keydown", (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      beginEdit();
+                    }
+                  });
+                  return suggested;
+                })(),
               ),
             ),
           );
@@ -355,6 +450,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
         textContent: `${saved.savedFileName} · ${saved.providerName}${saved.usedContext ? " · có dùng tài liệu kèm" : ""}`,
       }),
       diffNodes,
+      cb.player,
     );
   };
 
@@ -491,11 +587,13 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
         savedFileName: "",
         providerName: pName,
         usedContext: useContext,
+        cleanedText: proposal.cleanedText,
       };
+      const { cleanedText: _text, ...meta } = saved;
       const savedPath = await invoke<string>("save_ai_clean", {
         id: jobId,
         cleanedText: proposal.cleanedText,
-        meta: saved,
+        meta,
       });
       saved.savedFileName = savedPath.split(/[/\\]/).pop() ?? savedPath;
       savedCleanCache.set(jobId, saved);
@@ -539,10 +637,14 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
     syncView();
   } else {
     renderHead(false);
-    invoke<SavedAiClean | null>("load_ai_clean", { id: jobId })
-      .then((diskSaved) => {
+    Promise.all([
+      invoke<SavedAiClean | null>("load_ai_clean", { id: jobId }),
+      invoke<string | null>("read_ai_cleaned", { id: jobId }),
+    ])
+      .then(([diskSaved, cleanedText]) => {
         if (!pane.isConnected) return;
         if (diskSaved && Array.isArray(diskSaved.edits)) {
+          diskSaved.cleanedText = cleanedText ?? undefined;
           savedCleanCache.set(jobId, diskSaved);
           renderSaved(diskSaved);
         } else {

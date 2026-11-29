@@ -162,6 +162,15 @@ impl Transcript {
         Ok(path)
     }
 
+    pub fn read_ai_cleaned(&self) -> Result<Option<String>, String> {
+        let path = self.sidecar("_ai_fixed", "txt");
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("không đọc được {}: {e}", path.display())),
+        }
+    }
+
     pub fn save_ai_clean_meta(&self, meta: &Value) -> Result<(), String> {
         save_atomic(
             &self.sidecar("_ai_fixed", "json"),

@@ -1,6 +1,6 @@
 [package]
 name = "asr-studio"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 
 [build-dependencies]
@@ -10,7 +10,7 @@ tauri-build = { version = "=2.7.6", features = [] }
 asr-core = { path = "../crates/asr-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "=2.12.7", features = ["protocol-asset"] }
+tauri = { version = "=2.12.7", features = ["protocol-asset", "custom-protocol"] }
 tauri-plugin-clipboard-manager = "=2.5.0"
 tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-opener = "=2.7.3"

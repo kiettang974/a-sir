@@ -1500,6 +1500,8 @@ function rightPane(): HTMLElement {
         readerNote = `Đã lưu bản làm sạch: ${baseName(path)} (cùng thư mục với bản gốc).`;
         render();
       },
+      onPlayAt: (time) => void playReaderAt(job.id, parseTimestampSeconds(time)),
+      player: readerPlayerDock,
       flow: flowNavFor(job),
     });
   }

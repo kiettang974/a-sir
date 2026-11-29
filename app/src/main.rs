@@ -635,6 +635,11 @@ fn load_ai_clean(app: State<App>, id: u64) -> Result<Option<serde_json::Value>, 
 }
 
 #[tauri::command]
+fn read_ai_cleaned(app: State<App>, id: u64) -> Result<Option<String>, String> {
+    app.runner.transcript(id)?.read_ai_cleaned()
+}
+
+#[tauri::command]
 async fn summarize_job(
     app: State<'_, App>,
     id: u64,
@@ -1225,6 +1230,7 @@ fn main() {
             preview_ai_clean,
             save_ai_clean,
             load_ai_clean,
+            read_ai_cleaned,
             save_note,
             load_note,
             sync_note_glossary,

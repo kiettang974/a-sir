@@ -485,9 +485,56 @@ fn ghost_box(x: f64, y: f64, w: f64, h: f64, text: &str, size: f64, color: &str)
     })
 }
 
+fn normalize_element_type(e: &Value) -> Value {
+    let Some(obj) = e.as_object() else {
+        return e.clone();
+    };
+    let declared = str_at(e, "t")
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| str_at(e, "type"))
+        .or_else(|| str_at(e, "macro"))
+        .or_else(|| str_at(e, "kind"));
+    let inferred = if e.get("from").is_some() && e.get("to").is_some() {
+        Some("arrow")
+    } else if e.get("points").is_some() || e.get("pts").is_some() {
+        Some("line")
+    } else if ["x", "y", "w", "h", "text"]
+        .iter()
+        .all(|key| e.get(key).is_some())
+    {
+        Some("box")
+    } else if ["x", "y", "text"].iter().all(|key| e.get(key).is_some()) {
+        Some("text")
+    } else {
+        None
+    };
+    let Some(name) = declared
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .or(inferred)
+    else {
+        return e.clone();
+    };
+    let canonical = match name {
+        "rect" | "rectangle" | "rounded-rectangle" | "roundedRectangle" => "box",
+        "rhombus" | "decision" => "diamond",
+        "connector" => "arrow",
+        "label" => "text",
+        other => other,
+    };
+    if str_at(e, "t") == Some(canonical) {
+        return e.clone();
+    }
+    let mut normalized = obj.clone();
+    normalized.insert("t".into(), json!(canonical));
+    Value::Object(normalized)
+}
+
 fn expand_all(els: &[Value], icons: &HashMap<String, Value>) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
-    for (i, e) in els.iter().enumerate() {
+    for (i, original) in els.iter().enumerate() {
+        let normalized = normalize_element_type(original);
+        let e = &normalized;
         let t = str_at(e, "t").unwrap_or("");
         match t {
             "box" | "ellipse" | "diamond" | "arrow" | "line" | "text" | "anchor" | "raw"
@@ -4258,7 +4305,8 @@ fn compile_scene(
                 }
 
                 let short_vertical = !tu_do && !ngang && tong < th + 28.0;
-                if tu_do || short_vertical {
+                let short_label = !tu_do && ngang && tong < tw + 28.0;
+                if tu_do || short_vertical || short_label {
                     let dx = e
                         .get("labelDx")
                         .and_then(Value::as_f64)
@@ -4273,11 +4321,61 @@ fn compile_scene(
                         } else {
                             0.0
                         });
+                    let (label_x, label_y) = if short_label {
+                        let endpoints = [
+                            str_at(e, "from").and_then(|id| hinh.get(id)),
+                            str_at(e, "to").and_then(|id| hinh.get(id)),
+                        ];
+                        let top = endpoints
+                            .iter()
+                            .flatten()
+                            .map(|shape| shape.y)
+                            .reduce(f64::min)
+                            .unwrap_or_else(|| {
+                                pts.iter()
+                                    .map(|point| point.1)
+                                    .fold(f64::INFINITY, f64::min)
+                            });
+                        let bottom = endpoints
+                            .iter()
+                            .flatten()
+                            .map(|shape| shape.y + shape.h)
+                            .reduce(f64::max)
+                            .unwrap_or_else(|| {
+                                pts.iter()
+                                    .map(|point| point.1)
+                                    .fold(f64::NEG_INFINITY, f64::max)
+                            });
+                        let center_x = (pts[0].0 + pts.last().unwrap().0) / 2.0;
+                        let above_y = top - th - 10.0;
+                        let below_y = bottom + 10.0;
+                        let overlap = |y: f64| {
+                            scene
+                                .iter()
+                                .filter(|item| !matches!(item.el_type.as_str(), "arrow" | "line"))
+                                .map(|item| {
+                                    let overlap_x = (center_x + tw / 2.0).min(item.x + item.width)
+                                        - (center_x - tw / 2.0).max(item.x);
+                                    let overlap_y =
+                                        (y + th).min(item.y + item.height) - y.max(item.y);
+                                    overlap_x.max(0.0) * overlap_y.max(0.0)
+                                })
+                                .sum::<f64>()
+                        };
+                        let label_y = if overlap(above_y) <= overlap(below_y) {
+                            above_y
+                        } else {
+                            below_y
+                        };
+                        (center_x - tw / 2.0, label_y)
+                    } else {
+                        (lx + dx - tw / 2.0, ly + dy - th / 2.0)
+                    };
                     scene.push(SceneEl {
                         id: format!("_lab{i}"),
                         el_type: "text".into(),
-                        x: lx + dx - tw / 2.0,
-                        y: ly + dy - th / 2.0,
+                        x: label_x,
+                        y: label_y,
                         width: tw,
                         height: th,
                         stroke_color: safe_text_color(&c),

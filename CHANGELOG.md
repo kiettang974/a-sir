@@ -1,5 +1,12 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.2 (2026-11-29)
+
+- Sửa lỗi bản cài Windows mở sai địa chỉ localhost khi không chạy dev server.
+- Cho phép bấm câu trong bản làm sạch để nghe lại và chỉnh sửa; tự lưu khi rời ô nhập.
+- Cho phép di chuyển ghi chú trên sơ đồ và cải thiện vị trí nhãn mũi tên ngắn.
+- Tăng khả năng phục hồi spec sơ đồ khi AI trả thiếu alias loại phần tử.
+
 ## v0.6.1 (2026-11-29)
 
 - Cải thiện engine Rust dựng sơ đồ: hiệu chỉnh kích thước khung, font, màu theo theme và hình học nét vẽ; bổ sung bộ ví dụ gốc để đối chiếu.

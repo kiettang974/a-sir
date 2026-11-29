@@ -469,9 +469,19 @@ function findAttachedNodeNote(diagram: ProcessDiagram, nodeId: string): string {
   return "";
 }
 
-function upsertAttachedNodeNote(diagram: ProcessDiagram, nodeId: string, noteText: string): void {
+function upsertAttachedNodeNote(
+  diagram: ProcessDiagram,
+  nodeId: string,
+  noteText: string,
+  position?: { x: number; y: number },
+): void {
   const noteId = `${USER_NOTE_PREFIX}${nodeId}`;
   const list = Array.isArray(diagram.veElements) ? [...diagram.veElements] : [];
+  const previous = list.find((item) => {
+    if (!item || typeof item !== "object") return false;
+    const obj = item as Record<string, unknown>;
+    return obj.t === "note" && (obj.id === noteId || obj.to === nodeId);
+  }) as Record<string, unknown> | undefined;
   const filtered = list.filter((item) => {
     if (!item || typeof item !== "object") return true;
     const obj = item as Record<string, unknown>;
@@ -479,14 +489,18 @@ function upsertAttachedNodeNote(diagram: ProcessDiagram, nodeId: string, noteTex
   });
   const trimmed = noteText.trim();
   if (trimmed) {
-    filtered.push({
+    const note: Record<string, unknown> = {
       t: "note",
       id: noteId,
       to: nodeId,
       text: trimmed,
       size: 14,
       color: "muted",
-    });
+    };
+    const x = position?.x ?? previous?.x;
+    const y = position?.y ?? previous?.y;
+    if (typeof x === "number" && typeof y === "number") Object.assign(note, { x, y });
+    filtered.push(note);
   }
   diagram.veElements = filtered;
 }
@@ -1666,20 +1680,21 @@ export function diagramPane(
         ariaLabel: `Ghi chú cho ${found.text}`,
         onclick: (pev: MouseEvent) => pev.stopPropagation(),
       });
-      editor.dataset.placeholder = "Ghi chú… (Enter để lưu)";
+      editor.dataset.placeholder = "Ghi chú… (click ra ngoài để lưu)";
       editor.innerText = existingNote;
 
       let finished = false;
+      let notePosition: { x: number; y: number } | undefined;
       const commit = async () => {
         if (finished) return;
         finished = true;
         const trimmed = (editor.innerText ?? "").replace(/\r\n/g, "\n").trim();
         closeInline();
-        if (trimmed === existingNote.trim()) return;
+        if (trimmed === existingNote.trim() && !notePosition) return;
         const st = getState(id);
         if (!st.diagram) return;
         const cloned: ProcessDiagram = JSON.parse(JSON.stringify(st.diagram));
-        upsertAttachedNodeNote(cloned, found.id, trimmed);
+        upsertAttachedNodeNote(cloned, found.id, trimmed, notePosition);
         try {
           const nextRendered = await invoke<RenderedDiagram>("render_diagram", { diagram: cloned });
           st.diagram = cloned;
@@ -1704,9 +1719,6 @@ export function diagramPane(
           kev.stopPropagation();
           finished = true;
           closeInline();
-        } else if (kev.key === "Enter" && !kev.shiftKey) {
-          kev.preventDefault();
-          void commit();
         }
       });
       editor.addEventListener("blur", () => {
@@ -1725,6 +1737,40 @@ export function diagramPane(
       const top = Math.max(48, Math.min(wrapRect.height - 64, rawTop));
       editor.style.left = `${Math.round(left)}px`;
       editor.style.top = `${Math.round(top)}px`;
+      editor.title = "Kéo tay nắm ⋮⋮ để di chuyển; click ra ngoài để lưu";
+      editor.addEventListener("pointerdown", (pev) => {
+        const rect = editor.getBoundingClientRect();
+        const nearHandle = pev.clientY - rect.top <= 22 && rect.right - pev.clientX <= 34;
+        if (pev.button !== 0 || !nearHandle) return;
+        pev.preventDefault();
+        pev.stopPropagation();
+        const startX = pev.clientX;
+        const startY = pev.clientY;
+        const startLeft = Number.parseFloat(editor.style.left) || 0;
+        const startTop = Number.parseFloat(editor.style.top) || 0;
+        editor.setPointerCapture(pev.pointerId);
+        const move = (event: PointerEvent) => {
+          editor.style.left = `${Math.max(12, startLeft + event.clientX - startX)}px`;
+          editor.style.top = `${Math.max(48, startTop + event.clientY - startY)}px`;
+        };
+        const stop = () => {
+          editor.removeEventListener("pointermove", move);
+          editor.removeEventListener("pointerup", stop);
+          editor.removeEventListener("pointercancel", stop);
+          const svgRect = svgEl.getBoundingClientRect();
+          const wrapRectNow = stageWrap.getBoundingClientRect();
+          const viewBox = svgEl.viewBox.baseVal;
+          const scaleX = viewBox.width / Math.max(1, svgRect.width);
+          const scaleY = viewBox.height / Math.max(1, svgRect.height);
+          notePosition = {
+            x: viewBox.x + (wrapRectNow.left + (Number.parseFloat(editor.style.left) || 0) - svgRect.left) * scaleX,
+            y: viewBox.y + (wrapRectNow.top + (Number.parseFloat(editor.style.top) || 0) - svgRect.top) * scaleY + 14,
+          };
+        };
+        editor.addEventListener("pointermove", move);
+        editor.addEventListener("pointerup", stop, { once: true });
+        editor.addEventListener("pointercancel", stop, { once: true });
+      });
       stageWrap.append(editor);
       activeInline = editor;
       editor.focus();

@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.4 (2026-11-29)
+
+- Thêm ô tìm kiếm mẫu sơ đồ theo tên hoặc mô tả trong thư viện mẫu.
+
 ## v0.6.3 (2026-11-29)
 
 - Ngăn các nút và nhãn sơ đồ bị chồng lấn; tự yêu cầu AI sửa tối đa ba lượt và báo lỗi nếu bố cục vẫn chưa hợp lệ.

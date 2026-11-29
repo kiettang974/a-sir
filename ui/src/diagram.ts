@@ -1456,9 +1456,21 @@ export function diagramPane(
 
   const openStrategyGalleryModal = (st: JobDiagramState, trigger: HTMLElement) => {
     let activeGroup: DiagramStrategyGroup | "Tất cả" = "Tất cả";
+    let searchQuery = "";
     const currentId = findStrategyOption(st.selectedStrategy).id;
     const grid = el("div", { className: "diagram-gallery-grid" });
     const tabsWrap = el("div", { className: "diagram-gallery-tabs", role: "group", ariaLabel: "Lọc theo nhóm mẫu sơ đồ" });
+    const search = el("input", {
+      className: "diagram-gallery-search-input",
+      type: "search",
+      placeholder: "Tìm theo tên hoặc mô tả sơ đồ",
+      ariaLabel: "Tìm mẫu sơ đồ theo tên hoặc mô tả",
+      oninput: (event) => {
+        searchQuery = (event.currentTarget as HTMLInputElement).value.trim().toLocaleLowerCase("vi");
+        renderGallery();
+      },
+    });
+    const searchBar = el("div", { className: "diagram-gallery-search" }, search);
 
     const close = () => {
       backdrop.close();
@@ -1486,9 +1498,13 @@ export function diagramPane(
         activeGroup === "Tất cả"
           ? DIAGRAM_STRATEGIES
           : DIAGRAM_STRATEGIES.filter((s) => s.group === activeGroup);
+      const matchingItems = searchQuery
+        ? items.filter((s) => `${s.label} ${s.desc}`.toLocaleLowerCase("vi").includes(searchQuery))
+        : items;
 
       grid.replaceChildren(
-        ...items.map((opt) => {
+        ...(matchingItems.length
+          ? matchingItems.map((opt) => {
           const cached = hasCachedStrategy(st, opt.id);
           const isCurrent = opt.id === currentId;
           return el(
@@ -1519,7 +1535,8 @@ export function diagramPane(
               el("span", { className: "diagram-gallery-group", textContent: opt.group }),
             ),
           );
-        }),
+            })
+          : [el("p", { className: "diagram-gallery-empty", textContent: "Không tìm thấy mẫu sơ đồ phù hợp." })]),
       );
     };
 
@@ -1536,6 +1553,7 @@ export function diagramPane(
       },
       modalHead,
       tabsWrap,
+      searchBar,
       grid,
     );
     const backdrop = el(

@@ -1659,6 +1659,23 @@ select.field { appearance: auto; }
   overflow-x: auto;
   flex-shrink: 0;
 }
+.diagram-gallery-search {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+.diagram-gallery-search-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+.diagram-gallery-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 24px 8px;
+  color: var(--ink-soft);
+  text-align: center;
+}
 .diagram-gallery-grid {
   flex: 1;
   min-height: 0;

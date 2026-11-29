@@ -165,9 +165,7 @@ fn node_fill_color(kind: NodeKind) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Vietnamese-aware text metrics & wrapping (pure Rust, no DOM dependency)
-// ---------------------------------------------------------------------------
 
 fn char_width_factor(ch: char) -> f64 {
     match ch {
@@ -301,9 +299,7 @@ fn measure_node(node: &DiagramNode) -> MeasuredNode {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Geometry helpers for collision-free routing & label placement
-// ---------------------------------------------------------------------------
 
 /// Checks whether a rectangle intersects an axis-aligned diamond (optionally inflated by `pad`).
 fn rect_intersects_diamond(rect: Rect, node: &LayoutNode, pad: f64) -> bool {
@@ -501,9 +497,7 @@ fn place_edge_label(
     Rect::centered(preferred.x, preferred.y, label_w, label_h)
 }
 
-// ---------------------------------------------------------------------------
 // Main layout engine
-// ---------------------------------------------------------------------------
 
 /// Validates diagram structure and computes deterministic, collision-free flowchart coordinates.
 pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String> {
@@ -1093,9 +1087,7 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
     })
 }
 
-// ---------------------------------------------------------------------------
 // Pure-Rust Rough.js hand-drawn stroke engine (deterministic FNV-1a + Mulberry32)
-// ---------------------------------------------------------------------------
 
 struct Rng(u32);
 
@@ -1290,9 +1282,7 @@ fn escape_xml(raw: &str) -> String {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Hand-drawn SVG renderer (pure Rust)
-// ---------------------------------------------------------------------------
 
 /// Renders a laid-out diagram to a self-contained hand-drawn Excalidraw-style SVG string.
 pub fn render_svg(layout: &LayoutDiagram) -> String {
@@ -1488,9 +1478,7 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
     svg
 }
 
-// ---------------------------------------------------------------------------
 // Editable Excalidraw v2 JSON exporter (pure Rust)
-// ---------------------------------------------------------------------------
 
 fn excalidraw_index(seq: usize) -> String {
     // Base-36 padded to 4 chars: a0001, a0002, ...

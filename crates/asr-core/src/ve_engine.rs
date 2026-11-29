@@ -19,9 +19,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-// ---------------------------------------------------------------------------
 // Theme palette (1:1 port of engine/theme.py — Light, Dark, and CSS var(--token))
-// ---------------------------------------------------------------------------
 
 const CANH_NEN: &str = "#0B1021";
 const CANH_CHU: &str = "#DDE7F7";
@@ -240,9 +238,7 @@ fn resolve_head(name: &str) -> Result<Option<&'static str>, String> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Public output types
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,9 +253,6 @@ pub struct VeOutput {
     pub reminders: Vec<String>,
 }
 
-// ---------------------------------------------------------------------------
-// JSON helper accessors
-// ---------------------------------------------------------------------------
 
 fn f64_at(v: &Value, k: &str, default: f64) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(default)
@@ -288,9 +281,7 @@ fn opt_val_str(v: &Value, k: &str) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Text sizing & geometry helpers (1:1 port of ve.py)
-// ---------------------------------------------------------------------------
 
 fn rong_chu(s: &str, size: f64) -> f64 {
     s.split('\n')
@@ -346,9 +337,7 @@ fn lui(p: (f64, f64), q: (f64, f64), d: f64) -> (f64, f64) {
     (p.0 + (q.0 - p.0) * d / l, p.1 + (q.1 - p.1) * d / l)
 }
 
-// ---------------------------------------------------------------------------
 // Spec loader with `extends`, `dimBase`, `remove`
-// ---------------------------------------------------------------------------
 
 pub fn load_spec_file(path: &Path) -> Result<Vec<Value>, String> {
     let mut seen = HashSet::new();
@@ -405,9 +394,7 @@ fn nap_path(path: &Path, seen: &mut HashSet<PathBuf>) -> Result<Vec<Value>, Stri
     Ok(els)
 }
 
-// ---------------------------------------------------------------------------
 // Macro expansion (all 35 macros from scripts/ve.py)
-// ---------------------------------------------------------------------------
 
 fn ghost_box(x: f64, y: f64, w: f64, h: f64, text: &str, size: f64, color: &str) -> Value {
     json!({
@@ -3148,9 +3135,7 @@ fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Strin
     Ok(out)
 }
 
-// ---------------------------------------------------------------------------
 // Excalidraw scene element model (compiled from skeleton)
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 struct SceneEl {
@@ -4038,9 +4023,7 @@ fn compile_scene(
     })
 }
 
-// ---------------------------------------------------------------------------
 // Geometric Linter (port of `soat()` in ve.py)
-// ---------------------------------------------------------------------------
 
 fn seg_intersects_rect_inset(p: (f64, f64), q: (f64, f64), x: f64, y: f64, w: f64, h: f64, co: f64) -> bool {
     let (x0, y0, x1, y1) = (x + co, y + co, x + w - co, y + h - co);
@@ -4480,9 +4463,7 @@ fn lint_scene(
     (errors, reminders)
 }
 
-// ---------------------------------------------------------------------------
 // Pure-Rust Rough.js Hand-Drawn SVG Renderer (solid, hachure, cross-hatch, curves, all arrowheads)
-// ---------------------------------------------------------------------------
 
 struct Rng(u32);
 
@@ -5398,9 +5379,7 @@ pub fn audit_strategy_and_source(
     issues
 }
 
-// ---------------------------------------------------------------------------
 // Excalidraw v2 JSON export
-// ---------------------------------------------------------------------------
 
 fn scene_to_excalidraw_json(scene: &[SceneEl]) -> String {
     let elements: Vec<Value> = scene
@@ -5702,9 +5681,7 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
     xml
 }
 
-// ---------------------------------------------------------------------------
 // Built-in 188 infrastructure icons (MIT License) + `.excalidrawlib` loader
-// ---------------------------------------------------------------------------
 
 static BUILTIN_ICONS_RAW: &str = include_str!("../assets/icons.json");
 static BUILTIN_ICONS: OnceLock<HashMap<String, Value>> = OnceLock::new();

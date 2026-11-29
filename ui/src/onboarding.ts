@@ -1,11 +1,7 @@
-//! First-run 2-step onboarding:
-//! 1. Pick and download a local speech-to-text model suited to this machine's RAM.
-//! 2. Optionally configure an AI API key (Gemini / ChatGPT / Claude) for Clean & Summary.
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { el } from "./dom";
+import { el, whenViewRemoved } from "./dom";
 import {
   type AiView,
   type LocalModelProgress,
@@ -53,7 +49,7 @@ const CURATED_ORDER = [
 ];
 
 const SHORT_PITCH: Record<string, string> = {
-  "whisper-large-v3-turbo-q5_0": "Nhanh, nhẹ RAM — hợp máy 8 GB & họp dài",
+  "whisper-large-v3-turbo-q5_0": "Nhanh, ít tốn RAM, phù hợp với máy 8 GB và cuộc họp dài",
   "whisper-large-v3-turbo": "Cân bằng tốc độ và độ chính xác Anh–Việt",
   "whisper-large-v3": "Chính xác nhất cho thuật ngữ khó (cần ≥ 16 GB RAM)",
   "phowhisper-medium-q5_0": "Chuyên tiếng Việt, nhẹ máy",
@@ -94,7 +90,7 @@ function curatedModels(view: LocalModelsView): LocalModelItem[] {
 }
 
 export function onboardingPane(onComplete: () => void): HTMLElement {
-  const host = el("section", { className: "invite onboarding-host" });
+  const host = el("main", { className: "invite onboarding-host" });
   const card = el("div", { className: "onboarding" });
   host.append(card);
 
@@ -119,15 +115,7 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
     unlistenProgress = null;
   };
 
-  const observer = new MutationObserver(() => {
-    if (!host.isConnected) {
-      cleanup();
-      observer.disconnect();
-    }
-  });
-  queueMicrotask(() => {
-    if (host.parentNode) observer.observe(host.parentNode, { childList: true });
-  });
+  whenViewRemoved(host, cleanup);
 
   listen<LocalModelProgress>("local-model-progress", ({ payload }) => {
     if (!downloading || downloading.modelId !== payload.modelId) return;
@@ -151,13 +139,21 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       { className: "onboarding-steps", role: "list" },
       el(
         "span",
-        { className: `onboarding-step${step === 1 ? " active" : " done"}` },
-        "1. Chọn model chuyển văn bản",
+        {
+          className: `onboarding-step${step === 1 ? " active" : " done"}`,
+          role: "listitem",
+          ariaCurrent: step === 1 ? "step" : null,
+        },
+        "1. Chép lời",
       ),
       el(
         "span",
-        { className: `onboarding-step${step === 2 ? " active" : ""}` },
-        "2. API key AI",
+        {
+          className: `onboarding-step${step === 2 ? " active" : ""}`,
+          role: "listitem",
+          ariaCurrent: step === 2 ? "step" : null,
+        },
+        "2. Tài khoản AI",
       ),
     );
 
@@ -265,11 +261,13 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
         {
           type: "button",
           className: `onboarding-model${selected ? " selected" : ""}`,
+          ariaPressed: String(selected),
           disabled: Boolean(downloading),
           onclick: () => {
             chosenModelId = m.id;
             downloadError = "";
             draw();
+            card.querySelector<HTMLButtonElement>('.onboarding-model[aria-pressed="true"]')?.focus();
           },
         },
         el(
@@ -305,9 +303,9 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
 
     const nodes: (HTMLElement | null)[] = [
       stepper(),
-      el("h2", { textContent: "Chọn model chuyển văn bản" }),
+      el("h1", { textContent: "Chọn model chép lời" }),
       hwLine ? el("p", { className: "onboarding-hw", textContent: `Máy của bạn: ${hwLine}` }) : null,
-      el("div", { className: "onboarding-models", role: "radiogroup", ariaLabel: "Chọn model chuyển văn bản" }, ...modelCards),
+      el("div", { className: "onboarding-models", role: "group", ariaLabel: "Model chép lời" }, ...modelCards),
       downloadError ? el("p", { className: "problem problem-text", textContent: downloadError }) : null,
       progressNode,
       !downloading
@@ -334,6 +332,7 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       el("button", {
         type: "button",
         className: `onboarding-provider${chosenProvider === p ? " selected" : ""}`,
+        ariaPressed: String(chosenProvider === p),
         textContent: PROVIDER_NAME[p],
         disabled: testingKey,
         onclick: () => {
@@ -342,6 +341,7 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
           keyStatusBad = false;
           keyVerified = false;
           draw();
+          card.querySelector<HTMLButtonElement>('.onboarding-provider[aria-pressed="true"]')?.focus();
         },
       }),
     );
@@ -350,8 +350,7 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       type: "password",
       className: "field onboarding-key-input",
       value: keyInputValue,
-      placeholder: `Dán API key ${PROVIDER_NAME[chosenProvider]}`,
-      ariaLabel: `API key ${PROVIDER_NAME[chosenProvider]}`,
+      id: "onboarding-api-key",
       disabled: testingKey,
       oninput: (e: Event) => {
         keyInputValue = (e.target as HTMLInputElement).value;
@@ -361,25 +360,39 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       },
     }) as HTMLInputElement;
 
+    const getKeyLink = el("button", {
+      type: "button",
+      className: "link onboarding-key-link",
+      textContent: `Lấy API key ${PROVIDER_NAME[chosenProvider]}`,
+      onclick: () => void invoke("open_url", { url: PROVIDER_KEY_URL[chosenProvider] }),
+    });
     const step2Nodes: (HTMLElement | null)[] = [
       stepper(),
-      el("h2", { textContent: "Thiết lập API key AI" }),
+      el("h1", { textContent: "Kết nối tài khoản AI" }),
       el("p", {
         className: "onboarding-sub",
-        textContent: "Dùng cho Làm sạch và Tóm tắt biên bản. Chuyển văn bản chạy tại máy, không cần key.",
+        textContent: "Dùng API key để làm sạch bằng AI, tạo biên bản và vẽ sơ đồ. Bạn có thể bỏ qua bước này để chép lời tại máy.",
       }),
       el(
         "div",
-        { className: "onboarding-providers", role: "tablist", ariaLabel: "Nhà cung cấp AI" },
+        { className: "onboarding-providers", role: "group", ariaLabel: "Nhà cung cấp AI" },
         ...providerTabs,
-        el("button", {
-          type: "button",
-          className: "link onboarding-key-link",
-          textContent: `Lấy key ${PROVIDER_NAME[chosenProvider]} ↗`,
-          onclick: () => void invoke("open_url", { url: PROVIDER_KEY_URL[chosenProvider] }),
-        }),
       ),
-      el("div", { className: "onboarding-key-row" }, keyInput),
+      el(
+        "div",
+        { className: "onboarding-key-row" },
+        el(
+          "div",
+          { className: "onboarding-key-head" },
+          el("label", {
+            className: "field-label",
+            htmlFor: "onboarding-api-key",
+            textContent: `API key ${PROVIDER_NAME[chosenProvider]}`,
+          }),
+          getKeyLink,
+        ),
+        keyInput,
+      ),
       keyStatus
         ? el("p", {
             className: keyStatusBad ? "provider-status bad" : "provider-status",

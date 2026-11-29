@@ -54,9 +54,15 @@ export type LocalModelProgress = {
 };
 
 export function progressBar(percent: number): HTMLElement {
+  const value = Math.max(0, Math.min(100, percent));
   const fill = el("i");
-  fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
-  return el("div", { className: "bar" }, fill);
+  fill.style.width = `${value}%`;
+  return el("div", {
+    className: "bar",
+    role: "progressbar",
+    ariaLabel: "Tiến độ",
+    ariaValueNow: String(Math.round(value)),
+  }, fill);
 }
 
 export type MenuAction = {
@@ -84,7 +90,9 @@ export function ensureMenuDismissListeners() {
       for (const openDetails of document.querySelectorAll<HTMLDetailsElement>(
         "details.more-menu[open], details.diagram-type-menu[open]",
       )) {
+        const restoreFocus = openDetails.contains(document.activeElement);
         openDetails.open = false;
+        if (restoreFocus) openDetails.querySelector("summary")?.focus();
       }
     }
   });
@@ -103,30 +111,29 @@ export type RecordFlowNav = {
   diagramLabel?: string;
 };
 
-/** Unified 4-step workflow tab bar + optional Attachments tab shared across all record screens. */
 export function recordFlowTabs(active: RecordFlowTab, nav: RecordFlowNav): HTMLElement {
   const mainSteps: { id: RecordFlowTab; label: string; run: () => void }[] = [
-    { id: "transcript", label: "1. Văn bản", run: nav.openTranscript },
-    { id: "aiClean", label: nav.cleanLabel ?? "2. Bản làm sạch", run: nav.openClean },
-    { id: "note", label: nav.noteLabel ?? "3. Tóm tắt", run: nav.openSummary },
-    { id: "diagram", label: nav.diagramLabel ?? "4. Sơ đồ", run: nav.openDiagram },
+    { id: "transcript", label: "Bản chép", run: nav.openTranscript },
+    { id: "aiClean", label: nav.cleanLabel ?? "Bản làm sạch", run: nav.openClean },
+    { id: "note", label: nav.noteLabel ?? "Biên bản", run: nav.openSummary },
+    { id: "diagram", label: nav.diagramLabel ?? "Sơ đồ", run: nav.openDiagram },
   ];
   const makeTab = (item: { id: RecordFlowTab; label: string; run: () => void }) => {
     const btn = el("button", {
+      id: `record-flow-${item.id}`,
       className: `settings-tab${active === item.id ? " active" : ""}`,
-      role: "tab",
+      ariaCurrent: active === item.id ? "page" : null,
       textContent: item.label,
       onclick: () => {
         if (active === item.id) return;
         item.run();
       },
     });
-    btn.setAttribute("aria-selected", String(active === item.id));
     return btn;
   };
   return el(
     "nav",
-    { className: "settings-tabs record-flow-tabs", role: "tablist", ariaLabel: "Luồng xử lý bản ghi" },
+    { className: "settings-tabs record-flow-tabs", ariaLabel: "Luồng xử lý bản ghi" },
     ...mainSteps.map(makeTab),
     el("span", { className: "record-flow-sep", ariaHidden: "true" }),
     makeTab({ id: "context", label: "Tài liệu kèm", run: nav.openContext }),
@@ -134,7 +141,7 @@ export function recordFlowTabs(active: RecordFlowTab, nav: RecordFlowNav): HTMLE
 }
 
 /** Compact overflow menu (`⋯`) for secondary toolbar actions; owns its outside-click & Escape dismissal. */
-export function overflowMenu(ariaLabel: string, items: MenuAction[]): HTMLElement {
+export function overflowMenu(ariaLabel: string, items: MenuAction[], ...extra: HTMLElement[]): HTMLDetailsElement {
   ensureMenuDismissListeners();
   const details = el("details", { className: "more-menu" }) as HTMLDetailsElement;
   const summary = el("summary", { title: ariaLabel }, icon("more", 16));
@@ -150,10 +157,12 @@ export function overflowMenu(ariaLabel: string, items: MenuAction[]): HTMLElemen
         disabled: item.disabled ?? false,
         onclick: () => {
           details.open = false;
+          summary.focus({ preventScroll: true });
           item.onClick();
         },
       }),
     ),
+    ...extra,
   );
   details.append(summary, panel);
   return details;

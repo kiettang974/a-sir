@@ -602,7 +602,13 @@ fn save_ai_clean(
 ) -> Result<PathBuf, String> {
     let transcript = app.runner.transcript(id)?;
     let path = transcript.write_ai_cleaned(&cleaned_text)?;
-    if let Some(meta) = meta {
+    if let Some(mut meta) = meta {
+        if let (Some(object), Some(name)) = (meta.as_object_mut(), path.file_name()) {
+            object.insert(
+                "savedFileName".into(),
+                name.to_string_lossy().into_owned().into(),
+            );
+        }
         transcript.save_ai_clean_meta(&meta)?;
     }
     Ok(path)

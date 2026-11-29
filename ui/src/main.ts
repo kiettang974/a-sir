@@ -15,11 +15,9 @@ import { diagramPane, getDiagramButtonState } from "./diagram";
 import { el } from "./dom";
 import { icon } from "./icons";
 import {
-  type AiView,
   type LocalModelProgress,
+  overflowMenu,
   progressBar,
-  PROVIDER_NAME,
-  PROVIDERS,
   type RecordFlowNav,
   recordFlowTabs,
 } from "./ipc";
@@ -73,6 +71,7 @@ type Line = { start: string; text: string };
 let audioExtensions: string[] = [];
 let modelLabels: Record<string, string> = {};
 const root = document.querySelector<HTMLDivElement>("#app")!;
+const hasVoiceMemos = /Mac/i.test(navigator.platform || navigator.userAgent);
 
 let jobs: Job[] = [];
 let groups: string[] = [];
@@ -81,7 +80,6 @@ let paused = false;
 let busy = false;
 let modelsReady = false;
 let selected: number | null = null;
-let openMenuJobId: number | null = null;
 let creatingGroup = false;
 let newGroupName = "";
 let searchingQueue = false;
@@ -195,7 +193,9 @@ function jobRow(job: Job): HTMLElement {
   const open = el(
     "button",
     {
+      id: `job-open-${job.id}`,
       className: "job-open",
+      ariaCurrent: job.id === selected ? "true" : null,
       onclick: () => {
         if (suppressClickOnce) return;
         select(job.id);
@@ -220,42 +220,47 @@ function jobRow(job: Job): HTMLElement {
     menuItems.push({ label: "Xoá", danger: true, run: () => forget(job.id) });
   }
 
-  const isOpen = openMenuJobId === job.id;
-  const menuBtn = el(
-    "button",
-    {
-      className: `job-more${isOpen ? " open" : ""}`,
-      title: "Thao tác",
-      ariaLabel: `Thao tác cho ${jobName(job)}`,
-      onclick: (e: MouseEvent) => {
-        e.stopPropagation();
-        openMenuJobId = isOpen ? null : job.id;
-        const q = root.querySelector(".queue");
-        if (q) q.replaceWith(queuePane());
+  const summaryId = `job-actions-${job.id}`;
+  const groupFields = groups.length === 0 ? [] : [
+    el(
+      "form",
+      {
+        className: "job-group-form",
+        onsubmit: async (event) => {
+          event.preventDefault();
+          moveButton.disabled = true;
+          if (await moveJobToGroup(job.id, groupSelect.value || null)) {
+            menu.open = false;
+            const focusTarget = document.getElementById(summaryId) ?? document.getElementById("queue-add");
+            if (document.activeElement === document.body || menu.contains(document.activeElement)) {
+              focusTarget?.focus({ preventScroll: true });
+            }
+          } else {
+            moveButton.disabled = false;
+          }
+        },
       },
-    },
-    icon("more", 15),
-  );
-  menuBtn.setAttribute("aria-expanded", String(isOpen));
-
-  const menu = isOpen
-    ? el(
-        "div",
-        { className: "job-menu", role: "menu" },
-        ...menuItems.map((item) =>
-          el("button", {
-            className: `job-menu-item${item.danger ? " danger" : ""}`,
-            role: "menuitem",
-            textContent: item.label,
-            onclick: (e: MouseEvent) => {
-              e.stopPropagation();
-              openMenuJobId = null;
-              item.run();
-            },
-          }),
-        ),
-      )
-    : null;
+      el("label", { className: "field-label", htmlFor: `job-group-${job.id}`, textContent: "Chuyển nhóm" }),
+    ),
+  ];
+  const groupSelect = el("select", {
+    className: "field",
+    id: `job-group-${job.id}`,
+    onchange: () => { moveButton.disabled = groupSelect.value === (job.group ?? ""); },
+  }, ...["", ...groups].map((group) => el("option", {
+    value: group,
+    textContent: group || "Chưa phân nhóm",
+    selected: group === (job.group ?? ""),
+  })));
+  const moveButton = el("button", { type: "submit", className: "btn-ghost", textContent: "Chuyển", disabled: true });
+  groupFields[0]?.append(groupSelect, moveButton);
+  const menu = overflowMenu(`Thao tác cho ${jobName(job)}`, menuItems.map(({ run, ...item }) => ({
+    ...item,
+    onClick: run,
+  })), ...groupFields);
+  menu.classList.add("job-menu-wrap");
+  const summary = menu.querySelector("summary")!;
+  summary.id = summaryId;
 
   const row = el(
     "li",
@@ -277,17 +282,17 @@ function jobRow(job: Job): HTMLElement {
       },
     },
     open,
-    el("div", { className: "job-menu-wrap" }, menuBtn, menu),
+    menu,
   );
   return row;
 }
 
-function forget(id: number) {
-  if (selected === id) {
-    selected = null;
-    transcript = null;
+async function forget(id: number) {
+  try {
+    await invoke("remove", { id });
+  } catch (e) {
+    await message(String(e), { title: "Chưa xoá được bản ghi", kind: "warning" });
   }
-  invoke("remove", { id });
 }
 
 async function select(id: number) {
@@ -302,11 +307,13 @@ async function select(id: number) {
   if (job?.state.kind !== "done") return;
   try {
     const read = await invoke<{ text: string; lines: Line[] }>("read_transcript", { id });
-    if (selected === id) transcript = { id, ...read };
+    if (selected !== id) return;
+    transcript = { id, ...read };
   } catch (e) {
+    if (selected !== id) return;
     readerNote = String(e);
   }
-  render();
+  if (view === "reader" && readerTab === "transcript") render();
 }
 
 async function addFiles(group?: string) {
@@ -330,7 +337,15 @@ async function enqueue(paths: string[], group?: string) {
 
 function refreshQueueOnly() {
   const q = root.querySelector(".queue");
-  if (q) q.replaceWith(queuePane());
+  if (!q) return;
+  const active = document.activeElement;
+  const focusedId = active instanceof HTMLElement && q.contains(active) ? active.id : "";
+  const listTop = q.querySelector(".jobs")?.scrollTop ?? 0;
+  const next = queuePane();
+  q.replaceWith(next);
+  const list = next.querySelector(".jobs");
+  if (list) list.scrollTop = listTop;
+  if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
 }
 
 function refreshQueueListOnly() {
@@ -351,6 +366,8 @@ async function submitNewGroup() {
     await invoke<string>("create_group", { name: trimmed });
     creatingGroup = false;
     newGroupName = "";
+    refreshQueueOnly();
+    document.getElementById("queue-create-group")?.focus();
   } catch (e) {
     await message(String(e), { title: "Chưa tạo được nhóm", kind: "warning" });
   }
@@ -359,8 +376,10 @@ async function submitNewGroup() {
 async function moveJobToGroup(id: number, group: string | null) {
   try {
     await invoke("set_job_group", { id, group });
+    return true;
   } catch (e) {
     await message(String(e), { title: "Chưa chuyển nhóm được", kind: "warning" });
+    return false;
   }
 }
 
@@ -389,10 +408,10 @@ async function clearQueue() {
     { title: "Dọn danh sách bản ghi?", kind: "warning", okLabel: "Xoá", cancelLabel: "Giữ lại" },
   );
   if (!yes) return;
-  const removed = await invoke<number[]>("clear_queue");
-  if (selected !== null && removed.includes(selected)) {
-    selected = null;
-    transcript = null;
+  try {
+    await invoke("clear_queue");
+  } catch (e) {
+    await message(String(e), { title: "Chưa dọn được danh sách", kind: "warning" });
   }
 }
 
@@ -413,7 +432,12 @@ function queueList(): HTMLElement {
 
   if (groups.length === 0) {
     selectedGroup = null;
-    return el("ul", { className: "jobs" }, ...filteredJobs.map(jobRow));
+    if (filteredJobs.length > 0) return el("ul", { className: "jobs" }, ...filteredJobs.map(jobRow));
+    return el("div", { className: "jobs" }, el("p", {
+      className: "queue-empty",
+      role: "status",
+      textContent: hasQuery ? "Không tìm thấy bản ghi hoặc nhóm phù hợp." : "Chưa có bản ghi. Bấm nút thêm file để bắt đầu.",
+    }));
   }
   if (selectedGroup && !groups.includes(selectedGroup)) {
     selectedGroup = null;
@@ -436,6 +460,8 @@ function queueList(): HTMLElement {
     const isActive = selectedGroup === name;
     const collapsed = !isActive && !hasQuery && collapsedGroups.has(name);
     const color = groupColorOf(name);
+    const groupKey = encodeURIComponent(name);
+    const colorToggleId = `group-color-${groupKey}`;
     const colorDot = el("span", {
       className: `group-dot${color === "none" ? "" : ` ${color}`}`,
     });
@@ -445,6 +471,8 @@ function queueList(): HTMLElement {
             "div",
             {
               className: "group-color-picker",
+              role: "group",
+              ariaLabel: `Màu nhãn nhóm ${name}`,
               onclick: (e: MouseEvent) => e.stopPropagation(),
             },
             ...GROUP_COLORS.map((c) =>
@@ -454,11 +482,13 @@ function queueList(): HTMLElement {
                   className: `group-color-opt${color === c.id ? " active" : ""}`,
                   title: c.label,
                   ariaLabel: `Đổi màu nhóm ${name} thành ${c.label}`,
+                  ariaPressed: String(color === c.id),
                   onclick: (e: MouseEvent) => {
                     e.stopPropagation();
                     setGroupColor(name, c.id);
                     openColorGroup = null;
                     refreshQueueOnly();
+                    document.getElementById(colorToggleId)?.focus();
                   },
                 },
                 el("span", { className: `group-dot${c.id === "none" ? "" : ` ${c.id}`}` }),
@@ -477,9 +507,11 @@ function queueList(): HTMLElement {
           ? el(
               "button",
               {
+                id: `group-collapse-${groupKey}`,
                 className: "group-chevron",
                 title: collapsed ? "Mở rộng nhóm" : "Thu gọn nhóm",
                 ariaLabel: collapsed ? `Mở rộng nhóm ${name}` : `Thu gọn nhóm ${name}`,
+                ariaExpanded: String(!collapsed),
                 onclick: (e: MouseEvent) => {
                   e.stopPropagation();
                   if (collapsed) collapsedGroups.delete(name);
@@ -493,9 +525,11 @@ function queueList(): HTMLElement {
         el(
           "button",
           {
+            id: colorToggleId,
             className: "group-dot-btn",
             title: `Chọn màu nhãn cho nhóm "${name}"`,
             ariaLabel: `Chọn màu nhãn cho nhóm ${name}`,
+            ariaExpanded: String(openColorGroup === name),
             onclick: (e: MouseEvent) => {
               e.stopPropagation();
               openColorGroup = openColorGroup === name ? null : name;
@@ -507,7 +541,9 @@ function queueList(): HTMLElement {
         el(
           "button",
           {
+            id: `group-filter-${groupKey}`,
             className: "group-toggle",
+            ariaPressed: String(isActive),
             title: isActive ? "Bấm để xem lại tất cả nhóm" : `Lọc xem riêng nhóm "${name}"`,
             onclick: () => {
               selectedGroup = isActive ? null : name;
@@ -583,6 +619,13 @@ function queueList(): HTMLElement {
     container.append(ungroupedBlock);
   }
 
+  if (container.childElementCount === 0) {
+    container.append(el("p", {
+      className: "queue-empty",
+      role: "status",
+      textContent: "Không tìm thấy bản ghi hoặc nhóm phù hợp.",
+    }));
+  }
   return container;
 }
 
@@ -592,13 +635,13 @@ function queuePane(): HTMLElement {
   if (creatingGroup) {
     groupInput = el("input", {
       className: "field group-input",
-      placeholder: "Tên nhóm / thư mục…",
+      id: "new-group-name",
       value: newGroupName,
-      ariaLabel: "Tên nhóm hoặc thư mục mới",
       oninput: (e: Event) => {
         newGroupName = (e.target as HTMLInputElement).value;
       },
       onkeydown: (e: KeyboardEvent) => {
+        if (e.isComposing) return;
         if (e.key === "Enter") {
           e.preventDefault();
           submitNewGroup();
@@ -606,10 +649,10 @@ function queuePane(): HTMLElement {
           creatingGroup = false;
           newGroupName = "";
           refreshQueueOnly();
+          document.getElementById("queue-create-group")?.focus();
         }
       },
     });
-    queueMicrotask(() => groupInput?.focus());
   }
 
   let searchInput: HTMLInputElement | null = null;
@@ -617,55 +660,59 @@ function queuePane(): HTMLElement {
     searchInput = el("input", {
       className: "queue-search-input",
       type: "text",
-      placeholder: "Tìm bản ghi hoặc nhóm…",
+      id: "queue-search",
       value: queueSearchQuery,
-      ariaLabel: "Tìm kiếm bản ghi âm hoặc nhóm",
       oninput: (e: Event) => {
         queueSearchQuery = (e.target as HTMLInputElement).value;
         refreshQueueListOnly();
       },
       onkeydown: (e: KeyboardEvent) => {
+        if (e.isComposing) return;
         if (e.key === "Escape") {
           searchingQueue = false;
           queueSearchQuery = "";
           refreshQueueOnly();
+          document.getElementById("queue-search-toggle")?.focus();
         }
       },
     }) as HTMLInputElement;
-    queueMicrotask(() => searchInput?.focus());
   }
 
   return el(
-    "section",
-    { className: "queue" },
+    "aside",
+    { className: "queue", ariaLabel: "Danh sách bản ghi" },
     el(
       "header",
       { className: "queue-head" },
       el(
         "div",
         { className: "queue-title" },
-        el("h1", { textContent: "Bản ghi âm" }),
+        el("h1", { textContent: "Bản ghi" }),
         el(
           "button",
           {
-            className: "icon-btn-sm",
-            title: selectedGroup ? `Thêm file vào nhóm "${selectedGroup}"` : "Thêm file âm thanh",
-            ariaLabel: "Thêm file âm thanh",
+            id: "queue-add",
+            className: "btn-ghost queue-add",
+            title: selectedGroup ? `Thêm file vào nhóm “${selectedGroup}”` : "Chọn file ghi âm",
             onclick: () => addFiles(selectedGroup ?? undefined),
           },
           icon("plus", 15),
+          "Thêm file",
         ),
       ),
       el(
         "button",
         {
+          id: "queue-search-toggle",
           className: `icon-btn${searchingQueue ? " active" : ""}`,
           title: "Tìm bản ghi âm",
           ariaLabel: "Tìm bản ghi âm",
+          ariaExpanded: String(searchingQueue),
           onclick: () => {
             searchingQueue = !searchingQueue;
             if (!searchingQueue) queueSearchQuery = "";
             refreshQueueOnly();
+            if (searchingQueue) document.getElementById("queue-search")?.focus();
           },
         },
         icon("search", 15),
@@ -673,13 +720,16 @@ function queuePane(): HTMLElement {
       el(
         "button",
         {
+          id: "queue-create-group",
           className: `icon-btn${creatingGroup ? " active" : ""}`,
-          title: "Tạo nhóm / thư mục mới",
-          ariaLabel: "Tạo nhóm hoặc thư mục mới",
+          title: "Tạo nhóm",
+          ariaLabel: "Tạo nhóm",
+          ariaExpanded: String(creatingGroup),
           onclick: () => {
             creatingGroup = !creatingGroup;
             if (!creatingGroup) newGroupName = "";
             refreshQueueOnly();
+            if (creatingGroup) document.getElementById("new-group-name")?.focus();
           },
         },
         icon("folderPlus", 15),
@@ -701,8 +751,8 @@ function queuePane(): HTMLElement {
             "button",
             {
               className: "icon-btn danger",
-              title: "Xoá hàng chờ",
-              ariaLabel: "Xoá hàng chờ bản ghi",
+              title: "Dọn danh sách",
+              ariaLabel: "Dọn danh sách bản ghi",
               onclick: clearQueue,
             },
             icon("trash", 15),
@@ -713,8 +763,12 @@ function queuePane(): HTMLElement {
       ? el(
           "div",
           { className: "queue-search" },
-          icon("search", 14),
-          searchInput,
+          el(
+            "div",
+            { className: "queue-search-field" },
+            el("label", { htmlFor: "queue-search", className: "field-label", textContent: "Tìm bản ghi hoặc nhóm" }),
+            searchInput,
+          ),
           el(
             "button",
             {
@@ -725,6 +779,7 @@ function queuePane(): HTMLElement {
                 searchingQueue = false;
                 queueSearchQuery = "";
                 refreshQueueOnly();
+                document.getElementById("queue-search-toggle")?.focus();
               },
             },
             icon("close", 13),
@@ -735,6 +790,7 @@ function queuePane(): HTMLElement {
       ? el(
           "div",
           { className: "group-create" },
+          el("label", { htmlFor: "new-group-name", className: "field-label", textContent: "Tên nhóm" }),
           groupInput,
           el("button", { className: "link", textContent: "Tạo", onclick: submitNewGroup }),
           el("button", {
@@ -744,6 +800,7 @@ function queuePane(): HTMLElement {
               creatingGroup = false;
               newGroupName = "";
               refreshQueueOnly();
+              document.getElementById("queue-create-group")?.focus();
             },
           }),
         )
@@ -774,32 +831,23 @@ function queuePane(): HTMLElement {
     el(
       "footer",
       { className: "queue-foot" },
-      el(
+      hasVoiceMemos ? el(
         "button",
         {
-          className: `add${view === "memos" ? " active" : ""}`,
-          title: "Đọc danh sách bản ghi từ thư mục app Ghi âm",
+          id: "queue-memos",
+          className: `queue-destination${view === "memos" ? " active" : ""}`,
+          ariaCurrent: view === "memos" ? "page" : null,
           onclick: openMemos,
         },
         icon("mic", 15),
-        el("span", { textContent: "Từ app Ghi âm" }),
-      ),
+        el("span", { textContent: "Ghi âm" }),
+      ) : null,
       el(
         "button",
         {
-          className: "icon-btn push-right",
-          title: "Hướng dẫn nhanh",
-          ariaLabel: "Xem hướng dẫn nhanh",
-          onclick: () => startOnboardingTour(),
-        },
-        icon("help", 16),
-      ),
-      el(
-        "button",
-        {
-          className: `icon-btn${view === "settings" ? " active" : ""}`,
-          title: "Cấu hình",
-          ariaLabel: "Mở Cấu hình",
+          id: "queue-settings",
+          className: `queue-destination${view === "settings" ? " active" : ""}`,
+          ariaCurrent: view === "settings" ? "page" : null,
           onclick: () => {
             view = "settings";
             selected = null;
@@ -807,6 +855,17 @@ function queuePane(): HTMLElement {
           },
         },
         icon("sliders", 16),
+        "Cấu hình",
+      ),
+      el(
+        "button",
+        {
+          className: "icon-btn push-right tour-trigger",
+          title: "Hướng dẫn nhanh",
+          ariaLabel: "Xem hướng dẫn nhanh",
+          onclick: (ev) => startOnboardingTour(ev.currentTarget as HTMLButtonElement),
+        },
+        icon("help", 16),
       ),
     ),
   );
@@ -817,7 +876,12 @@ async function openMemos() {
   selected = null;
   memos = null;
   render();
-  memos = await invoke<MemoList>("list_voice_memos");
+  try {
+    memos = await invoke<MemoList>("list_voice_memos");
+  } catch (e) {
+    memos = { status: "failed", message: String(e) };
+  }
+  if (view !== "memos") return;
   render();
 }
 
@@ -880,7 +944,7 @@ function refreshMemoControls() {
   list.replaceChildren(...visible.map(memoRow));
   list.scrollTop = top;
   const picked = memoPick(memos.recordings).length;
-  start.textContent = picked ? `Chuyển văn bản ${picked} bản ghi` : "Chọn bản ghi để chuyển văn bản";
+  start.textContent = picked ? `Chép lời ${picked} bản ghi` : "Chép lời";
   start.disabled = picked === 0;
   const selectable = visible.filter((r) => r.onDisk && !inQueue(r.path));
   all.textContent =
@@ -955,30 +1019,38 @@ function memosPane(): HTMLElement {
     el(
       "header",
       { className: "reader-head memo-head" },
-      el("h2", { textContent: `Bản ghi trong app Ghi âm (${recordings.length})` }),
-      el("input", {
-        className: "memo-filter",
-        type: "search",
-        placeholder: "Tìm theo tên",
-        ariaLabel: "Tìm bản ghi theo tên",
-        value: memoFilter,
-        oninput: (e: Event) => {
-          memoFilter = (e.target as HTMLInputElement).value;
-          refreshMemoControls();
-        },
-      }),
-      el("button", {
-        className: "link memo-all",
-        onclick: () => {
-          const selectable = recordings.filter((r) => matchesFilter(r) && r.onDisk && !inQueue(r.path));
-          const clear = selectable.every((r) => memoChosen.has(r.path));
-          for (const r of selectable) {
-            if (clear) memoChosen.delete(r.path);
-            else memoChosen.add(r.path);
-          }
-          refreshMemoControls();
-        },
-      }),
+      el("h2", { textContent: `App Ghi âm (${recordings.length})` }),
+      el(
+        "div",
+        { className: "memo-tools" },
+        el(
+          "div",
+          { className: "memo-search" },
+          el("label", { htmlFor: "memo-filter", className: "field-label", textContent: "Tìm bản ghi theo tên" }),
+          el("input", {
+            className: "memo-filter",
+            id: "memo-filter",
+            type: "search",
+            value: memoFilter,
+            oninput: (e: Event) => {
+              memoFilter = (e.target as HTMLInputElement).value;
+              refreshMemoControls();
+            },
+          }),
+        ),
+        el("button", {
+          className: "link memo-all",
+          onclick: () => {
+            const selectable = recordings.filter((r) => matchesFilter(r) && r.onDisk && !inQueue(r.path));
+            const clear = selectable.every((r) => memoChosen.has(r.path));
+            for (const r of selectable) {
+              if (clear) memoChosen.delete(r.path);
+              else memoChosen.add(r.path);
+            }
+            refreshMemoControls();
+          },
+        }),
+      ),
     ),
     el("ul", { className: "memos" }),
     el(
@@ -1091,8 +1163,6 @@ async function playReaderAt(jobId: number, seconds: number) {
   seekReaderAudio(seconds);
 }
 
-const lineSaveTimers = new Map<number, number>();
-
 function transcriptLines(jobId: number, lines: Line[]): HTMLElement[] {
   return lines.map(({ start, text }, index) => {
     const displayTime = start.replace(/^00:/, "");
@@ -1108,6 +1178,7 @@ function transcriptLines(jobId: number, lines: Line[]): HTMLElement[] {
       : el("span", { className: "line-time-empty" });
 
     let lastSaved = text;
+    let saveTimer: number | undefined;
     const saveLine = async (nextText: string) => {
       const normalized = nextText.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
       if (normalized === lastSaved) return;
@@ -1131,26 +1202,21 @@ function transcriptLines(jobId: number, lines: Line[]): HTMLElement[] {
       className: "line-text",
       textContent: text,
       contentEditable: "true",
+      role: "textbox",
       spellcheck: false,
       ariaLabel: displayTime ? `Nội dung tại ${displayTime}` : `Dòng ${index + 1}`,
       oninput: () => {
-        const prev = lineSaveTimers.get(index);
-        if (prev !== undefined) window.clearTimeout(prev);
-        const handle = window.setTimeout(() => {
-          lineSaveTimers.delete(index);
+        window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
           void saveLine(textEl.textContent ?? "");
         }, 700);
-        lineSaveTimers.set(index, handle);
       },
       onblur: () => {
-        const prev = lineSaveTimers.get(index);
-        if (prev !== undefined) {
-          window.clearTimeout(prev);
-          lineSaveTimers.delete(index);
-        }
+        window.clearTimeout(saveTimer);
         void saveLine(textEl.textContent ?? "");
       },
       onkeydown: (ev: KeyboardEvent) => {
+        if (ev.isComposing) return;
         if (ev.key === "Enter" && !ev.shiftKey) {
           ev.preventDefault();
           textEl.blur();
@@ -1172,7 +1238,7 @@ function readerPane(): HTMLElement {
   if (state.kind !== "done") {
     const title =
       state.kind === "failed"
-        ? "Chưa chuyển văn bản được file này"
+        ? "Chưa chép lời được bản ghi này"
         : state.kind === "cancelled"
           ? "File này đã được huỷ"
           : "Văn bản sẽ hiện ở đây khi xong";
@@ -1194,9 +1260,9 @@ function readerPane(): HTMLElement {
     { className: "reader" },
     el(
       "header",
-      { className: "reader-head" },
+      { className: "reader-head record-head" },
       el("div", { className: "reader-head-top" }, el("h2", { textContent: jobName(job) })),
-      el(
+      readerTab === "transcript" ? el(
         "div",
         { className: "reader-actions" },
         el(
@@ -1207,11 +1273,11 @@ function readerPane(): HTMLElement {
             disabled: text === null,
             onclick: async () => {
               await writeText(text ?? "");
-              note("Đã chép toàn bộ văn bản.");
+              note("Đã sao chép bản chép lời.");
             },
           },
           icon("copy", 15),
-          el("span", { textContent: "Chép văn bản" }),
+          el("span", { textContent: "Sao chép" }),
         ),
         el(
           "button",
@@ -1221,7 +1287,7 @@ function readerPane(): HTMLElement {
             onclick: () => rerunJob(job.id),
           },
           icon("sync", 15),
-          el("span", { textContent: "Chuyển lại" }),
+          el("span", { textContent: "Chép lời lại" }),
         ),
         el(
           "button",
@@ -1233,7 +1299,7 @@ function readerPane(): HTMLElement {
           icon("folder", 15),
           el("span", { textContent: "Mở thư mục" }),
         ),
-      ),
+      ) : null,
     ),
     recordFlowTabs(readerTab === "context" ? "context" : "transcript", flowNavFor(job)),
     readerTab === "context"
@@ -1280,18 +1346,17 @@ function flowNavFor(job: Job): RecordFlowNav {
       view = "diagram";
       render();
     },
-    cleanLabel: cleanState === "running" ? "2. Đang làm sạch…" : "2. Bản làm sạch",
-    noteLabel: isNoteGenerating(job.id) ? "3. Đang tóm tắt…" : "3. Tóm tắt",
-    diagramLabel: diagramState === "running" ? "4. Đang tạo sơ đồ…" : "4. Sơ đồ",
+    cleanLabel: cleanState === "running" ? "Đang làm sạch…" : "Bản làm sạch",
+    noteLabel: isNoteGenerating(job.id) ? "Đang tạo biên bản…" : "Biên bản",
+    diagramLabel: diagramState === "running" ? "Đang vẽ sơ đồ…" : "Sơ đồ",
   };
 }
 
 subscribeNoteRuns((jobId) => {
   if (selected !== jobId) return;
-  const tabBtns = root.querySelectorAll<HTMLButtonElement>(".record-flow-tabs [role='tab']");
-  const noteTab = tabBtns[2];
+  const noteTab = root.querySelector("#record-flow-note");
   if (noteTab) {
-    noteTab.textContent = isNoteGenerating(jobId) ? "3. Đang tóm tắt…" : "3. Tóm tắt";
+    noteTab.textContent = isNoteGenerating(jobId) ? "Đang tạo biên bản…" : "Biên bản";
   }
 });
 
@@ -1301,153 +1366,49 @@ function note(message: string) {
 }
 
 function invite(): HTMLElement {
-  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
-
-  const openSettingsTab = (tab: "speech" | "ai") => {
-    view = "settings";
-    selected = null;
-    pendingSettingsTab = tab;
-    render();
-  };
-
-  const step1Badge = el("span", { className: "guide-step-badge", textContent: "Đang kiểm tra…" });
-  const step2Badge = el("span", { className: "guide-step-badge", textContent: "Đang kiểm tra…" });
-
-  const step1Card = el(
-    "div",
-    { className: "guide-step-card" },
-    el(
-      "div",
-      { className: "guide-step-top" },
-      el("span", { className: "guide-step-num", textContent: "1" }),
-      el("strong", { textContent: "Chuyển văn bản" }),
-      step1Badge,
-    ),
-    el("p", {
-      className: "guide-step-desc",
-      textContent: "Chuyển ghi âm thành văn bản.",
-    }),
-    el(
-      "div",
-      { className: "guide-step-foot" },
-      el("button", {
-        className: "link",
-        textContent: "Chọn model →",
-        onclick: () => openSettingsTab("speech"),
-      }),
-    ),
-  );
-
-  const step2Card = el(
-    "div",
-    { className: "guide-step-card" },
-    el(
-      "div",
-      { className: "guide-step-top" },
-      el("span", { className: "guide-step-num", textContent: "2" }),
-      el("strong", { textContent: "Tài khoản AI" }),
-      step2Badge,
-    ),
-    el("p", {
-      className: "guide-step-desc",
-      textContent: "Làm sạch, tóm tắt và vẽ sơ đồ.",
-    }),
-    el(
-      "div",
-      { className: "guide-step-foot" },
-      el("button", {
-        className: "link",
-        textContent: "Cài API key →",
-        onclick: () => openSettingsTab("ai"),
-      }),
-    ),
-  );
-
-  const step3Card = el(
-    "div",
-    { className: "guide-step-card" },
-    el(
-      "div",
-      { className: "guide-step-top" },
-      el("span", { className: "guide-step-num", textContent: "3" }),
-      el("strong", { textContent: "Thêm file ghi âm" }),
-      el("span", {
-        className: jobs.length ? "guide-step-badge done" : "guide-step-badge",
-        textContent: jobs.length ? `${jobs.length} bản ghi` : "Sẵn sàng",
-      }),
-    ),
-    el("p", {
-      className: "guide-step-desc",
-      textContent: "Kéo thả .mp3, .m4a, .wav hoặc chọn file.",
-    }),
-    el(
-      "div",
-      { className: "guide-step-foot" },
-      el("button", {
-        className: "btn-primary",
-        textContent: "Thêm file ghi âm",
-        onclick: () => addFiles(),
-      }),
-      isMac
-        ? el("button", {
-            className: "btn-ghost",
-            textContent: "Từ app Ghi âm",
-            onclick: openMemos,
-          })
-        : null,
-    ),
-  );
-
-  const section = el(
+  const finished = jobs.find((job) => job.state.kind === "done");
+  return el(
     "section",
     { className: "invite" },
     el(
       "div",
-      { className: "invite-inner guide-inner" },
-      el("h2", {
-        textContent: jobs.length ? "Chọn bản ghi bên trái" : "Bắt đầu trong 3 bước",
+      { className: "workspace-start" },
+      el("h2", { textContent: jobs.length ? "Chọn một bản ghi" : "Thêm bản ghi" }),
+      el("p", {
+        textContent: jobs.length
+          ? "Mở bản ghi để xem bản chép, nghe lại hoặc tạo biên bản."
+          : "Kéo file ghi âm vào cửa sổ hoặc chọn file MP3, M4A, WAV. A-Sir chép lời ngay trên máy.",
       }),
-      el("div", { className: "guide-steps" }, step1Card, step2Card, step3Card),
+      el(
+        "div",
+        { className: "actions wrap" },
+        el("button", {
+          className: "btn-primary",
+          textContent: "Thêm file",
+          onclick: () => addFiles(),
+        }),
+        hasVoiceMemos
+          ? el("button", {
+              className: "btn-ghost",
+              textContent: "Từ app Ghi âm",
+              onclick: openMemos,
+            })
+          : null,
+      ),
+      finished
+        ? el(
+            "div",
+            { className: "workspace-start-record" },
+            el("span", { className: "field-label", textContent: "Bản chép có sẵn" }),
+            el("button", {
+              className: "link",
+              textContent: jobName(finished),
+              onclick: () => select(finished.id),
+            }),
+          )
+        : null,
     ),
   );
-
-  void Promise.all([
-    invoke<{
-      selectedId: string;
-      models: Array<{ id: string; name: string; installed: boolean }>;
-    }>("local_models").catch(() => null),
-    invoke<AiView>("ai_settings").catch(() => null),
-  ]).then(([speech, ai]) => {
-    if (!section.isConnected) return;
-    if (speech) {
-      const sel = speech.models.find((m) => m.id === speech.selectedId && m.installed);
-      const active = sel ?? speech.models.find((m) => m.installed);
-      if (active) {
-        step1Badge.textContent = active.name;
-        step1Badge.classList.add("done");
-      } else {
-        step1Badge.textContent = "Chưa tải";
-      }
-    } else {
-      step1Badge.textContent = "Cài đặt";
-    }
-    if (ai) {
-      const preferred = ai.defaultProvider;
-      const activeProvider =
-        (ai.keys[preferred] ? preferred : PROVIDERS.find((p) => Boolean(ai.keys[p]))) ?? null;
-      if (activeProvider) {
-        step2Badge.textContent = PROVIDER_NAME[activeProvider];
-        step2Badge.classList.add("done");
-      } else {
-        step2Badge.textContent = "Chưa cài";
-      }
-    } else {
-      step2Badge.textContent = "Tuỳ chọn";
-    }
-  });
-
-  section.dataset.tour = "workspace";
-  return section;
 }
 
 let activeOnboarding: HTMLElement | null = null;
@@ -1551,18 +1512,11 @@ function render() {
   const scrollTop = scroller?.scrollTop ?? 0;
   const list = root.querySelector(".jobs");
   const listTop = list?.scrollTop ?? 0;
-  const focused = document.activeElement?.textContent;
-
-  const qPane = queuePane();
-  qPane.querySelector(".queue-foot .add")?.setAttribute("data-tour", "add-files");
-  qPane.querySelector(".jobs")?.setAttribute("data-tour", "queue-list");
-  qPane.querySelector('.queue-foot button[aria-label="Mở Cấu hình"]')?.setAttribute("data-tour", "settings-btn");
-  const rPane = rightPane();
-  if (!rPane.dataset.tour) rPane.dataset.tour = "workspace";
+  const focusId = document.activeElement?.id;
 
   root.replaceChildren(
     modelsReady
-      ? el("div", { className: "layout" }, qPane, rPane)
+      ? el("div", { className: "layout" }, queuePane(), el("main", {}, rightPane()))
       : firstRun(),
   );
   refreshMemoControls();
@@ -1571,9 +1525,7 @@ function render() {
   if (nextScroller) nextScroller.scrollTop = scrollTop;
   const nextList = root.querySelector(".jobs");
   if (nextList) nextList.scrollTop = listTop;
-  if (focused) {
-    [...root.querySelectorAll("button")].find((b) => b.textContent === focused)?.focus();
-  }
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
 }
 
 async function main() {
@@ -1596,23 +1548,26 @@ async function main() {
     groups = payload.groups ?? [];
     paused = payload.paused;
     busy = payload.busy;
+    if (selected !== null && !jobs.some((job) => job.id === selected)) {
+      selected = null;
+      transcript = null;
+      view = "reader";
+      readerTab = "transcript";
+      render();
+      return;
+    }
     if (pointerDrag?.active) {
       pendingQueueRender = true;
       return;
     }
-    if (document.activeElement?.classList.contains("queue-search-input")) {
-      refreshQueueListOnly();
-      return;
-    }
-    if ((view !== "reader" || readerTab === "context") && modelsReady) {
-      // Leave the right pane alone: rebuilding it would lose what is being typed there.
-      root.querySelector(".queue")?.replaceWith(queuePane());
-      refreshMemoControls();
-      return;
-    }
-    // The job on screen just finished: show its transcript straight away.
-    if (selected !== null && !wasDone && jobs.find((j) => j.id === selected)?.state.kind === "done") {
+    if (view === "reader" && readerTab === "transcript" && selected !== null
+      && !wasDone && jobs.find((j) => j.id === selected)?.state.kind === "done") {
       select(selected);
+    } else if (document.activeElement?.classList.contains("queue-search-input")) {
+      refreshQueueListOnly();
+    } else if (modelsReady && (view !== "reader" || readerTab === "context" || wasDone)) {
+      refreshQueueOnly();
+      refreshMemoControls();
     } else {
       render();
     }
@@ -1704,19 +1659,18 @@ async function main() {
   window.addEventListener("pointercancel", () => finishPointerDrag(false));
 
   document.addEventListener("click", () => {
-    if (openMenuJobId !== null || openColorGroup !== null) {
-      openMenuJobId = null;
+    if (openColorGroup !== null) {
       openColorGroup = null;
       const q = root.querySelector(".queue");
       if (q) q.replaceWith(queuePane());
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && (openMenuJobId !== null || openColorGroup !== null)) {
-      openMenuJobId = null;
+    if (e.key === "Escape" && openColorGroup !== null) {
+      const toggleId = `group-color-${encodeURIComponent(openColorGroup)}`;
       openColorGroup = null;
-      const q = root.querySelector(".queue");
-      if (q) q.replaceWith(queuePane());
+      refreshQueueOnly();
+      document.getElementById(toggleId)?.focus();
     }
   });
   window.addEventListener("asr-model-label", (e) => {
@@ -1728,4 +1682,12 @@ async function main() {
     }
   });
 
-  main();
+  void main().catch((error) => {
+    root.replaceChildren(el("main", { className: "invite" }, el(
+      "div",
+      {},
+      el("h1", { textContent: "Không mở được A-Sir" }),
+      el("p", { className: "problem problem-text", role: "alert", textContent: String(error) }),
+      el("button", { className: "btn-primary", textContent: "Thử lại", onclick: () => location.reload() }),
+    )));
+  });

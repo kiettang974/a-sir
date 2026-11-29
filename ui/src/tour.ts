@@ -1,5 +1,3 @@
-//! First-run 5-step Spotlight Tour so new users understand A-Sir's workflow in 30 seconds.
-
 import { el } from "./dom";
 
 const TOUR_STORAGE_KEY = "asir-onboarding-tour-v1";
@@ -12,33 +10,33 @@ type TourStep = {
 
 const STEPS: TourStep[] = [
   {
-    target: '[data-tour="add-files"]',
+    target: "#queue-add",
     title: "1. Thêm file ghi âm",
-    body: "Thả file vào cửa sổ, bấm Thêm file hoặc lấy từ app Ghi âm.",
+    body: "Thả file vào cửa sổ hoặc bấm Thêm file trong danh sách bản ghi.",
   },
   {
-    target: '[data-tour="queue-list"]',
+    target: ".queue .jobs",
     title: "2. Danh sách bản ghi",
-    body: "Chuyển văn bản trực tiếp tại máy, hỗ trợ gom nhóm và tìm theo tên.",
+    body: "A-Sir chép lời tại máy. Bạn có thể tìm bản ghi theo tên và sắp xếp chúng theo nhóm.",
   },
   {
-    target: '[data-tour="settings-btn"]',
+    target: "#queue-settings",
     title: "3. Model & API key AI",
-    body: "Đổi model chuyển văn bản, nhập API key (Gemini/ChatGPT/Claude) và quản lý từ vựng riêng.",
+    body: "Đổi model chép lời, nhập API key hoặc quản lý từ vựng riêng.",
   },
   {
-    target: '[data-tour="workspace"]',
+    target: ".layout main",
     title: "4. Nghe lại & sửa trực tiếp",
     body: "Bấm mốc giờ để tua nghe đúng đoạn, bấm thẳng vào chữ để sửa và tự lưu.",
   },
   {
-    target: '[data-tour="workspace"]',
-    title: "5. Làm sạch, Tóm tắt & Sơ đồ",
-    body: "Đi theo 4 tab: Văn bản → Làm sạch → Tóm tắt (Word/Excel/Email) → Sơ đồ.",
+    target: ".layout main",
+    title: "5. Làm sạch, biên bản và sơ đồ",
+    body: "Mở Bản chép, Bản làm sạch, Biên bản hoặc Sơ đồ từ cùng một bản ghi.",
   },
 ];
 
-let activeBackdrop: HTMLElement | null = null;
+let activeTour: HTMLDialogElement | null = null;
 
 export function hasSeenTour(): boolean {
   try {
@@ -56,11 +54,8 @@ function markTourSeen() {
   }
 }
 
-export function startOnboardingTour() {
-  if (activeBackdrop) {
-    activeBackdrop.remove();
-    activeBackdrop = null;
-  }
+export function startOnboardingTour(trigger?: HTMLElement) {
+  if (activeTour?.open) return;
   let idx = 0;
 
   const spotlight = el("div", { className: "tour-spotlight" });
@@ -73,28 +68,38 @@ export function startOnboardingTour() {
 
   const card = el(
     "div",
-    { className: "tour-card", role: "dialog", ariaLabel: "Hướng dẫn nhanh A-Sir" },
+    { className: "tour-card" },
     el("div", { className: "tour-card-top" }, stepBadge, skipBtn),
     heading,
     body,
     el("div", { className: "tour-actions" }, prevBtn, nextBtn),
   );
 
-  const backdrop = el("div", { className: "tour-backdrop" }, spotlight, card);
-  activeBackdrop = backdrop;
+  const backdrop = el("dialog", {
+    className: "tour-backdrop",
+    ariaLabel: "Hướng dẫn nhanh A-Sir",
+    ariaModal: "true",
+  }, spotlight, card);
+  activeTour = backdrop;
 
   const close = () => {
     markTourSeen();
-    document.removeEventListener("keydown", onKey);
     window.removeEventListener("resize", position);
+    backdrop.close();
     backdrop.remove();
-    if (activeBackdrop === backdrop) activeBackdrop = null;
+    activeTour = null;
+    if (trigger && !trigger.isConnected) {
+      document.querySelector<HTMLElement>(".tour-trigger")?.focus();
+    }
   };
 
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key === "Escape") close();
-    else if (ev.key === "ArrowRight") go(idx + 1);
+  backdrop.onkeydown = (ev) => {
+    if (ev.key === "ArrowRight") go(idx + 1);
     else if (ev.key === "ArrowLeft" && idx > 0) go(idx - 1);
+  };
+  backdrop.oncancel = (ev) => {
+    ev.preventDefault();
+    close();
   };
 
   const position = () => {
@@ -102,7 +107,7 @@ export function startOnboardingTour() {
     const target = document.querySelector<HTMLElement>(step.target);
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const cardW = Math.min(360, vw - 32);
+    const cardW = Math.min(340, vw - 32);
 
     if (target) {
       const rect = target.getBoundingClientRect();
@@ -148,6 +153,7 @@ export function startOnboardingTour() {
     body.textContent = step.body;
     prevBtn.hidden = idx === 0;
     nextBtn.textContent = idx === STEPS.length - 1 ? "Bắt đầu dùng" : "Tiếp";
+    if (prevBtn.hidden && document.activeElement === prevBtn) nextBtn.focus();
     position();
   };
 
@@ -158,8 +164,9 @@ export function startOnboardingTour() {
     if (e.target === backdrop) close();
   };
 
-  document.addEventListener("keydown", onKey);
   window.addEventListener("resize", position);
+  trigger?.focus();
   document.body.append(backdrop);
   go(0);
+  backdrop.showModal();
 }

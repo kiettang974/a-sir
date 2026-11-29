@@ -6,7 +6,7 @@ export type JobState =
   | { kind: "done"; txt: string; srt: string }
   | { kind: "failed"; message: string }
   | { kind: "cancelled" };
-export type Job = { id: number; source: string; title: string | null; state: JobState };
+export type Job = { id: number; source: string; title: string | null; group?: string | null; state: JobState };
 export type Recording = {
   path: string;
   title: string;

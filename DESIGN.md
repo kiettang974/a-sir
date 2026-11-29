@@ -1,16 +1,18 @@
-# ASR Studio — Design System (`Sáng Thanh Lịch · Cobalt / Slate`)
+# ASR Studio Design System (`Sáng Thanh Lịch · Cobalt / Slate`)
 
 **Approved:** 2026-11-26 · **Owner:** `kietta` · **Scope:** All `ui/src/` screens.
 
 ## Aesthetic World
-**Sáng Thanh Lịch (Cobalt / Slate):** a crisp, modern macOS studio interface inspired by Linear and Things. Soft cool-slate sidebar (`--paper`), clean bright reading/writing canvas (`--sheet`), elevated white cards (`--card`), deep slate ink (`--ink`), and **one** unified cobalt-blue accent (`--accent`) across primary buttons, selection, timestamps, and table headers.
+The cool-slate sidebar (`--paper`) keeps the recording queue distinct from the light canvas (`--sheet`) for reading transcripts and editing meeting notes. White cards (`--card`) and dark slate text (`--ink`) keep the focus on the transcript. Cobalt (`--accent`) marks primary actions, selection, timestamps, and table headers.
+
+Dial: ENERGY 1 / RHYTHM 1 / MOTION 1
 
 ## Semantic Tokens (`ui/src/style.css` `:root`)
 - **Surfaces:** `--paper` (`#f1f5f9`), `--paper-hover` (`#e2e8f0`), `--sheet` (`#fafbfd`), `--card` (`#ffffff`), `--card-selected` (`#f5f8ff`), `--row-alt` (`#f8fafc`)
-- **Ink:** `--ink` (`#0f172a`), `--ink-soft` (`#475569`), `--ink-faint` (`#64748b`), `--on-accent` (`#ffffff`)
-- **Intent / Semantic:** `--accent` (`#1d4ed8`), `--accent-hover` (`#1e40af`), `--accent-soft`, `--accent-ring`, `--fail` (`#dc2626`), `--fail-soft`
+- **Ink:** `--ink` (`#0f172a`), `--ink-soft` (`#475569`), `--ink-faint` (`#58697f`), `--on-accent` (`#ffffff`)
+- **Intent / Semantic:** `--accent` (`#1d4ed8`), `--accent-hover` (`#1e40af`), `--accent-soft`, `--accent-ring`, `--fail` (`#c32020`), `--fail-soft`, `--warn` (`#a84c08`), `--warn-soft`
 - **Interactive washes:** `--selection`, `--hover-wash`, `--hover-subtle`, `--line-hover`, `--scroll-thumb`, `--scroll-thumb-hover`
-- **Rules & Elevation:** `--rule` (`#e2e8f0`), `--rule-strong` (`#cbd5e1`), `--shadow-sm`, `--shadow-menu`
+- **Rules & Elevation:** `--rule` (`#e2e8f0`), `--rule-strong` (`#cbd5e1`), `--control-border` (`#748296`), `--shadow-sm`, `--shadow-menu`
 - **Radii:** `--radius-sm` (`5px`), `--radius-md` (`8px`), `--radius-lg` (`10px`)
 - **Typography:** `--ui` (`Be Vietnam Pro`), `--read` (`Literata`)
 

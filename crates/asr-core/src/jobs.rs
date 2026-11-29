@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::output::{candidates, save_atomic};
 use crate::transcriber::{Control, SAMPLE_RATE, Segment, TranscribeError, Transcriber};
-use crate::transcript::Transcript;
+use crate::transcript::{Transcript, companion_paths};
 use crate::{audio, output};
 
 const CHUNK_S: usize = 300;
@@ -267,22 +267,29 @@ impl JobRunner {
     /// Non-empty folders are never force-deleted.
     pub fn delete_group(&self, name: &str) -> Result<(), String> {
         let mut state = self.shared.lock();
-        state.groups.retain(|g| g != name);
         let root_out = self.shared.paths.output.clone();
+        let mut move_error = None;
         for job in &mut state.jobs {
             if job.group.as_deref() == Some(name) {
                 if let JobState::Done { txt, srt } = &job.state
                     && txt.parent() != Some(root_out.as_path())
-                    && let Ok((new_txt, new_srt)) = move_done_outputs(txt, srt, &root_out)
                 {
-                    job.state = JobState::Done {
-                        txt: new_txt,
-                        srt: new_srt,
-                    };
+                    match move_done_outputs(txt, srt, &root_out) {
+                        Ok((txt, srt)) => job.state = JobState::Done { txt, srt },
+                        Err(error) => {
+                            move_error = Some(error);
+                            break;
+                        }
+                    }
                 }
                 job.group = None;
             }
         }
+        if let Some(error) = move_error {
+            self.shared.publish(&state);
+            return Err(error);
+        }
+        state.groups.retain(|g| g != name);
         fs::remove_dir(root_out.join(name)).ok();
         self.shared.publish(&state);
         Ok(())
@@ -302,11 +309,6 @@ impl JobRunner {
         fs::create_dir_all(&target_dir).map_err(|e| format!("không tạo được thư mục nhóm: {e}"))?;
 
         let mut state = self.shared.lock();
-        if let Some(ref g) = clean
-            && !state.groups.contains(g)
-        {
-            state.groups.push(g.clone());
-        }
         let Some(job) = state.jobs.iter_mut().find(|j| j.id == id) else {
             return Err("không tìm thấy bản ghi này".into());
         };
@@ -319,7 +321,12 @@ impl JobRunner {
                 srt: new_srt,
             };
         }
-        job.group = clean;
+        job.group = clean.clone();
+        if let Some(group) = clean
+            && !state.groups.contains(&group)
+        {
+            state.groups.push(group);
+        }
         self.shared.publish(&state);
         Ok(())
     }
@@ -785,31 +792,57 @@ fn move_done_outputs(txt: &Path, srt: &Path, target_dir: &Path) -> Result<(PathB
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "transcript".into());
-    let (new_txt, new_srt) = candidates(target_dir, &old_stem, &["txt", "srt"])
-        .find(|paths| paths.iter().all(|p| !p.exists()))
-        .map(|mut paths| (paths.remove(0), paths.remove(0)))
-        .expect("candidates never run out");
-    let new_stem = new_txt
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or(old_stem.clone());
-
-    if txt.exists() {
-        fs::rename(txt, &new_txt).map_err(|e| format!("không chuyển được file txt: {e}"))?;
-    }
-    if srt.exists() {
-        fs::rename(srt, &new_srt).map_err(|e| format!("không chuyển được file srt: {e}"))?;
-    }
-    if let Some(old_dir) = txt.parent() {
-        for suffix in ["note.json", "note.md", "xlsx", "docx"] {
-            let old_sibling = old_dir.join(format!("{old_stem}.{suffix}"));
-            if old_sibling.exists() {
-                let new_sibling = target_dir.join(format!("{new_stem}.{suffix}"));
-                let _ = fs::rename(&old_sibling, &new_sibling);
+    'candidate: for mut paths in candidates(target_dir, &old_stem, &["txt", "srt"]) {
+        let new_srt = paths.pop().expect("one path per extension");
+        let new_txt = paths.pop().expect("one path per extension");
+        let destinations: Vec<_> = [new_txt.clone(), new_srt.clone()]
+            .into_iter()
+            .chain(companion_paths(&new_txt))
+            .collect();
+        for dest in &destinations {
+            if dest
+                .try_exists()
+                .map_err(|e| format!("không kiểm tra được {}: {e}", dest.display()))?
+            {
+                continue 'candidate;
             }
         }
+        let mut moves = Vec::new();
+        for (from, to) in [txt.to_owned(), srt.to_owned()]
+            .into_iter()
+            .chain(companion_paths(txt))
+            .zip(destinations)
+        {
+            match fs::metadata(&from) {
+                Ok(info) if info.is_file() => moves.push((from, to)),
+                Ok(_) => {
+                    return Err(format!(
+                        "không thể chuyển {} vì đường dẫn không phải tệp",
+                        from.display()
+                    ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("không đọc được {}: {e}", from.display())),
+            }
+        }
+
+        for (index, (from, to)) in moves.iter().enumerate() {
+            if let Err(error) = fs::rename(from, to) {
+                let mut message = format!("không chuyển được {}: {error}", from.display());
+                for (old, new) in moves[..index].iter().rev() {
+                    if let Err(rollback) = fs::rename(new, old) {
+                        message.push_str(&format!(
+                            ". Không đưa được {} về chỗ cũ: {rollback}",
+                            new.display()
+                        ));
+                    }
+                }
+                return Err(message);
+            }
+        }
+        return Ok((new_txt, new_srt));
     }
-    Ok((new_txt, new_srt))
+    Err("không tìm được tên tệp trống trong thư mục nhóm".into())
 }
 
 /// Never overwrites: a second "meeting" becomes "meeting (2).txt".

@@ -390,7 +390,7 @@ pub fn propose_ai_clean(
 
     type ChunkEdits = Vec<(usize, String, String)>;
 
-    // Process up to AI_CLEAN_MAX_CONCURRENT chunks in parallel for 2x–3x faster cleaning on long meetings.
+    // Cap concurrent requests to limit load on the provider.
     for wave in chunk_starts.chunks(AI_CLEAN_MAX_CONCURRENT) {
         let wave_results: Vec<Result<ChunkEdits, AiError>> =
             std::thread::scope(|scope| {

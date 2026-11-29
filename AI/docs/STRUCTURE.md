@@ -4,7 +4,7 @@ Cập nhật bản đồ khi thêm, đổi tên hoặc xoá mô-đun hay điểm
 
 ## 1. Tổng quan
 
-ASR Studio là app macOS chép lời file ghi âm tiếng Việt ngay trên máy (Rust + Tauri 2 + whisper.cpp qua `whisper-rs`, Metal), rồi dùng nhà cung cấp AI do người dùng chọn (Claude, ChatGPT, Gemini) để biến bản chép lời thành bảng meeting note. Âm thanh không rời máy; khi người dùng yêu cầu tóm tắt, app gửi bản chép lời và danh sách thuật ngữ đến nhà cung cấp đã chọn.
+ASR Studio chép lời tiếng Việt tại máy trên macOS và Windows. App dùng nhà cung cấp AI để làm sạch bản chép lời, soạn biên bản hoặc vẽ sơ đồ theo yêu cầu. Xem [quy tắc nghiệp vụ và dữ liệu](../rules/PLATFORM.md) để biết dữ liệu nào được gửi trong từng thao tác.
 
 - `crates/asr-core`: toàn bộ logic, không phụ thuộc Tauri.
 - `app`: lớp Tauri mỏng, mỗi `#[tauri::command]` chuyển tiếp sang `asr-core`.
@@ -19,9 +19,9 @@ thả file / chọn file / chọn từ Ghi âm (voice_memos::list)
 JobRunner::enqueue_titled ── jobs.json (Paths.data)
         │  worker thread, một việc một lúc
         ▼
-audio::decode ──► Vec<f32> 16 kHz mono (Symphonia, fallback afconvert)
+audio::decode_to_pcm16 ──► bộ đệm PCM 16 kHz mono trên đĩa
         ▼
-silence_ends + plan_chunks ──► khúc ~15 phút, cắt ở chỗ im lặng
+plan_chunks ──► khúc khoảng 5 phút, ưu tiên cắt ở chỗ im lặng
         ▼  mỗi khúc: Transcriber::transcribe (WhisperCpp, VAD Silero)
 checkpoint.json (work/<id>/) ── resume sau crash/pause
         ▼
@@ -126,11 +126,12 @@ Nếu checkout có `ui/mock/`, chạy `pnpm --dir ui preview:mock`. Cấu hình 
 
 | File | Sở hữu | Hàm chính | `invoke` |
 |---|---|---|---|
-| `main.ts` | Entry: state toàn cục, layout hai cột (hàng đợi + pane phải), màn tải model, chọn từ Ghi âm, đọc bản chép lời, kéo thả | `main` (snapshot + `listen("queue")`, `listen("model-progress")`, `onDragDropEvent`), `render`, `queuePane`, `jobRow`, `select`, `addFiles`, `enqueue`, `reportSkipped`, `openMemos`, `memosPane`, `memoRow`, `refreshMemoControls`, `readerPane`, `firstRun`, `startDownload`, `rightPane` (chọn `reader`/`memos`/`settings`/`note`) | `snapshot`, `enqueue`, `cancel`, `retry`, `remove`, `set_paused`, `list_voice_memos`, `enqueue_voice_memos`, `open_full_disk_settings`, `relaunch`, `read_transcript`, `clean_transcript`, `download_models` |
+| `main.ts` | Entry: state toàn cục, layout hai cột (hàng đợi trong `aside`, nội dung trong `main`), màn tải model, chọn từ Ghi âm, đọc bản chép lời, kéo thả | `main` (snapshot + `listen("queue")`, `listen("model-progress")`, `onDragDropEvent`), `render`, `queuePane`, `jobRow`, `select`, `addFiles`, `enqueue`, `reportSkipped`, `openMemos`, `memosPane`, `memoRow`, `refreshMemoControls`, `readerPane`, `firstRun`, `startDownload`, `rightPane` (chọn `reader`/`memos`/`settings`/`note`) | `snapshot`, `enqueue`, `cancel`, `retry`, `remove`, `set_paused`, `list_voice_memos`, `enqueue_voice_memos`, `open_full_disk_settings`, `relaunch`, `read_transcript`, `clean_transcript`, `download_models` |
 | `note.ts` | Pane bảng tóm tắt: form tạo, bảng sửa tại chỗ (contentEditable), mục "Cần xác nhận", nghe lại evidence, tự lưu, HTML email | `notePane(id, name, links)` (bên trong: `showForm`, `drawForm`, `showNote`, `draw`, `save`, `play`), `emailHtml` (bảng gửi đi, style inline), `cleanHtml` (whitelist b/i/br/a http), `plainText`, `fromModelText` (`**bold**`, xuống dòng), `handlePaste`, `editable`; hằng `DEFAULT_INTRO`, `SAVE_DELAY_MS` | `ai_settings`, `summarize_job`, `save_note`, `load_note`, `allow_job_audio` |
-| `diagram.ts` | Pane Tạo sơ đồ: gọi `render_diagram` từ Rust, hiển thị SVG nét tay có zoom, mục "Cần xác nhận", tạo lại an toàn, xuất PNG và `.excalidraw` | `diagramPane(id, name, hasTranscriptText, links)`, `openOrGenerateDiagram` | `ai_settings`, `generate_diagram`, `load_diagram`, `save_diagram`, `render_diagram`, `export_diagram_file` |
-| `settings.ts` | Pane Cấu hình chia 3 tab (Chép lời, Nhà cung cấp AI, Thuật ngữ), tải lỗi độc lập theo tab, bộ chọn model AI tải lười theo API key | `settingsPane`, `speechSection`, `aiSection`, `providerBlock`, `glossarySection`; export `Provider`, `PROVIDERS`, `PROVIDER_NAME`, `AiView` | `local_models`, `download_local_model`, `select_local_model`, `ai_settings`, `get_glossary`, `save_ai_settings`, `set_api_key`, `delete_api_key`, `list_models`, `test_provider`, `save_glossary`, `import_glossary`, `export_glossary` |
-| `dom.ts` | Helper tạo element, mọi text qua `textContent` | `el(tag, props, ...children)` | - |
+| `context.ts` | Ghi chú, tệp đính kèm và xử lý bản làm sạch theo từng bản ghi | `contextTabBody`, `aiCleanPane`, `getAiCleanButtonState` | `get_meeting_context`, `save_meeting_context_notes`, `add_meeting_context_files`, `remove_meeting_context_file`, `preview_ai_clean`, `save_ai_clean`, `load_ai_clean` |
+| `diagram.ts` | Sơ đồ SVG có thu phóng, mục Cần xác nhận và xuất PNG hoặc `.drawio` | `diagramPane(id, name, hasTranscriptText, links)`, `getDiagramButtonState` | `ai_settings`, `generate_diagram`, `load_diagram`, `save_diagram`, `render_diagram`, `export_diagram_file` |
+| `settings.ts` | Sáu tab Cấu hình gồm Chép lời, Tài khoản AI, Biên bản, Từ vựng riêng, Dung lượng và Cập nhật | `settingsPane`, `speechSection`, `aiSection`, `providerBlock`, `glossarySection`, `LocalModelsView` | `local_models`, `download_local_model`, `select_local_model`, `ai_settings`, `get_glossary`, `save_ai_settings`, `set_api_key`, `delete_api_key`, `list_models`, `test_provider`, `save_glossary`, `import_glossary`, `export_glossary`, `storage_stats`, `check_update` |
+| `dom.ts` | Tạo phần tử DOM và dọn tài nguyên khi màn hình rời app shell | `el(tag, props, ...children)`, `whenViewRemoved` | - |
 | `ipc.ts` | Kiểu DTO IPC dùng chung (`Provider`, `AiView`, `SummaryStyleOption`, `MeetingTemplates`) và thanh tiến độ `progressBar` | `PROVIDERS`, `PROVIDER_NAME`, `progressBar` | - |
 | `style.css` | Toàn bộ CSS (biến màu/font ở `:root`; khối Queue, Reader, Invite, Memos, Settings, Note) | - | - |
 

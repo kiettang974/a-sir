@@ -95,22 +95,22 @@ type ResourceProfile = "eco" | "balanced" | "max";
 const RESOURCE_PROFILES: { id: ResourceProfile; label: string; description: string }[] = [
   {
     id: "eco",
-    label: "Nhẹ máy (chạy nền)",
-    description: "Chạy êm, giữ máy mát khi bạn đang làm việc khác.",
+    label: "Tiết kiệm tài nguyên",
+    description: "Dành tài nguyên cho các ứng dụng khác.",
   },
   {
     id: "balanced",
     label: "Cân bằng",
-    description: "Vừa nhanh vừa mượt, phù hợp dùng hằng ngày.",
+    description: "Dùng mức tài nguyên mặc định.",
   },
   {
     id: "max",
-    label: "Nhanh nhất",
-    description: "Dồn tối đa sức mạnh của máy để chuyển văn bản nhanh nhất.",
+    label: "Ưu tiên tốc độ",
+    description: "Dùng nhiều tài nguyên hơn để chép lời.",
   },
 ];
 
-type LocalModelsView = {
+export type LocalModelsView = {
   selected: string;
   resourceProfile: ResourceProfile;
   system?: SystemInfo;
@@ -143,11 +143,11 @@ type UpdateInfo = {
 type TabId = "speech" | "ai" | "minutes" | "glossary" | "storage" | "update";
 
 const TABS: { id: TabId; label: string }[] = [
-  { id: "speech", label: "Chuyển văn bản" },
+  { id: "speech", label: "Chép lời" },
   { id: "ai", label: "Tài khoản AI" },
   { id: "minutes", label: "Biên bản" },
   { id: "glossary", label: "Từ vựng riêng" },
-  { id: "storage", label: "Dữ liệu & dọn dẹp" },
+  { id: "storage", label: "Dung lượng" },
   { id: "update", label: "Cập nhật" },
 ];
 
@@ -390,7 +390,7 @@ export function settingsPane(initialTab?: TabId): HTMLElement {
           ariaSelected: String(selected),
           tabIndex: selected ? 0 : -1,
           textContent: t.label,
-          onclick: () => selectTab(t.id),
+          onclick: () => selectTab(t.id, true),
           onkeydown: (e: KeyboardEvent) => {
             if (e.key === "ArrowRight") {
               e.preventDefault();
@@ -427,9 +427,9 @@ export function settingsPane(initialTab?: TabId): HTMLElement {
   const renderPanel = () => {
     if (activeTab === "speech") {
       if (speechState.kind === "loading" || speechState.kind === "idle") {
-        panel.replaceChildren(el("p", { className: "hint", textContent: "Đang đọc danh sách model chuyển văn bản…" }));
+        panel.replaceChildren(el("p", { className: "hint", textContent: "Đang tải danh sách model chép lời…" }));
       } else if (speechState.kind === "error") {
-        panel.replaceChildren(errorBlock("Model chuyển văn bản cục bộ", speechState.message, loadSpeech));
+        panel.replaceChildren(errorBlock("Chưa tải được danh sách model", speechState.message, loadSpeech));
       } else {
         panel.replaceChildren(
           speechSection(
@@ -541,7 +541,7 @@ const CURATED_SPEECH_IDS = [
 ];
 
 const SPEECH_PLAIN_DESC: Record<string, string> = {
-  "whisper-large-v3-turbo-q5_0": "Nhanh, nhẹ máy — hợp máy 8 GB RAM và cuộc họp dài.",
+  "whisper-large-v3-turbo-q5_0": "Nhanh, ít tốn RAM, phù hợp với máy 8 GB và cuộc họp dài.",
   "whisper-large-v3-turbo": "Cân bằng tốc độ và độ chính xác tiếng Việt & tiếng Anh.",
   "whisper-large-v3": "Chính xác cao nhất cho nhiều thuật ngữ khó (cần máy ≥ 16 GB RAM).",
   "phowhisper-medium-q5_0": "Chuyên cho cuộc họp thuần tiếng Việt, nhẹ máy.",
@@ -568,35 +568,21 @@ function speechSection(
     RESOURCE_PROFILES.find((p) => p.id === data.resourceProfile) ?? RESOURCE_PROFILES[1];
   const resourceErr = errors.get("__resource__");
   const recId = recommendedSpeechId(data);
-  const activeModel = data.models.find((m) => m.selected && m.ready);
   const sys = data.system;
   const hwSummary = sys
     ? [sys.chip || (OS_LABEL[sys.os] ?? sys.os), sys.ramGb > 0 ? `${sys.ramGb} GB RAM` : ""].filter(Boolean).join(" · ")
     : "";
 
-  const summaryBanner = el(
-    "div",
-    { className: "settings-summary-bar" },
-    el(
-      "div",
-      { className: "settings-summary-main" },
-      el("strong", {
-        textContent: activeModel ? `Đang dùng: ${activeModel.name}` : "Chưa chọn gói nhận dạng giọng nói",
-      }),
-      hwSummary ? el("span", { className: "settings-summary-meta", textContent: hwSummary }) : null,
-    ),
-  );
-
-  // Visual 3-option speed picker instead of dropdown + verbose copy.
   const speedGroup = el(
     "div",
-    { className: "speed-pills", role: "radiogroup", ariaLabel: "Mức tốc độ xử lý" },
+    { className: "speed-pills", role: "group", ariaLabel: "Mức sử dụng tài nguyên" },
     ...RESOURCE_PROFILES.map((p) =>
       el(
         "button",
         {
           type: "button",
           className: `speed-pill${p.id === currentProfile.id ? " selected" : ""}`,
+          ariaPressed: String(p.id === currentProfile.id),
           onclick: () => {
             if (p.id !== currentProfile.id) onResourceChange(p.id);
           },
@@ -610,7 +596,7 @@ function speechSection(
   const resourceBox = el(
     "div",
     { className: "style-box" },
-    el("div", { className: "style-title", textContent: "Mức sử dụng máy khi chuyển văn bản" }),
+    el("div", { className: "style-title", textContent: "Mức sử dụng tài nguyên" }),
     speedGroup,
     resourceErr
       ? el("p", { className: "provider-status status-inline bad", textContent: resourceErr })
@@ -708,13 +694,12 @@ function speechSection(
     ...(primaryModels.length ? primaryModels : data.models.slice(0, 4)).map(renderModelCard),
   );
 
-  // Power-user Hugging Face search + extra models tucked cleanly inside Advanced disclosure.
   const hfQuery = el("input", {
     className: "field",
     type: "search",
     value: hfQueryText,
-    placeholder: "Tìm model trên Hugging Face (VD: phowhisper, whisper)…",
-    ariaLabel: "Tìm model chuyển văn bản mới trên Hugging Face",
+    id: "hf-model-query",
+    placeholder: "Ví dụ: phowhisper, whisper",
     oninput: (e: Event) => {
       hfQueryText = (e.target as HTMLInputElement).value;
     },
@@ -844,6 +829,7 @@ function speechSection(
             onclick: () => invoke("open_models_dir"),
           }),
         ),
+        el("label", { htmlFor: "hf-model-query", className: "field-label", textContent: "Tìm model trên Hugging Face" }),
         el("div", { className: "hf-bar" }, hfQuery, hfBtn),
         hfStatus,
         hfResults,
@@ -854,10 +840,10 @@ function speechSection(
   return el(
     "section",
     {},
-    el("h3", { textContent: "Chuyển văn bản trên máy" }),
-    summaryBanner,
-    resourceBox,
+    el("h3", { textContent: "Model chép lời" }),
+    hwSummary ? el("p", { className: "settings-device", textContent: hwSummary }) : null,
     mainModelList,
+    resourceBox,
     advancedBox,
   );
 }
@@ -865,7 +851,7 @@ function speechSection(
 const PROVIDER_ORDER: Provider[] = ["gemini", "chatGpt", "claude"];
 const PROVIDER_KEY_STEPS: Record<Provider, string[]> = {
   gemini: [
-    "Mở Google AI Studio và đăng nhập tài khoản Google (có gói miễn phí).",
+    "Mở Google AI Studio và đăng nhập bằng tài khoản Google.",
     "Bấm \"Create API key\" rồi chọn dự án mặc định.",
     "Sao chép chuỗi key (bắt đầu bằng AIza...) và dán vào ô bên dưới.",
   ],
@@ -892,7 +878,7 @@ function aiSection(ai: AiView, reload: () => void): HTMLElement {
 
   const tabsHost = el("div", {
     className: "ai-provider-tabs",
-    role: "tablist",
+    role: "group",
     ariaLabel: "Chọn nhà cung cấp AI",
   });
   const formHost = el("div", { className: "ai-provider-form-host" });
@@ -903,23 +889,17 @@ function aiSection(ai: AiView, reload: () => void): HTMLElement {
       ...PROVIDER_ORDER.map((p) => {
         const hasKey = Boolean(ai.keys[p]);
         const isDefault = ai.defaultProvider === p;
-        const badgeText = isDefault && hasKey
-          ? "Đang dùng"
-          : hasKey
-            ? "Đã có key"
-            : p === "gemini"
-              ? "Miễn phí"
-              : "";
+        const badgeText = !hasKey ? "" : isDefault ? "Đang dùng" : "Đã có key";
         return el(
           "button",
           {
             type: "button",
-            role: "tab",
             className: `ai-provider-tab${selected === p ? " selected" : ""}`,
-            ariaSelected: String(selected === p),
+            ariaPressed: String(selected === p),
             onclick: () => {
               activeAiProvider = p;
               renderProviderView();
+              tabsHost.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
             },
           },
           el("strong", { textContent: PROVIDER_NAME[p] }),
@@ -1029,7 +1009,7 @@ function minutesSection(ai: AiView): HTMLElement {
     "select",
     {
       className: "field style-select",
-      ariaLabel: "Văn phong tóm tắt",
+      ariaLabel: "Văn phong biên bản",
       onchange: async () => {
         const prev = ai.summaryStyle ?? "workEmail";
         const next = styleSelect.value as SummaryStyle;
@@ -1040,7 +1020,7 @@ function minutesSection(ai: AiView): HTMLElement {
         styleStatus.className = "provider-status status-inline";
         try {
           await persistAiSettings(ai);
-          styleStatus.textContent = `Đã lưu văn phong: ${styleMeta(next).label}. Áp dụng cho lần tạo tóm tắt tiếp theo.`;
+          styleStatus.textContent = `Biên bản tiếp theo sẽ dùng văn phong ${styleMeta(next).label}.`;
         } catch (e) {
           ai.summaryStyle = prev;
           styleSelect.value = prev;
@@ -1063,7 +1043,7 @@ function minutesSection(ai: AiView): HTMLElement {
   const styleBlock = el(
     "div",
     { className: "style-box" },
-    el("div", { className: "style-title", textContent: "Văn phong tóm tắt" }),
+    el("div", { className: "style-title", textContent: "Văn phong biên bản" }),
     el("div", { className: "style-stack" }, styleSelect, styleDesc, stylePreview),
     styleStatus,
   );
@@ -1226,7 +1206,7 @@ function minutesSection(ai: AiView): HTMLElement {
       detected.push(`Word: ${tpl.docxColumns.join(" | ")}`);
     }
     tplCols.textContent = detected.length
-      ? detected.join(" — ")
+      ? detected.join(" · ")
       : enabled
         ? defaultTemplateCols.join(" | ")
         : "";
@@ -1298,7 +1278,7 @@ function minutesSection(ai: AiView): HTMLElement {
   const profSwitch = el("input", {
     type: "checkbox",
     className: "switch-input",
-    ariaLabel: "Bật dùng profile tóm tắt",
+    ariaLabel: "Dùng bố cục biên bản",
   }) as HTMLInputElement;
   const profSwitchText = el("span", { className: "switch-text", textContent: "Đang bật" });
   const profToggle = el(
@@ -1346,8 +1326,8 @@ function minutesSection(ai: AiView): HTMLElement {
     profSwitch.checked = cfg.enabled;
     profSwitchText.textContent = cfg.enabled ? "Đang bật" : "Đang tắt";
     profDesc.textContent = cfg.enabled
-      ? "Khi tóm tắt, AI sẽ bám sát hướng dẫn của profile đang chọn. Bạn có thể tải file .md riêng để AI tự đặt tên và áp dụng."
-      : "Đang tắt profile — AI tóm tắt gọn gàng theo văn phong bên dưới mà không ép theo khung profile BA.";
+      ? "A-Sir tạo biên bản theo bố cục đã chọn. Bạn có thể thêm bố cục từ file Markdown."
+      : "A-Sir sẽ tạo biên bản theo văn phong đã chọn.";
 
     if (!cfg.enabled) {
       profList.replaceChildren();
@@ -1436,8 +1416,8 @@ function minutesSection(ai: AiView): HTMLElement {
       const updated = await invoke<ProfilesConfig>("set_profiles_enabled", { enabled: next });
       profStatus.className = "provider-status status-inline";
       profStatus.textContent = next
-        ? "Đã bật profile tóm tắt."
-        : "Đã tắt profile — tóm tắt tự do theo văn phong đã chọn.";
+        ? "Đã bật bố cục biên bản."
+        : "Đã tắt bố cục biên bản.";
       drawProfiles(updated);
     } catch (e) {
       profSwitch.checked = !next;
@@ -1458,7 +1438,7 @@ function minutesSection(ai: AiView): HTMLElement {
     el(
       "div",
       { className: "hf-head" },
-      el("div", { className: "style-title tpl-label", textContent: "Profile tóm tắt" }),
+      el("div", { className: "style-title tpl-label", textContent: "Bố cục biên bản" }),
       profToggle,
     ),
     profDesc,
@@ -1522,7 +1502,8 @@ function providerBlock(
   const keyInput = el("input", {
     className: "field",
     type: "password",
-    placeholder: hint ? `Đang dùng ${hint} — dán key mới để thay` : `Dán API key ${name}`,
+    id: `provider-api-key-${provider}`,
+    placeholder: hint ? `Đang dùng ${hint}. Dán key mới để thay` : `Dán API key ${name}`,
     autocomplete: "off",
     ariaLabel: `API key của ${name}`,
   }) as HTMLInputElement;
@@ -1581,7 +1562,7 @@ function providerBlock(
     modelHost.replaceChildren(select, refreshBtn);
   };
 
-  /** Fast single GET /models (~0.3–0.5s, 0 tokens). Never runs 6-model probe and never hides models. */
+  /** Refreshes the catalog without probing individual models. */
   const fetchModelsFast = async (force: boolean, announce = true): Promise<string[] | null> => {
     const cache = providerModelCache[provider];
     if (!force && isCacheFresh(cache) && cache.models) {
@@ -1659,7 +1640,6 @@ function providerBlock(
         await invoke("set_api_key", { provider, key: raw });
         invalidateProviderCache(provider);
         keyInput.value = "";
-        // Fast verification + model list load in 1 GET /models call (~0.4s, 0 tokens).
         const models = await invoke<string[]>("list_models", { provider });
         const now = Date.now();
         providerModelCache[provider].models = models;
@@ -1730,7 +1710,6 @@ function providerBlock(
 
   renderModelControl();
 
-  // Background refresh of model list only if key exists and cache is stale (1 fast GET, silent).
   if (hint && !isCacheFresh(providerModelCache[provider])) {
     void fetchModelsFast(false, false);
   }
@@ -1753,7 +1732,7 @@ function providerBlock(
     el(
       "div",
       { className: "ai-form-row" },
-      el("span", { className: "ai-form-label", textContent: "API key" }),
+      el("label", { className: "ai-form-label", htmlFor: keyInput.id, textContent: "API key" }),
       el(
         "div",
         { className: "ai-form-inline" },
@@ -1967,7 +1946,7 @@ function storageSection(): HTMLElement {
     {
       target: "cleaned",
       title: "Các bản làm sạch",
-      desc: "Các bản văn bản đã lọc máy / AI. Văn bản gốc và biên bản tóm tắt vẫn được giữ nguyên.",
+      desc: "Các bản làm sạch tại máy hoặc bằng AI. A-Sir giữ bản chép gốc và biên bản.",
       btnLabel: "Xoá bản làm sạch",
       confirmText: "Xoá toàn bộ các bản làm sạch đã lưu? Văn bản gốc vẫn được giữ nguyên.",
       danger: true,
@@ -1982,7 +1961,7 @@ function storageSection(): HTMLElement {
     },
     {
       target: "transcripts",
-      title: "Các bản ghi đã chuyển văn bản",
+      title: "Bản ghi đã chép lời",
       desc: "Xoá danh sách đã xong cùng toàn bộ văn bản, bản làm sạch, biên bản và sơ đồ. File ghi âm gốc trên máy KHÔNG bị xoá.",
       btnLabel: "Xoá toàn bộ bản ghi đã xong",
       confirmText:

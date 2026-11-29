@@ -1,4 +1,4 @@
-# Speech-to-Text V2 — Đề xuất kiến trúc Rust + egui
+# Đề xuất kiến trúc Speech-to-Text V2 với Rust và egui
 
 Ngày: 25/11/2026 | Trạng thái: Định hướng kỹ thuật, cần POC và benchmark trước khi triển khai production.
 
@@ -214,7 +214,7 @@ Giữ nhánh release TypeScript trong thời gian migration. Dùng chung ASR cor
 
 ## 12. Tài liệu tham khảo và giới hạn
 
-- egui: https://github.com/emilk/egui — demo https://www.egui.rs/
+- [Mã nguồn egui](https://github.com/emilk/egui) và [bản demo](https://www.egui.rs/)
 - Qwen3-ASR: https://github.com/QwenLM/Qwen3-ASR
 - PhoWhisper: https://github.com/VinAIResearch/PhoWhisper
 - ChunkFormer: https://github.com/khanhld/chunkformer

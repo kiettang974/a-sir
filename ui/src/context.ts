@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { el } from "./dom";
+import { el, whenViewRemoved } from "./dom";
 import { type AiView, progressBar, PROVIDER_NAME, PROVIDERS, type RecordFlowNav, recordFlowTabs } from "./ipc";
 
 export type ContextAttachment = {
@@ -58,20 +58,22 @@ export function describeContext(ctx: MeetingContextView): { hasAny: boolean; lab
 
 export function contextTabBody(jobId: number): HTMLElement {
   const host = el("div", { className: "context-pane" });
-  host.append(el("p", { className: "hint", textContent: "Đang tải ngữ cảnh cuộc họp…" }));
+  let draftNotes: string | undefined;
 
   const draw = (ctx: MeetingContextView, fileErrors: string[] = [], savedMsg = "") => {
     const notesInput = el("textarea", {
+      id: "context-notes",
       className: "field context-notes",
       rows: 7,
-      value: ctx.notes,
-      ariaLabel: "Ghi chú ngữ cảnh cuộc họp",
+      value: draftNotes ?? ctx.notes,
+      oninput: () => { draftNotes = notesInput.value; },
       placeholder:
-        "Nhập mục tiêu cuộc họp, người tham gia, tên hệ thống, chữ viết tắt và cách viết đúng của các từ hay bị nghe nhầm…",
+        "Ví dụ: mục tiêu cuộc họp, tên người tham gia hoặc cách viết đúng của thuật ngữ.",
     }) as HTMLTextAreaElement;
 
     const noteStatus = el("span", {
       className: "provider-status status-inline",
+      role: "status",
       textContent: savedMsg,
     });
     const saveNotesBtn = el("button", {
@@ -81,12 +83,16 @@ export function contextTabBody(jobId: number): HTMLElement {
         saveNotesBtn.disabled = true;
         noteStatus.className = "provider-status status-inline";
         noteStatus.textContent = "Đang lưu…";
+        const notes = notesInput.value;
         try {
           const updated = await invoke<MeetingContextView>("save_meeting_context_notes", {
             id: jobId,
-            notes: notesInput.value,
+            notes,
           });
-          draw(updated, [], "Đã lưu ghi chú.");
+          if (draftNotes === notes) draftNotes = undefined;
+          const focus = host.contains(document.activeElement) || document.activeElement === document.body;
+          draw(updated, [], draftNotes === undefined ? "Đã lưu ghi chú." : "Còn thay đổi chưa lưu.");
+          if (focus) host.querySelector("textarea")?.focus();
         } catch (e) {
           noteStatus.className = "provider-status status-inline bad";
           noteStatus.textContent = `Chưa lưu được: ${e}`;
@@ -131,7 +137,7 @@ export function contextTabBody(jobId: number): HTMLElement {
       ctx.attachments.length === 0
         ? el("p", {
             className: "hint",
-            textContent: "Chưa có tệp nào. Ảnh sơ đồ, slide PDF hoặc ghi chú TXT/Markdown giúp AI hiểu đúng thuật ngữ.",
+            textContent: "Chưa có tệp đính kèm.",
           })
         : el(
             "ul",
@@ -173,7 +179,7 @@ export function contextTabBody(jobId: number): HTMLElement {
       fileErrors.length > 0
         ? el(
             "div",
-            { className: "context-errors" },
+            { className: "context-errors", role: "alert" },
             ...fileErrors.map((err) => el("p", { className: "problem problem-text", textContent: err })),
           )
         : null;
@@ -182,7 +188,7 @@ export function contextTabBody(jobId: number): HTMLElement {
       el(
         "div",
         { className: "context-card" },
-        el("h3", { textContent: "Ghi chú cuộc họp" }),
+        el("h3", {}, el("label", { htmlFor: notesInput.id, textContent: "Ghi chú cuộc họp" })),
         notesInput,
         el("div", { className: "actions wrap" }, saveNotesBtn, noteStatus),
       ),
@@ -192,12 +198,12 @@ export function contextTabBody(jobId: number): HTMLElement {
         el(
           "div",
           { className: "hf-head" },
-          el("h3", { textContent: "Ảnh & tài liệu đính kèm" }),
+          el("h3", { textContent: "Tệp đính kèm" }),
           addFileBtn,
         ),
         el("p", {
           className: "hint",
-          textContent: `PNG, JPG, PDF, TXT, MD · ${formatBytes(usedBytes)} / ${maxTotalMb} MB`,
+          textContent: `PNG, JPG, PDF, TXT, MD. Đã dùng ${formatBytes(usedBytes)} trên ${maxTotalMb} MB.`,
         }),
         errorBox,
         fileList,
@@ -205,9 +211,18 @@ export function contextTabBody(jobId: number): HTMLElement {
     );
   };
 
-  invoke<MeetingContextView>("get_meeting_context", { id: jobId })
-    .then((ctx) => draw(ctx))
-    .catch((e) => host.replaceChildren(el("p", { className: "problem problem-text", textContent: String(e) })));
+  const load = async () => {
+    host.replaceChildren(el("p", { className: "hint", role: "status", textContent: "Đang tải tài liệu kèm…" }));
+    try {
+      draw(await invoke<MeetingContextView>("get_meeting_context", { id: jobId }));
+    } catch (e) {
+      host.replaceChildren(
+        el("p", { className: "problem problem-text", role: "alert", textContent: `Không tải được tài liệu kèm: ${e}` }),
+        el("button", { className: "btn-ghost", textContent: "Thử lại", onclick: load }),
+      );
+    }
+  };
+  void load();
 
   return host;
 }
@@ -273,133 +288,33 @@ export function getAiCleanButtonState(jobId: number): "idle" | "running" | "read
   return "idle";
 }
 
-/**
- * Opens an existing cleaned transcript immediately, or runs AI/local cleaning in the background
- * while keeping the user on the Reader screen. Never auto-navigates when finished; the user
- * clicks the button again to inspect the cleaned result.
- */
-export async function openOrStartAiClean(
-  jobId: number,
-  callbacks: {
-    onStateChange: () => void;
-    onOpenClean: (id: number) => void;
-    onFinished?: (id: number, error: string | null) => void;
-  },
-): Promise<void> {
-  if (runningCleanJobs.has(jobId)) return;
-  if (savedCleanCache.has(jobId) || cleanErrorCache.has(jobId)) {
-    callbacks.onOpenClean(jobId);
-    return;
-  }
-
-  try {
-    const diskSaved = await invoke<SavedAiClean | null>("load_ai_clean", { id: jobId });
-    if (diskSaved && Array.isArray(diskSaved.edits)) {
-      savedCleanCache.set(jobId, diskSaved);
-      callbacks.onOpenClean(jobId);
-      return;
-    }
-  } catch {
-    // No saved cleaned copy yet; run cleaning in background.
-  }
-
-  runningCleanJobs.add(jobId);
-  cleanErrorCache.delete(jobId);
-  callbacks.onStateChange();
-
-  try {
-    const [ai, ctx] = await Promise.all([
-      invoke<AiView>("ai_settings"),
-      invoke<MeetingContextView>("get_meeting_context", { id: jobId }),
-    ]);
-    const usable = PROVIDERS.filter((p) => ai.keys[p]);
-    if (usable.length === 0) {
-      const path = await invoke<string>("clean_transcript", { id: jobId });
-      const fileName = path.split(/[/\\]/).pop() ?? path;
-      savedCleanCache.set(jobId, {
-        edits: [],
-        savedFileName: fileName,
-        providerName: "Làm sạch tại máy",
-        usedContext: false,
-      });
-    } else {
-      const provider = usable.includes(ai.defaultProvider) ? ai.defaultProvider : usable[0];
-      const useContext = describeContext(ctx).hasAny;
-      const pName = PROVIDER_NAME[provider];
-      const proposal = await invoke<AiCleanProposal>("preview_ai_clean", {
-        id: jobId,
-        provider,
-        useContext,
-      });
-      const saved: SavedAiClean = {
-        edits: proposal.edits,
-        savedFileName: "",
-        providerName: pName,
-        usedContext: useContext,
-      };
-      const savedPath = await invoke<string>("save_ai_clean", {
-        id: jobId,
-        cleanedText: proposal.cleanedText,
-        meta: saved,
-      });
-      saved.savedFileName = savedPath.split(/[/\\]/).pop() ?? savedPath;
-      invoke("save_ai_clean", {
-        id: jobId,
-        cleanedText: proposal.cleanedText,
-        meta: saved,
-      }).catch(() => {});
-      savedCleanCache.set(jobId, saved);
-    }
-    callbacks.onFinished?.(jobId, null);
-  } catch (e) {
-    const err = String(e);
-    cleanErrorCache.set(jobId, err);
-    callbacks.onFinished?.(jobId, err);
-  } finally {
-    runningCleanJobs.delete(jobId);
-    callbacks.onStateChange();
-  }
-}
-
 export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks): HTMLElement {
-  const head = el("header", { className: "reader-head" });
+  const head = el("header", { className: "reader-head record-head" });
   const scroll = el("div", { className: "note-scroll" });
   const body = el("div", { className: "note-form" });
   scroll.append(body);
 
-  const renderHead = (busy = false) => {
+  const renderHead = (canRerun = false) => {
     head.replaceChildren(
       el("div", { className: "reader-head-top" }, el("h2", { textContent: title })),
-      el(
+    );
+    if (canRerun) head.append(el(
         "div",
         { className: "reader-actions" },
         el("button", {
-          className: "btn-primary",
-          textContent: busy ? "Đang làm sạch…" : "Chạy lại làm sạch",
-          disabled: busy,
+          className: "btn-ghost",
+          textContent: "Làm sạch lại",
           onclick: () => void runAuto(),
         }),
-      ),
-    );
+    ));
   };
 
   const runLocalOnly = async () => {
-    renderHead(true);
-    body.replaceChildren(el("h3", { textContent: "Đang làm sạch văn bản…" }));
-    try {
-      const path = await invoke<string>("clean_transcript", { id: jobId });
-      cb.onSaved(path);
-    } catch (e) {
-      renderHead(false);
-      body.replaceChildren(
-        el("h3", { textContent: "Chưa làm sạch được" }),
-        el("p", { className: "problem problem-text", textContent: String(e) }),
-      );
-    }
+    cb.onSaved(await invoke<string>("clean_transcript", { id: jobId }));
   };
 
   const renderSaved = (saved: SavedAiClean) => {
-    renderHead(false);
+    renderHead(true);
     const diffNodes =
       saved.edits.length === 0
         ? el("p", {
@@ -433,11 +348,11 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
 
     body.replaceChildren(
       el("h3", {
-        textContent: `Đã lưu bản sạch (${saved.edits.length} đoạn thay đổi)`,
+        textContent: `Bản làm sạch đã lưu (${saved.edits.length} đoạn sửa)`,
       }),
       el("p", {
         className: "hint",
-        textContent: `${saved.savedFileName} · ${saved.providerName}${saved.usedContext ? " · có dùng Ngữ cảnh" : ""}`,
+        textContent: `${saved.savedFileName} · ${saved.providerName}${saved.usedContext ? " · có dùng tài liệu kèm" : ""}`,
       }),
       diffNodes,
     );
@@ -472,19 +387,32 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
     body.replaceChildren(
       el(
         "div",
-        { className: "actions wrap" },
-        el("button", {
-          className: "btn-primary",
-          textContent: "Chạy làm sạch",
-          onclick: () => void runAuto(),
+        { className: "task-setup" },
+        el("h3", { textContent: "Làm sạch bản chép" }),
+        el("p", {
+          className: "task-intro",
+          textContent: "Sửa lỗi nhận dạng, tên riêng và thuật ngữ. A-Sir lưu kết quả thành một bản riêng.",
         }),
+        el("p", {
+          className: "sending",
+          textContent: "Khi có API key, A-Sir gửi bản chép, từ vựng riêng và tài liệu kèm đến nhà cung cấp AI. Khi chưa có key, A-Sir làm sạch tại máy.",
+        }),
+        el(
+          "div",
+          { className: "actions wrap task-actions" },
+          el("button", {
+            className: "btn-primary",
+            textContent: "Làm sạch bản chép",
+            onclick: () => void runAuto(),
+          }),
+        ),
       ),
     );
   };
 
   const renderRunning = () => {
     stopTimer();
-    renderHead(true);
+    renderHead();
     const startedAt = cleanStartedAt.get(jobId) ?? Date.now();
     if (!cleanStartedAt.has(jobId)) cleanStartedAt.set(jobId, startedAt);
     const estS = cleanEstimatedSecs.get(jobId) ?? 20;
@@ -538,9 +466,8 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
     renderRunning();
 
     try {
-      const [ai, ctx, tr] = await Promise.all([
+      const [ai, tr] = await Promise.all([
         invoke<AiView>("ai_settings"),
-        invoke<MeetingContextView>("get_meeting_context", { id: jobId }),
         invoke<{ text: string }>("read_transcript", { id: jobId }).catch(() => ({ text: "" })),
       ]);
       cleanEstimatedSecs.set(jobId, estimateCleanSeconds(tr.text.length));
@@ -551,6 +478,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
         return;
       }
       const provider = usable.includes(ai.defaultProvider) ? ai.defaultProvider : usable[0];
+      const ctx = await invoke<MeetingContextView>("get_meeting_context", { id: jobId });
       const useContext = describeContext(ctx).hasAny;
       const pName = PROVIDER_NAME[provider];
       const proposal = await invoke<AiCleanProposal>("preview_ai_clean", {
@@ -570,11 +498,6 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
         meta: saved,
       });
       saved.savedFileName = savedPath.split(/[/\\]/).pop() ?? savedPath;
-      invoke("save_ai_clean", {
-        id: jobId,
-        cleanedText: proposal.cleanedText,
-        meta: saved,
-      }).catch(() => {});
       savedCleanCache.set(jobId, saved);
     } catch (e) {
       cleanErrorCache.set(jobId, String(e));
@@ -593,7 +516,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
     const latest = savedCleanCache.get(jobId);
     const latestErr = cleanErrorCache.get(jobId);
     if (latestErr) {
-      showError("AI báo lỗi khi làm sạch", latestErr);
+      showError("Chưa làm sạch được", latestErr);
     } else if (latest) {
       renderSaved(latest);
     } else {
@@ -605,15 +528,9 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
   const unsub = subscribeClean(jobId, () => {
     if (pane.isConnected) syncView();
   });
-  const observer = new MutationObserver(() => {
-    if (!pane.isConnected) {
-      stopTimer();
-      unsub();
-      observer.disconnect();
-    }
-  });
-  queueMicrotask(() => {
-    if (pane.parentNode) observer.observe(pane.parentNode, { childList: true });
+  whenViewRemoved(pane, () => {
+    stopTimer();
+    unsub();
   });
 
   if (runningCleanJobs.has(jobId)) {

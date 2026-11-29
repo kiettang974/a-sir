@@ -131,9 +131,7 @@ impl Transcript {
     }
 
     fn sidecar(&self, suffix: &str, extension: &str) -> PathBuf {
-        let stem = self.txt.file_stem().unwrap_or_default().to_string_lossy();
-        self.txt
-            .with_file_name(format!("{stem}{suffix}.{extension}"))
+        suffixed_path(&self.txt, &format!("{suffix}.{extension}"))
     }
 
     /// Writes "<name>_fixed.txt" beside the transcript and returns its path. Like every
@@ -235,6 +233,28 @@ impl Transcript {
         save_atomic(&path, &bytes).map_err(|e| format!("không lưu được sơ đồ: {e}"))?;
         Ok(path)
     }
+}
+
+fn suffixed_path(txt: &Path, suffix: &str) -> PathBuf {
+    let stem = txt.file_stem().unwrap_or_default().to_string_lossy();
+    txt.with_file_name(format!("{stem}{suffix}"))
+}
+
+pub(crate) fn companion_paths(txt: &Path) -> impl Iterator<Item = PathBuf> {
+    [
+        "_fixed.txt",
+        "_ai_fixed.txt",
+        "_ai_fixed.json",
+        "_note.json",
+        "_note.html",
+        "_diagram.json",
+        ".note.json",
+        ".note.md",
+        ".xlsx",
+        ".docx",
+    ]
+    .into_iter()
+    .map(|suffix| suffixed_path(txt, suffix))
 }
 
 #[cfg(test)]

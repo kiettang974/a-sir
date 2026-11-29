@@ -248,23 +248,23 @@ summary, select, input[type="checkbox"], input[type="radio"], label[for] { curso
   gap: 8px;
   padding: 0 14px 10px;
 }
-.queue-search {
+.queue-search { margin: 0 12px 10px; }
+.search-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 12px 10px;
   padding: 6px 10px;
   border-radius: var(--radius-md);
   background: var(--card);
   border: 1px solid var(--control-border);
   color: var(--ink-soft);
 }
-.queue-search:focus-within {
+.search-box:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
-.queue-search-field { flex: 1; min-width: 0; }
-.queue-search-input {
+.search-box-field { flex: 1; min-width: 0; }
+.search-box-input {
   display: block;
   width: 100%;
   border: 0;
@@ -274,7 +274,7 @@ summary, select, input[type="checkbox"], input[type="radio"], label[for] { curso
   font-size: 13px;
   color: var(--ink);
 }
-.queue-search-clear {
+.search-box-clear {
   width: 20px;
   height: 20px;
   border-radius: var(--radius-sm);
@@ -284,7 +284,7 @@ summary, select, input[type="checkbox"], input[type="radio"], label[for] { curso
   justify-content: center;
   flex: none;
 }
-.queue-search-clear:hover { background: var(--hover-subtle); color: var(--ink); }
+.search-box-clear:hover { background: var(--hover-subtle); color: var(--ink); }
 .group-input {
   flex: 1;
   min-width: 0;
@@ -1663,11 +1663,7 @@ select.field { appearance: auto; }
   padding: 12px 18px;
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
-}
-.diagram-gallery-search-input {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
+  flex-shrink: 0;
 }
 .diagram-gallery-empty {
   grid-column: 1 / -1;
@@ -2118,6 +2114,7 @@ select.field { appearance: auto; }
 /* Audio Playback Dock */
 .player {
   display: flex;
+  flex-shrink: 0;
   gap: 12px;
   align-items: center;
   padding: 11px 36px;
@@ -2744,7 +2741,7 @@ details[open] > summary[data-tip]::after,
   .queue-foot { padding: 5px 14px; }
   .icon-btn,
   .more-menu > summary,
-  .queue-search-clear,
+  .search-box-clear,
   .group-chevron,
   .group-dot-btn,
   .group-color-opt,

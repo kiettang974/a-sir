@@ -657,7 +657,7 @@ function queuePane(): HTMLElement {
   let searchInput: HTMLInputElement | null = null;
   if (searchingQueue) {
     searchInput = el("input", {
-      className: "queue-search-input",
+      className: "search-box-input",
       type: "text",
       id: "queue-search",
       value: queueSearchQuery,
@@ -761,17 +761,17 @@ function queuePane(): HTMLElement {
     searchingQueue && searchInput
       ? el(
           "div",
-          { className: "queue-search" },
+          { className: "search-box queue-search" },
           el(
             "div",
-            { className: "queue-search-field" },
+            { className: "search-box-field" },
             el("label", { htmlFor: "queue-search", className: "field-label", textContent: "Tìm bản ghi hoặc nhóm" }),
             searchInput,
           ),
           el(
             "button",
             {
-              className: "queue-search-clear",
+              className: "search-box-clear",
               title: "Đóng tìm kiếm",
               ariaLabel: "Đóng tìm kiếm",
               onclick: () => {
@@ -1564,7 +1564,7 @@ async function main() {
     if (view === "reader" && readerTab === "transcript" && selected !== null
       && !wasDone && jobs.find((j) => j.id === selected)?.state.kind === "done") {
       select(selected);
-    } else if (document.activeElement?.classList.contains("queue-search-input")) {
+    } else if (document.activeElement?.id === "queue-search") {
       refreshQueueListOnly();
     } else if (modelsReady && (view !== "reader" || readerTab === "context" || wasDone)) {
       refreshQueueOnly();

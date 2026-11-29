@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.7.0 (2026-11-29)
+
+- Hiện thanh phát ở chân tab Bản làm sạch khi bấm mốc giờ hoặc đoạn gốc. Thanh phát vẫn hiển thị khi cuộn qua các đoạn sửa.
+- Đồng bộ ô tìm mẫu sơ đồ với ô tìm bản ghi và thêm nút xóa từ khóa.
+
 ## v0.6.10 (2026-11-29)
 
 - Kéo trực tiếp ghi chú đã lưu trên sơ đồ. Khi thả, ứng dụng lưu vị trí mới và cập nhật đường nối.

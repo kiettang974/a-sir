@@ -450,7 +450,6 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
         textContent: `${saved.savedFileName} · ${saved.providerName}${saved.usedContext ? " · có dùng tài liệu kèm" : ""}`,
       }),
       diffNodes,
-      cb.player,
     );
   };
 
@@ -622,7 +621,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
     }
   };
 
-  const pane = el("section", { className: "reader" }, head, recordFlowTabs("aiClean", cb.flow), scroll);
+  const pane = el("section", { className: "reader" }, head, recordFlowTabs("aiClean", cb.flow), scroll, cb.player);
   const unsub = subscribeClean(jobId, () => {
     if (pane.isConnected) syncView();
   });

@@ -1500,16 +1500,49 @@ export function diagramPane(
     const grid = el("div", { className: "diagram-gallery-grid" });
     const tabsWrap = el("div", { className: "diagram-gallery-tabs", role: "group", ariaLabel: "Lọc theo nhóm mẫu sơ đồ" });
     const search = el("input", {
-      className: "diagram-gallery-search-input",
-      type: "search",
-      placeholder: "Tìm theo tên hoặc mô tả sơ đồ",
-      ariaLabel: "Tìm mẫu sơ đồ theo tên hoặc mô tả",
+      id: "diagram-gallery-search",
+      className: "search-box-input",
+      type: "text",
+      autofocus: true,
       oninput: (event) => {
         searchQuery = (event.currentTarget as HTMLInputElement).value.trim().toLocaleLowerCase("vi");
         renderGallery();
       },
     });
-    const searchBar = el("div", { className: "diagram-gallery-search" }, search);
+    const searchBar = el(
+      "div",
+      { className: "diagram-gallery-search" },
+      el(
+        "div",
+        { className: "search-box" },
+        el(
+          "div",
+          { className: "search-box-field" },
+          el("label", {
+            htmlFor: search.id,
+            className: "field-label",
+            textContent: "Tìm theo tên hoặc mô tả sơ đồ",
+          }),
+          search,
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            className: "search-box-clear",
+            title: "Xóa nội dung tìm kiếm",
+            ariaLabel: "Xóa nội dung tìm kiếm",
+            onclick: () => {
+              search.value = "";
+              searchQuery = "";
+              renderGallery();
+              search.focus();
+            },
+          },
+          icon("close", 13),
+        ),
+      ),
+    );
 
     const close = () => {
       backdrop.close();

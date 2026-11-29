@@ -419,6 +419,29 @@ type JobDiagramState = {
 };
 
 const EST_DIAGRAM_SECS = 25;
+const DIAGRAM_VIEW_KEY = "asir.diagram-view.v1";
+
+function readDiagramViewSettings(): { zoom: number; darkTheme: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DIAGRAM_VIEW_KEY) ?? "null") as Record<string, unknown> | null;
+    return {
+      zoom: typeof saved?.zoom === "number" && Number.isFinite(saved.zoom)
+        ? Math.min(2.5, Math.max(0.35, saved.zoom))
+        : 0.75,
+      darkTheme: saved?.darkTheme === true,
+    };
+  } catch {
+    return { zoom: 0.75, darkTheme: false };
+  }
+}
+
+function saveDiagramViewSettings(zoom: number, darkTheme: boolean): void {
+  try {
+    localStorage.setItem(DIAGRAM_VIEW_KEY, JSON.stringify({ zoom, darkTheme }));
+  } catch {
+    // Keep diagram controls usable when storage is unavailable.
+  }
+}
 
 const jobStates = new Map<number, JobDiagramState>();
 const jobListeners = new Map<number, Set<() => void>>();
@@ -785,8 +808,9 @@ export function diagramPane(
   let ai: AiView | null = null;
   let loadedLocal = false;
   let loadError: string | null = null;
-  let zoom = 0.75;
-  let darkTheme = false;
+  const viewSettings = readDiagramViewSettings();
+  let zoom = viewSettings.zoom;
+  let darkTheme = viewSettings.darkTheme;
   let loadingTimer: number | null = null;
 
   const activeSvgMarkup = (rendered: RenderedDiagram): string =>
@@ -945,6 +969,7 @@ export function diagramPane(
           textContent: darkTheme ? "Nền sáng" : "Nền tối",
           onclick: (ev: MouseEvent) => {
             darkTheme = !darkTheme;
+            saveDiagramViewSettings(zoom, darkTheme);
             const btn = ev.currentTarget as HTMLButtonElement | null;
             if (btn) btn.textContent = darkTheme ? "Nền sáng" : "Nền tối";
             renderModalSvg();
@@ -1984,6 +2009,7 @@ export function diagramPane(
           textContent: "−",
           onclick: () => {
             zoom = Math.max(0.35, Math.round((zoom - 0.15) * 100) / 100);
+            saveDiagramViewSettings(zoom, darkTheme);
             draw();
           },
         }),
@@ -1995,6 +2021,7 @@ export function diagramPane(
           textContent: "+",
           onclick: () => {
             zoom = Math.min(2.5, Math.round((zoom + 0.15) * 100) / 100);
+            saveDiagramViewSettings(zoom, darkTheme);
             draw();
           },
         }),
@@ -2006,6 +2033,7 @@ export function diagramPane(
           textContent: darkTheme ? "Sáng" : "Tối",
           onclick: () => {
             darkTheme = !darkTheme;
+            saveDiagramViewSettings(zoom, darkTheme);
             draw();
           },
         }),

@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.6 (2026-11-29)
+
+- Ghi nhớ mức thu phóng và giao diện sáng/tối của sơ đồ giữa các lần mở app.
+
 ## v0.6.5 (2026-11-29)
 
 - Sửa nhãn tab sơ đồ bị giữ trạng thái “Đang vẽ sơ đồ…” sau khi tạo xong.

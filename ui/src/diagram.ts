@@ -478,6 +478,37 @@ function findVeNodeText(val: unknown, targetId: string): { kind: "node"; text: s
   return null;
 }
 
+function findVeNodeColor(val: unknown, targetId: string): string | null {
+  if (!val || typeof val !== "object") return null;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const color = findVeNodeColor(item, targetId);
+      if (color) return color;
+    }
+    return null;
+  }
+  const obj = val as Record<string, unknown>;
+  if (obj.id === targetId) {
+    return typeof obj.color === "string" ? obj.color : typeof obj.textColor === "string" ? obj.textColor : null;
+  }
+  for (const child of Object.values(obj)) {
+    const color = findVeNodeColor(child, targetId);
+    if (color) return color;
+  }
+  return null;
+}
+
+function syncUserNoteColors(diagram: ProcessDiagram): void {
+  for (const item of diagram.veElements ?? []) {
+    if (!item || typeof item !== "object") continue;
+    const note = item as Record<string, unknown>;
+    if (note.t !== "note" || typeof note.id !== "string" || !note.id.startsWith(USER_NOTE_PREFIX)) continue;
+    const nodeId = typeof note.to === "string" ? note.to : note.id.slice(USER_NOTE_PREFIX.length);
+    const color = findVeNodeColor(diagram.veElements, nodeId);
+    if (color) note.color = color;
+  }
+}
+
 const USER_NOTE_PREFIX = "user_note_";
 
 function findAttachedNodeNote(diagram: ProcessDiagram, nodeId: string): string {
@@ -518,7 +549,7 @@ function upsertAttachedNodeNote(
       to: nodeId,
       text: trimmed,
       size: 14,
-      color: "muted",
+      color: findVeNodeColor(diagram.veElements, nodeId) ?? "muted",
     };
     const x = position?.x ?? previous?.x;
     const y = position?.y ?? previous?.y;
@@ -585,6 +616,7 @@ function hydrateCacheFromSaved(st: JobDiagramState, saved: SavedDiagramPayload):
     }
   }
   const active = stripVariants(saved);
+  syncUserNoteColors(active);
   const strategy = findStrategyOption(active.strategy).id;
   const mode = findUncertaintyModeOption(active.uncertaintyMode).id;
   const key = saved.activeKey || cacheKey(strategy, mode);

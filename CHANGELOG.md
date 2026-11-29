@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.7 (2026-11-29)
+
+- Đồng bộ màu ghi chú gắn với nút theo màu của nút trong sơ đồ sáng và tối.
+
 ## v0.6.6 (2026-11-29)
 
 - Ghi nhớ mức thu phóng và giao diện sáng/tối của sơ đồ giữa các lần mở app.

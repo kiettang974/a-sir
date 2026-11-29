@@ -2,12 +2,9 @@
 
 ## v0.6.0 (2026-11-29)
 
-- Thay giao diện desktop bằng ứng dụng Rust native. App không còn dùng Tauri, WebView hay Chromium.
-- Phát và tua ghi âm trực tiếp trong app, gồm mở theo mốc thời gian trên bản chép.
-- Chuyển hàng đợi, quản lý model, cấu hình AI, ngữ cảnh cuộc họp, biên bản, sơ đồ và từ điển thuật ngữ sang giao diện Rust.
-- Đồng bộ prompt sơ đồ theo workflow sáu bước của drawing-excalidraw-figures; lưu người đọc, kiến thức nền, caption và giả định, rà lỗi ở hai theme và tự sửa tối đa ba vòng.
-- Xuất SVG sáng/tối để người dùng kiểm tra bố cục bằng mắt; các cảnh báo hình còn lại được hiển thị trong app.
-- Đóng gói bản Windows dạng `.exe` portable và bản macOS dạng `.dmg`.
+- Khôi phục giao diện Tauri với toàn bộ HTML, CSS và TypeScript từ bản 0.5.7 để giữ nguyên trải nghiệm cũ.
+- Cập nhật Tauri lên 2.12.7, các plugin và Tauri CLI lên bản mới nhất hiện có.
+- Giữ các cải tiến Rust cho nhận dạng, sơ đồ và xử lý dữ liệu của nhánh 0.6.0.
 
 ## v0.5.7 (2026-11-29)
 

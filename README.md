@@ -1,6 +1,6 @@
 # A-Sir
 
-A-Sir chép lời tiếng Việt ngay trên máy. Từ bản chép lời, app nhờ AI tạo biên bản cuộc họp và xuất ra Word hoặc Excel. Giao diện desktop viết bằng Rust với egui/eframe; app không dùng WebView hoặc nhúng Chromium. Hỗ trợ macOS và Windows.
+A-Sir chép lời tiếng Việt ngay trên máy bạn. Từ bản chép lời, app nhờ AI tạo biên bản cuộc họp và xuất ra Word hoặc Excel. Chạy trên macOS và Windows.
 
 ## Cài đặt
 
@@ -9,32 +9,32 @@ Vào trang [Releases](../../releases) và tải bản phù hợp:
 | Hệ điều hành | File cần tải |
 | --- | --- |
 | macOS 13.3 trở lên | `A-Sir_*.dmg` |
-| Windows 10/11 (64-bit) | `A-Sir_*_Windows.exe` hoặc file `.zip` portable |
+| Windows 10/11 (64-bit) | `A-Sir_*_x64-setup.exe` hoặc `.msi` |
 
-**macOS:** mở file `.dmg`, kéo A-Sir vào Applications. Nếu macOS chặn app chưa ký, mở Terminal và chạy:
+**macOS:** mở file `.dmg`, kéo A-Sir vào thư mục Applications. Nếu macOS chặn vì app chưa ký, bấm chuột phải vào app, chọn Open. Hoặc chạy lệnh:
 
 ```bash
 xattr -cr "/Applications/A-Sir.app"
 ```
 
-**Windows:** chạy file `.exe`. File `.zip` chứa cùng ứng dụng portable.
+**Windows:** chạy file cài đặt rồi làm theo hướng dẫn.
 
-Lần đầu mở, tải model chép lời trong mục **Model**. Sau đó, bạn có thể thêm API key Gemini, ChatGPT hoặc Claude trong **Cấu hình**. Để kiểm tra phiên bản mới, mở **Cấu hình → Kiểm tra bản cập nhật**.
+Lần đầu mở, A-Sir hướng dẫn tải model chép lời và cho phép bỏ qua bước nhập API key. Sau đó, bạn có thể thêm key của Gemini, ChatGPT hoặc Claude trong **Cấu hình → Tài khoản AI**. Để kiểm tra phiên bản mới, mở **Cấu hình → Cập nhật**.
 
 ## Tự build từ mã nguồn
 
-Cần Rust stable, CMake, và công cụ build C/C++ của nền tảng. Giao diện không cần Node.js hoặc pnpm.
+Bạn cần Rust, Node.js 20.19 trở lên trong nhánh 20 hoặc 22.12 trở lên, pnpm và CMake.
 
 ```bash
 git clone https://github.com/kiettang974/a-sir.git
-cd a-sir
-cargo build --release -p asr-studio
+cd a-sir/ui && pnpm install && cd ../app
+../ui/node_modules/.bin/tauri build
 ```
 
 - **macOS:** cài Xcode Command Line Tools trước (`xcode-select --install`).
-- **Windows:** cài Visual Studio Build Tools với workload C++, LLVM và Vulkan SDK; đặt `LIBCLANG_PATH` trỏ tới thư mục `bin` của LLVM.
+- Trên Windows, cài Visual Studio Build Tools với workload C++, LLVM và Vulkan SDK. Đặt `LIBCLANG_PATH` trỏ tới thư mục `bin` của LLVM.
 
-Binary nằm ở `target/release/asr-studio` (macOS) hoặc `target/release/asr-studio.exe` (Windows).
+Bộ cài nằm trong `target/release/bundle/`. Chạy thử khi đang phát triển: `../ui/node_modules/.bin/tauri dev`.
 
 ## Dữ liệu lưu ở đâu
 

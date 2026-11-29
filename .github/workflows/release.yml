@@ -1,9 +1,11 @@
-name: Build & Release (Rust native, macOS + Windows)
+name: Build & Release (macOS + Windows)
 
 on:
   push:
     branches:
       - release
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -16,54 +18,94 @@ jobs:
       ref: ${{ steps.version.outputs.ref }}
       version: ${{ steps.version.outputs.version }}
       prev_tag: ${{ steps.version.outputs.prev_tag }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve release version
+      - name: Resolve and auto-bump version if needed
         id: version
         shell: bash
         run: |
           git fetch --tags --force
-          node <<'EOF'
+          node - <<'EOF'
           const fs = require('fs');
           const { execSync } = require('child_process');
-          const cargoPath = 'app/Cargo.toml';
-          const lockPath = 'Cargo.lock';
-          const parse = (s) => String(s).trim().replace(/^v/, '').split('.').map(Number);
-          const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-          const raw = fs.readFileSync(cargoPath, 'utf8');
-          const match = raw.match(/name\s*=\s*"asr-studio"\s*\r?\nversion\s*=\s*"([^"]+)"/);
-          if (!match) throw new Error(`Could not find app version in ${cargoPath}`);
-          let version = parse(match[1]);
-          if (version.length !== 3 || version.some((part) => !Number.isInteger(part))) throw new Error(`Invalid app version ${match[1]}`);
-          const tags = execSync('git tag -l "v*"', { encoding: 'utf8' }).split(/\r?\n/).filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag)).sort((a, b) => compare(parse(a), parse(b)));
-          const latest = tags.at(-1) || '';
+
+          const parseSemver = (s) => {
+            const m = String(s || '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)$/);
+            return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+          };
+          const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+          const fmt = (v) => `${v[0]}.${v[1]}.${v[2]}`;
+
+          const tauriPath = 'app/tauri.conf.json';
+          const tauriJson = JSON.parse(fs.readFileSync(tauriPath, 'utf8'));
+          const fileVer = parseSemver(tauriJson.version);
+          if (!fileVer) throw new Error(`Invalid version in ${tauriPath}: ${tauriJson.version}`);
+
+          const rawTags = execSync('git tag -l "v*"', { encoding: 'utf8' })
+            .split(/\r?\n/)
+            .map((t) => t.trim())
+            .filter(Boolean);
+          const parsedTags = rawTags
+            .map((tag) => ({ tag, ver: parseSemver(tag) }))
+            .filter((x) => x.ver !== null)
+            .sort((a, b) => cmp(a.ver, b.ver));
+          const latest = parsedTags.length ? parsedTags[parsedTags.length - 1] : null;
+
+          let targetVer = fileVer;
+          let bumped = false;
           const isTagPush = process.env.GITHUB_REF_TYPE === 'tag';
-          if (isTagPush) {
-            const tagVersion = parse(process.env.GITHUB_REF_NAME);
-            if (compare(version, tagVersion) !== 0) throw new Error(`Cargo version ${match[1]} does not match tag ${process.env.GITHUB_REF_NAME}`);
-          } else if (latest && compare(version, parse(latest)) <= 0) {
-            version = parse(latest);
-            version[2] += 1;
-            const next = version.join('.');
-            fs.writeFileSync(cargoPath, raw.replace(match[0], match[0].replace(match[1], next)));
+
+          if (!isTagPush && latest && cmp(fileVer, latest.ver) <= 0) {
+            targetVer = [latest.ver[0], latest.ver[1], latest.ver[2] + 1];
+            bumped = true;
+          }
+
+          const nextVersion = fmt(targetVer);
+          if (bumped) {
+            // Update app/tauri.conf.json
+            const rawTauri = fs.readFileSync(tauriPath, 'utf8');
+            fs.writeFileSync(
+              tauriPath,
+              rawTauri.replace(/"version"\s*:\s*"[^"]+"/, `"version": "${nextVersion}"`),
+            );
+
+            // Update app/Cargo.toml ([package] version)
+            const cargoPath = 'app/Cargo.toml';
+            const rawCargo = fs.readFileSync(cargoPath, 'utf8');
+            fs.writeFileSync(
+              cargoPath,
+              rawCargo.replace(/(name\s*=\s*"asr-studio"\r?\nversion\s*=\s*)"[^"]+"/, `$1"${nextVersion}"`),
+            );
+
+            // Update Cargo.lock (asr-studio package version)
+            const lockPath = 'Cargo.lock';
             if (fs.existsSync(lockPath)) {
-              const lock = fs.readFileSync(lockPath, 'utf8');
-              fs.writeFileSync(lockPath, lock.replace(/(name\s*=\s*"asr-studio"\r?\nversion\s*=\s*)"[^"]+"/, `$1"${next}"`));
+              const rawLock = fs.readFileSync(lockPath, 'utf8');
+              fs.writeFileSync(
+                lockPath,
+                rawLock.replace(/(name\s*=\s*"asr-studio"\r?\nversion\s*=\s*)"[^"]+"/, `$1"${nextVersion}"`),
+              );
             }
+
             execSync('git config user.name "github-actions[bot]"');
             execSync('git config user.email "41898282+github-actions[bot]@users.noreply.github.com"');
-            execSync('git add app/Cargo.toml Cargo.lock');
-            execSync(`git commit -m "chore(release): bump version to v${next} [skip ci]"`);
+            execSync('git add app/tauri.conf.json app/Cargo.toml Cargo.lock');
+            execSync(`git commit -m "chore(release): bump version to v${nextVersion} [skip ci]"`);
             execSync('git push origin HEAD:release');
           }
-          const resolved = version.join('.');
-          const ref = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `ref=${ref}\nversion=${resolved}\nprev_tag=${latest}\n`);
-          console.log(`Prepared native release v${resolved} (${ref})`);
+
+          const sha = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+          const prevTag = latest ? latest.tag : '';
+          const out = process.env.GITHUB_OUTPUT;
+          fs.appendFileSync(out, `ref=${sha}\n`);
+          fs.appendFileSync(out, `version=${nextVersion}\n`);
+          fs.appendFileSync(out, `prev_tag=${prevTag}\n`);
+          console.log(`Prepared release v${nextVersion} (bumped=${bumped}, prev_tag=${prevTag || 'none'}, sha=${sha})`);
           EOF
 
   build:
@@ -73,15 +115,30 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            os: macos
+            args: "--bundles dmg,app"
           - platform: windows-latest
-            os: windows
+            args: "--bundles nsis"
+
     runs-on: ${{ matrix.platform }}
+
     steps:
-      - name: Checkout release source
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.ref }}
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -89,130 +146,102 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
-      - name: Install Windows native build dependencies
-        if: matrix.os == 'windows'
+      - name: Cache Vulkan SDK (Windows)
+        if: matrix.platform == 'windows-latest'
+        id: vulkan-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: windows-vulkan-sdk-v1
+
+      - name: Setup Vulkan SDK (Windows GPU acceleration)
+        if: matrix.platform == 'windows-latest'
         shell: pwsh
         run: |
-          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) { choco install llvm -y }
           $sdkRoot = "C:\VulkanSDK"
-          if (-not (Get-ChildItem -Path $sdkRoot -Filter vulkan-1.lib -Recurse -ErrorAction SilentlyContinue)) {
-            $installer = Join-Path $env:TEMP "vulkan_sdk.exe"
+          if (-not (Test-Path "$sdkRoot\Lib\vulkan-1.lib") -and -not (Get-ChildItem -Directory $sdkRoot -ErrorAction SilentlyContinue | Where-Object { Test-Path "$($_.FullName)\Lib\vulkan-1.lib" })) {
+            $installer = "$env:TEMP\vulkan_sdk.exe"
             Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe" -OutFile $installer
-            Start-Process -FilePath $installer -ArgumentList "--root", $sdkRoot, "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait -WindowStyle Hidden
+            Start-Process -FilePath $installer -ArgumentList "--root", $sdkRoot, "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait -NoNewWindow
           }
-          $sdkDir = if (Test-Path "$sdkRoot\Include\vulkan\vulkan.h") { $sdkRoot } else { (Get-ChildItem -Directory $sdkRoot | Select-Object -First 1).FullName }
-          if (-not (Test-Path "$sdkDir\Lib\vulkan-1.lib")) { throw "Vulkan SDK setup failed at $sdkDir" }
-          "VULKAN_SDK=$sdkDir" >> $env:GITHUB_ENV
-          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
-          "CMAKE_BUILD_PARALLEL_LEVEL=4" >> $env:GITHUB_ENV
-          "GGML_NATIVE=OFF" >> $env:GITHUB_ENV
-          "GGML_AVX512=OFF" >> $env:GITHUB_ENV
-          "GGML_AVX512_VBMI=OFF" >> $env:GITHUB_ENV
-          "GGML_AVX512_VNNI=OFF" >> $env:GITHUB_ENV
-          "GGML_AVX512_BF16=OFF" >> $env:GITHUB_ENV
-          "$sdkDir\Bin" >> $env:GITHUB_PATH
+          $sdkDir = if (Test-Path "$sdkRoot\Include\vulkan\vulkan.h") {
+            $sdkRoot
+          } else {
+            (Get-ChildItem -Directory $sdkRoot | Select-Object -First 1).FullName
+          }
+          if (-not $sdkDir -or -not (Test-Path "$sdkDir\Lib\vulkan-1.lib")) {
+            throw "Vulkan SDK installation incomplete at $sdkDir"
+          }
+          Write-Host "Using VULKAN_SDK=$sdkDir"
+          echo "VULKAN_SDK=$sdkDir" >> $env:GITHUB_ENV
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=4" >> $env:GITHUB_ENV
+          echo "GGML_NATIVE=OFF" >> $env:GITHUB_ENV
+          echo "GGML_AVX512=OFF" >> $env:GITHUB_ENV
+          echo "GGML_AVX512_VBMI=OFF" >> $env:GITHUB_ENV
+          echo "GGML_AVX512_VNNI=OFF" >> $env:GITHUB_ENV
+          echo "GGML_AVX512_BF16=OFF" >> $env:GITHUB_ENV
+          echo "$sdkDir\Bin" >> $env:GITHUB_PATH
 
-      - name: Build app
-        run: cargo build --release --locked -p asr-studio
-
-      - name: Package macOS app
-        if: matrix.os == 'macos'
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p package/A-Sir.app/Contents/MacOS package/A-Sir.app/Contents/Resources
-          cp target/release/asr-studio package/A-Sir.app/Contents/MacOS/A-Sir
-          cp app/icons/icon.icns package/A-Sir.app/Contents/Resources/icon.icns
-          cat > package/A-Sir.app/Contents/Info.plist <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-          <key>CFBundleExecutable</key><string>A-Sir</string>
-          <key>CFBundleIdentifier</key><string>com.asir.app</string>
-          <key>CFBundleName</key><string>A-Sir</string>
-          <key>CFBundleDisplayName</key><string>A-Sir</string>
-          <key>CFBundleVersion</key><string>${VERSION}</string>
-          <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-          <key>CFBundleIconFile</key><string>icon</string>
-          <key>LSMinimumSystemVersion</key><string>13.3</string>
-          <key>NSHighResolutionCapable</key><true/>
-          <key>NSAudioCaptureUsageDescription</key><string>A-Sir plays recordings you select for review.</string>
-          </dict></plist>
-          PLIST
-          ditto -c -k --sequesterRsrc --keepParent package/A-Sir.app "A-Sir_${VERSION}_macOS.zip"
-          hdiutil create -volname "A-Sir ${VERSION}" -srcfolder package -ov -format UDZO "A-Sir_${VERSION}_macOS.dmg"
-
-      - name: Package Windows executable
-        if: matrix.os == 'windows'
+      - name: Configure Windows build tools (LLVM / CMake)
+        if: matrix.platform == 'windows-latest'
         shell: pwsh
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          Copy-Item target\release\asr-studio.exe "A-Sir_${env:VERSION}_Windows.exe"
-          Compress-Archive -Path "A-Sir_${env:VERSION}_Windows.exe" -DestinationPath "A-Sir_${env:VERSION}_Windows.zip"
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) {
+            choco install llvm -y
+          }
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            choco install cmake -y
+          }
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
-      - name: Upload macOS assets
-        if: matrix.os == 'macos'
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-assets
-          path: |
-            A-Sir_*_macOS.dmg
-            A-Sir_*_macOS.zip
-          if-no-files-found: error
+      - name: Install frontend dependencies
+        working-directory: ui
+        run: pnpm install --frozen-lockfile
 
-      - name: Upload Windows assets
-        if: matrix.os == 'windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-assets
-          path: |
-            A-Sir_*_Windows.exe
-            A-Sir_*_Windows.zip
-          if-no-files-found: error
-
-  publish:
-    needs: [prepare, build]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download platform builds
-        uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-          pattern: "*-assets"
-          path: dist
-
-      - name: Checkout changelog
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.ref }}
-
-      - name: Prepare release notes
+      - name: Extract release notes from CHANGELOG.md
+        id: changelog
         shell: bash
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
+          PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
         run: |
-          awk -v ver="## v${VERSION}" 'index($0, ver) == 1 { found=1; next } found && /^## v/ { exit } found { print }' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            printf 'A-Sir v%s dùng giao diện desktop Rust native cho macOS và Windows.\n' "$VERSION" > release-notes.md
+          VERSION=$(node -p "require('./app/tauri.conf.json').version")
+          NOTES=$(awk -v ver="## v${VERSION}" '
+            index($0, ver) == 1 { found=1; next }
+            found && /^## v/ { exit }
+            found { print }
+          ' CHANGELOG.md)
+          if [ -z "$NOTES" ] && [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --no-merges --grep="\[skip ci\]" --invert-grep --pretty=format:"- %s" -n 30 || true)
+            if [ -n "$COMMITS" ]; then
+              NOTES=$(printf "### Thay đổi trong v%s\n%s" "$VERSION" "$COMMITS")
+            fi
           fi
-          cat >> release-notes.md <<'NOTES'
+          if [ -z "$NOTES" ]; then
+            NOTES="Bản phát hành A-Sir v${VERSION} cho macOS (\`.dmg\`) và Windows (\`.exe\`)."
+          fi
+          {
+            echo "body<<EOF"
+            echo "$NOTES"
+            echo ""
+            echo "### Lưu ý khi mở ứng dụng lần đầu (chưa ký chứng chỉ Apple / Windows)"
+            echo "- **macOS:** Sau khi kéo \`A-Sir.app\` vào thư mục **Applications**, nếu macOS báo *\"is damaged and can't be opened\"*, mở **Terminal** và chạy:"
+            echo '  ```bash'
+            echo "  xattr -cr /Applications/A-Sir.app"
+            echo '  ```'
+            echo "  Sau đó mở \`A-Sir\` bình thường."
+            echo "- **Windows:** Nếu Windows SmartScreen hiện cảnh báo, chọn **More info** → **Run anyway**."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
-          ### Mở ứng dụng lần đầu
-          - **macOS:** Kéo `A-Sir.app` từ file DMG vào Applications. Nếu macOS chặn app chưa ký, mở Terminal và chạy `xattr -cr /Applications/A-Sir.app`.
-          - **Windows:** Chạy file `.exe`. Windows SmartScreen có thể yêu cầu xác nhận vì app chưa ký chứng chỉ.
-          NOTES
-
-      - name: Publish GitHub Release
+      - name: Build Tauri bundle
+        uses: tauri-apps/tauri-action@v0
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          RELEASE_REF: ${{ needs.prepare.outputs.ref }}
-        shell: bash
-        run: |
-          tag="v${VERSION}"
-          if [ "$REF_TYPE" = "tag" ]; then tag="$REF_NAME"; else git tag "$tag" "$RELEASE_REF"; git push origin "$tag"; fi
-          gh release create "$tag" dist/* --title "A-Sir ${tag}" --notes-file release-notes.md --latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          args: ${{ matrix.args }}
+          tagName: v__VERSION__
+          releaseName: "A-Sir v__VERSION__"
+          releaseBody: ${{ steps.changelog.outputs.body }}
+          releaseDraft: false
+          prerelease: false

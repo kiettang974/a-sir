@@ -1,6 +1,6 @@
 # ASR Studio
 
-Ứng dụng desktop chép lời tiếng Việt tại máy bằng Rust, `whisper.cpp` qua `whisper-rs`. Giao diện dùng egui/eframe native, không có WebView hoặc Chromium. Model hiện tại gồm Whisper và Silero VAD.
+Ứng dụng macOS chép lời tiếng Việt tại máy bằng Rust, `whisper.cpp` qua `whisper-rs` và Metal. Giao diện hiện tại dùng Tauri 2, TypeScript thuần và Vite. Model chép lời hiện tại là Whisper Large V3 Turbo với Silero VAD.
 
 ## Bắt đầu
 
@@ -10,14 +10,13 @@
 
 ## Ranh giới và dữ liệu
 
-- `crates/asr-core/` sở hữu nghiệp vụ chép lời, hàng đợi, model và biên bản, không phụ thuộc UI.
-- `app/` là executable egui/eframe, nối giao diện native trực tiếp với `asr-core` và API hệ điều hành.
-- Audio được xử lý tại máy. Khi người dùng yêu cầu tạo/làm sạch nội dung bằng AI, app gửi bản chép lời và ngữ cảnh đã chọn đến nhà cung cấp đã cấu hình. Xem [quy tắc nghiệp vụ và dữ liệu](AI/rules/PLATFORM.md).
+- `crates/asr-core/` sở hữu nghiệp vụ chép lời, hàng đợi, model và biên bản. `app/` nối nghiệp vụ với Tauri IPC và quyền macOS. `ui/` sở hữu giao diện và trạng thái hiển thị. Khi sửa payload IPC, đối chiếu DTO Rust và kiểu TypeScript.
+- Xử lý audio tại máy. Khi người dùng bấm tạo tóm tắt, app gửi bản chép lời và thuật ngữ đến đúng nhà cung cấp đã chọn. Dùng dữ liệu giả lập cho test, fixture và ảnh chụp. Xem [quy tắc nghiệp vụ và dữ liệu](AI/rules/PLATFORM.md) khi sửa resume, API key, phát audio hoặc tệp kết quả.
 - Khi đánh giá model chép lời, dùng cùng audio, cấu hình VAD và máy. Dùng bản chép đã đối chiếu với audio để tính WER. Xem [quy trình benchmark](AI/rules/WORKFLOW.md#khi-đánh-giá-model-chép-lời).
 
 ## Tài liệu theo công việc
 
 - **Issue và triage.** Lưu issue Markdown trong `.scratch/<feature>/` theo [quy ước issue cục bộ](AI/docs/issue-tracker.md) và [nhãn triage](AI/docs/triage-labels.md).
-- **Thiết lập model.** Đọc spec `.scratch/settings-and-models/spec.md` nếu có trước khi sửa quản lý model.
-- **Biên bản.** Đọc spec `.scratch/meeting-deliverables/spec.md` nếu có trước khi sửa tóm tắt hoặc xuất Word/Excel.
-- **Kiến trúc.** Dùng [thuật ngữ và ADR](AI/docs/domain.md) khi đổi ranh giới mô-đun. Đọc [định hướng Rust + egui](Speech-to-Text-Rust-egui-Architecture.md) để hiểu quyết định và các giới hạn cần theo dõi.
+- **Thiết lập model.** Đọc [spec Cấu hình và model](.scratch/settings-and-models/spec.md) khi sửa cài đặt, tải model cục bộ hoặc bộ chọn model AI.
+- **Biên bản.** Đọc [spec tóm tắt và Excel](.scratch/meeting-deliverables/spec.md) khi sửa thao tác tạo tóm tắt hoặc xuất Excel. Dùng BA-Kit (`ba-kit-meet`) cho nội dung cuộc họp và tiêu chí đã ghi trong ticket.
+- **Kiến trúc.** Dùng [thuật ngữ và ADR](AI/docs/domain.md) khi đổi ranh giới mô-đun. [Rust + egui](Speech-to-Text-Rust-egui-Architecture.md) là đề xuất V2 cần POC và benchmark. Khi sửa app hiện tại, lấy Cargo workspace và mã nguồn Tauri làm căn cứ.

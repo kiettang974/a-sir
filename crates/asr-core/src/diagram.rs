@@ -384,80 +384,91 @@ fn strategy_instruction(strategy: Option<&str>) -> Option<&'static str> {
 }
 
 fn strategy_template(strategy: Option<&str>) -> Option<&'static str> {
-    match strategy?.trim() {
-        "process-flow" => Some(
-            r#"{"elements":[{"t":"swimlane","x":0,"y":0,"laneW":210,"rowH":106,"lanes":[{"id":"u","label":"Vai trò A"},{"id":"s","label":"Vai trò B"}],"nodes":[{"id":"st","lane":"u","row":0,"kind":"start"},{"id":"b1","lane":"u","row":1,"kind":"step","text":"Gửi yêu cầu"},{"id":"b2","lane":"s","row":1,"kind":"step","text":"Xử lý chính"},{"id":"u1","lane":"s","row":2,"kind":"step","text":"Nhánh chưa chốt?","dashed":true,"color":"warn","fill":"warn"}],"edges":[{"from":"st","to":"b1"},{"from":"b1","to":"b2","text":"Hồ sơ"},{"from":"b2","to":"u1","text":"Ngoại lệ?","dashed":true,"color":"warn"}]},{"t":"legend","x":0,"y":400,"items":[{"label":"Đã chốt","color":"ink"},{"label":"Cần xác nhận","color":"warn","dashed":true}]}]}"#,
+    let file = match strategy?.trim() {
+        "process-flow" => "22-swimlane.json",
+        "interaction" => "21-sequence-frames.json",
+        "architecture" => "25-system-two-flows.json",
+        "decision" => "10-decision-tree.json",
+        "data-model" => "24-er-crowfoot.json",
+        "incident" => "04-timeline.json",
+        "vulnerability" => "30-explained-flow.json",
+        "mechanism" => "03-byte-cells.json",
+        "timeline" | "note" => "04-timeline.json",
+        "funnel" => "28-funnel.json",
+        "matrix-2x2" | "idea" => "27-matrix-2x2.json",
+        "causal-loop" | "life-problem" => "26-causal-loop.json",
+        "concept-map" | "knowledge-summary" => "29-concept-map.json",
+        "concept" => "08-metaphor-token-bucket.json",
+        "state-machine" => "12-state-machine.json",
+        "before-after" => "06-before-after.json",
+        "two-views" => "07-two-views.json",
+        "failure-branch" => "09-failure-branch.json",
+        "threshold-plot" => "05-threshold.json",
+        "layer-stack" => "18-layer-stack.json",
+        "explained-flow" => "30-explained-flow.json",
+        _ => return None,
+    };
+    Some(match file {
+        "03-byte-cells.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/03-byte-cells.json")
+        }
+        "04-timeline.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/04-timeline.json")
+        }
+        "05-threshold.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/05-threshold.json")
+        }
+        "06-before-after.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/06-before-after.json")
+        }
+        "07-two-views.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/07-two-views.json")
+        }
+        "08-metaphor-token-bucket.json" => include_str!(
+            "../assets/drawing-excalidraw-figures/examples/08-metaphor-token-bucket.json"
         ),
-        "interaction" => Some(
-            r#"{"elements":[{"t":"sequence","x":0,"y":0,"gap":210,"actors":[{"id":"c","label":"Client"},{"id":"api","label":"Backend"},{"id":"db","label":"DB"}],"messages":[{"from":"c","to":"api","text":"POST /orders"},{"from":"api","to":"db","text":"INSERT order"},{"alt":"Thành công"},{"from":"api","to":"c","text":"200 OK"},{"else":"Quá hạn?"},{"note":"Cần chốt timeout","over":["c","api"],"color":"warn","fill":"warn"},{"end":true}]}]}"#,
-        ),
-        "architecture" => Some(
-            r#"{"elements":[{"t":"window","id":"cli","x":0,"y":40,"w":140,"h":90,"title":"App","text":"Người dùng"},{"t":"frame","id":"srv","x":200,"y":10,"w":220,"h":150,"label":"Dịch vụ chính","dashed":true},{"t":"box","id":"api","x":230,"y":55,"w":160,"h":60,"text":"API Server","fill":"soft"},{"t":"db","id":"db","x":490,"y":38,"w":110,"h":96,"kind":"sql","text":"Database"},{"t":"arrow","from":"cli","to":"api","text":"POST /data","color":"hot"},{"t":"arrow","from":"api","to":"db","text":"Ghi bản ghi","color":"l4"}]}"#,
-        ),
-        "decision" => Some(
-            r#"{"elements":[{"t":"tree","x":0,"y":0,"nw":180,"nh":58,"dx":36,"dy":64,"root":{"id":"q1","shape":"diamond","text":"Điều kiện 1?","children":[{"id":"a1","shape":"box","edge":"Có","text":"Phương án A","color":"l4","fill":"l4"},{"id":"q2","shape":"diamond","edge":"Không","text":"Điều kiện 2?","children":[{"id":"a2","shape":"box","edge":"Có","text":"Phương án B","color":"node","fill":"node"},{"id":"a3","shape":"box","edge":"Không","text":"Phương án C?","dashed":true,"color":"warn","fill":"warn"}]}]}}]}"#,
-        ),
-        "data-model" => Some(
-            r#"{"elements":[{"t":"entity","id":"u","x":0,"y":0,"w":210,"name":"users","fields":["PK id","name","phone"]},{"t":"entity","id":"o","x":300,"y":0,"w":230,"name":"orders","fields":["PK id","FK user_id","status"]},{"t":"arrow","from":"u","to":"o","tail":"one","head":"many","text":"đặt"},{"t":"table","id":"tbl","x":0,"y":190,"cols":[120,180,140],"head":["id","user_id","status"],"rows":[["ORD-1","USR-9","PAID"]]}]}"#,
-        ),
-        "incident" => Some(
-            r#"{"elements":[{"t":"badge","x":0,"y":0,"n":1,"color":"l4"},{"t":"box","id":"s1","x":42,"y":0,"w":250,"h":74,"text":"Sự kiện kích hoạt","fill":"soft"},{"t":"badge","x":330,"y":0,"n":2,"color":"err"},{"t":"box","id":"s2","x":372,"y":0,"w":250,"h":74,"text":"Nguyên nhân gốc","color":"err","fill":"err"},{"t":"badge","x":0,"y":110,"n":3,"color":"warn"},{"t":"box","id":"s3","x":42,"y":110,"w":250,"h":74,"text":"Tác động hệ thống","color":"warn","fill":"warn"},{"t":"badge","x":330,"y":110,"n":4,"color":"node"},{"t":"box","id":"s4","x":372,"y":110,"w":250,"h":74,"text":"Chốt chặn phòng ngừa","color":"node","fill":"node"},{"t":"arrow","from":"s1","to":"s2","text":"gây ra"},{"t":"arrow","from":"s2","to":"s3","route":"vh","text":"dẫn tới"},{"t":"arrow","from":"s3","to":"s4","text":"khắc phục"}]}"#,
-        ),
-        "mechanism" => Some(
-            r#"{"elements":[{"t":"axis","x":40,"y":220,"length":520,"gap":130,"ticks":["0s","1s","2s","3s","4s"],"label":"t"},{"t":"box","id":"t1","x":40,"y":70,"w":260,"h":36,"sharp":true,"text":"Xử lý bình thường (2s)","color":"node","fill":"node","fillStyle":"hachure"},{"t":"box","id":"t2","x":170,"y":126,"w":260,"h":36,"sharp":true,"text":"Chờ quá hạn","color":"err","fill":"err","fillStyle":"hachure"},{"t":"line","points":[[300,50],[300,220]],"dashed":true,"color":"err"},{"t":"span","x1":300,"x2":430,"y":182,"text":"Khoảng lỗi 1s","color":"err"}]}"#,
-        ),
-        "funnel" => Some(
-            r#"{"elements":[{"t":"line","points":[[40,20],[440,20],[395,90],[85,90]],"closed":true,"color":"ink","fill":"soft"},{"t":"text","x":185,"y":42,"text":"1.000 lượt","size":22,"color":"ink"},{"t":"line","points":[[90,102],[390,102],[345,172],[135,172]],"closed":true,"color":"err","fill":"err"},{"t":"text","x":195,"y":124,"text":"240 bước 2","size":22,"color":"err"},{"t":"text","x":415,"y":126,"text":"24% (rơi mạnh)","size":16,"color":"err"},{"t":"line","points":[[140,184],[340,184],[305,254],[175,254]],"closed":true,"color":"l4","fill":"l4"},{"t":"text","x":198,"y":206,"text":"120 chốt","size":22,"color":"l4"},{"t":"text","x":365,"y":208,"text":"50%","size":16,"color":"l4"}]}"#,
-        ),
-        "matrix-2x2" => Some(
-            r#"{"elements":[{"t":"arrow","points":[[60,340],[60,20]],"color":"ink"},{"t":"arrow","points":[[60,340],[560,340]],"color":"ink"},{"t":"text","x":10,"y":16,"text":"Tác động","size":15,"color":"muted"},{"t":"text","x":505,"y":352,"text":"Công sức","size":15,"color":"muted"},{"t":"box","id":"q1","x":84,"y":44,"w":210,"h":126,"text":"Làm ngay\n• Giá trị cao, ít công","color":"l4","fill":"l4"},{"t":"box","id":"q2","x":314,"y":44,"w":210,"h":126,"text":"Dự án lớn\n• Cần kế hoạch","fill":"soft"},{"t":"box","id":"q3","x":84,"y":190,"w":210,"h":126,"text":"Làm sau\n• Tác động thấp","color":"muted","fill":"soft"},{"t":"box","id":"q4","x":314,"y":190,"w":210,"h":126,"text":"Cân nhắc bỏ\n• Tốn công","color":"err","fill":"soft"}]}"#,
-        ),
-        "causal-loop" => Some(
-            r#"{"elements":[{"t":"box","id":"c1","x":180,"y":20,"w":190,"h":56,"text":"Yếu tố 1","color":"l4","fill":"l4"},{"t":"box","id":"c2","x":380,"y":140,"w":190,"h":56,"text":"Yếu tố 2","fill":"soft"},{"t":"box","id":"c3","x":180,"y":260,"w":190,"h":56,"text":"Yếu tố 3","fill":"soft"},{"t":"box","id":"c4","x":0,"y":140,"w":170,"h":56,"text":"Yếu tố 4","fill":"soft"},{"t":"text","x":258,"y":152,"text":"R1","size":22,"color":"l4"},{"t":"arrow","from":"c1","to":"c2","bend":0.25,"text":"+"},{"t":"arrow","from":"c2","to":"c3","bend":0.25,"text":"+"},{"t":"arrow","from":"c3","to":"c4","bend":0.25,"text":"+"},{"t":"arrow","from":"c4","to":"c1","bend":0.25,"text":"+"}]}"#,
-        ),
-        "concept-map" => Some(
-            r#"{"elements":[{"t":"box","id":"a","x":0,"y":30,"w":165,"h":56,"text":"Nguyên nhân A","fill":"soft"},{"t":"box","id":"b","x":0,"y":140,"w":165,"h":56,"text":"Điều kiện B","fill":"soft"},{"t":"box","id":"core","x":245,"y":84,"w":185,"h":64,"text":"Khái niệm trọng tâm","color":"l4","fill":"l4","weight":3},{"t":"box","id":"r1","x":515,"y":30,"w":170,"h":56,"text":"Hệ quả 1","color":"node","fill":"node"},{"t":"box","id":"r2","x":515,"y":140,"w":170,"h":56,"text":"Hệ quả 2?","dashed":true,"color":"warn","fill":"warn"},{"t":"arrow","from":"a","to":"core","text":"tạo ra"},{"t":"arrow","from":"b","to":"core","text":"cần cho"},{"t":"arrow","from":"core","to":"r1","text":"dẫn tới"},{"t":"arrow","from":"core","to":"r2","text":"có thể gây","dashed":true,"color":"warn"}]}"#,
-        ),
-        "state-machine" => Some(
-            r#"{"elements":[{"t":"start","id":"st","x":0,"y":82,"d":24},{"t":"box","id":"new","x":64,"y":66,"w":130,"h":56,"text":"Mới tạo","fill":"soft"},{"t":"box","id":"wait","x":254,"y":66,"w":150,"h":56,"text":"Chờ duyệt","color":"l4","fill":"l4"},{"t":"box","id":"done","x":474,"y":20,"w":140,"h":56,"text":"Hoàn tất","color":"node","fill":"node"},{"t":"box","id":"cancel","x":474,"y":120,"w":140,"h":56,"text":"Đã huỷ?","dashed":true,"color":"warn","fill":"warn"},{"t":"end","id":"en","x":660,"y":35,"d":26},{"t":"arrow","from":"st","to":"new"},{"t":"arrow","from":"new","to":"wait","text":"Gửi duyệt"},{"t":"arrow","from":"wait","to":"new","bend":-0.25,"text":"Trả lại"},{"t":"arrow","from":"wait","to":"done","text":"Đạt"},{"t":"arrow","from":"wait","to":"cancel","text":"Quá hạn?","dashed":true,"color":"warn"},{"t":"arrow","from":"done","to":"en"}]}"#,
-        ),
-        "before-after" => Some(
-            r#"{"elements":[{"t":"frame","id":"f1","x":0,"y":0,"w":270,"h":240,"label":"TRƯỚC (Hiện tại)","dashed":true,"color":"muted"},{"t":"box","id":"b1","x":35,"y":44,"w":200,"h":52,"text":"Bước giữ nguyên","color":"muted","fill":"soft"},{"t":"box","id":"b2","x":35,"y":146,"w":200,"h":56,"text":"Điểm nghẽn thủ công","color":"err","fill":"err"},{"t":"arrow","from":"b1","to":"b2","color":"muted"},{"t":"frame","id":"f2","x":330,"y":0,"w":270,"h":240,"label":"SAU (Đề xuất)","dashed":true,"color":"l4"},{"t":"box","id":"a1","x":365,"y":44,"w":200,"h":52,"text":"Bước giữ nguyên","color":"muted","fill":"soft"},{"t":"box","id":"a2","x":365,"y":146,"w":200,"h":56,"text":"Tự động hoá","color":"l4","fill":"l4"},{"t":"arrow","from":"a1","to":"a2","color":"l4"}]}"#,
-        ),
-        "threshold-plot" => Some(
-            r#"{"elements":[{"t":"plot","id":"p1","x":60,"y":260,"w":460,"h":200,"ylabel":"Giá trị","bars":[{"label":"T1","value":45,"color":"l4","fill":"l4"},{"label":"T2","value":68,"color":"l4","fill":"l4"},{"label":"T3","value":96,"color":"err","fill":"err"},{"label":"T4","value":54,"color":"l4","fill":"l4"}],"thresholds":[{"value":80,"label":"Ngưỡng 80","color":"err"}]}]}"#,
-        ),
-        "layer-stack" => Some(
-            r#"{"elements":[{"t":"box","id":"l1","x":0,"y":0,"w":480,"h":58,"text":"Tầng Giao diện (Web / App)","fill":"soft"},{"t":"box","id":"l2","x":0,"y":86,"w":480,"h":64,"text":"Tầng Nghiệp vụ (API & Xử lý)","color":"l4","fill":"l4"},{"t":"box","id":"l3","x":0,"y":178,"w":480,"h":58,"text":"Tầng Dữ liệu (DB / Kho lưu trữ)","color":"node","fill":"soft"},{"t":"arrow","from":"l1","to":"l2","text":"Yêu cầu"},{"t":"arrow","from":"l2","to":"l3","text":"Truy vấn"}]}"#,
-        ),
-        "explained-flow" => Some(
-            r#"{"elements":[{"t":"flow","id":"fl","x":0,"y":0,"gap":44,"steps":[{"title":"Tiếp nhận yêu cầu","text":"Ghi nhận thông tin và tạo mã hồ sơ","example":"VD: POST /orders\n{ phone: 0901... }","color":"l4"},{"title":"Kiểm tra & xác nhận","text":"Đối chiếu điều kiện trước khi xử lý","example":"VD: Dược sĩ gọi lại\nxác nhận đơn thuốc"},{"title":"Hoàn tất & bàn giao","text":"Cập nhật trạng thái và gửi thông báo","example":"VD: status = DONE\ngửi SMS khách hàng","color":"node"}]}]}"#,
-        ),
-        "failure-branch" => Some(
-            r#"{"elements":[{"t":"box","id":"p1","x":0,"y":20,"w":180,"h":60,"text":"1. Nhận yêu cầu","fill":"soft"},{"t":"box","id":"p2","x":240,"y":20,"w":200,"h":60,"text":"2. Kiểm tra dữ liệu","color":"l4","fill":"l4"},{"t":"box","id":"p3","x":500,"y":20,"w":200,"h":60,"text":"3. Xử lý thành công","color":"node","fill":"node"},{"t":"box","id":"f1","x":240,"y":150,"w":200,"h":74,"text":"Lỗi định dạng\n→ Báo sửa","color":"err","fill":"err"},{"t":"box","id":"f2","x":500,"y":150,"w":200,"h":74,"text":"Quá hạn\n→ Thử lại","color":"warn","fill":"warn","dashed":true},{"t":"arrow","from":"p1","to":"p2","text":"Hồ sơ"},{"t":"arrow","from":"p2","to":"p3","text":"Hợp lệ","color":"node"},{"t":"arrow","from":"p2","to":"f1","text":"Sai","color":"err"},{"t":"arrow","from":"p3","to":"f2","text":"Timeout","color":"warn","dashed":true}]}"#,
-        ),
-        "two-views" => Some(
-            r#"{"elements":[{"t":"frame","id":"v1","x":0,"y":0,"w":280,"h":240,"label":"Góc nhìn Người dùng","dashed":true,"color":"l4"},{"t":"box","id":"u1","x":30,"y":46,"w":220,"h":56,"text":"Bấm nút Đặt lịch","color":"l4","fill":"l4"},{"t":"box","id":"u2","x":30,"y":146,"w":220,"h":56,"text":"Nhận mã xác nhận","color":"node","fill":"node"},{"t":"arrow","from":"u1","to":"u2"},{"t":"frame","id":"v2","x":340,"y":0,"w":290,"h":240,"label":"Góc nhìn Hệ thống","dashed":true,"color":"muted"},{"t":"box","id":"s1","x":370,"y":46,"w":230,"h":56,"text":"Khoá khung giờ 30p","color":"l4","fill":"soft"},{"t":"box","id":"s2","x":370,"y":146,"w":230,"h":56,"text":"Gửi mail + mã PIN","color":"node","fill":"soft"},{"t":"arrow","from":"s1","to":"s2"},{"t":"arrow","from":"u1","to":"s1","dashed":true,"color":"muted"}]}"#,
-        ),
-        "vulnerability" => Some(
-            r#"{"elements":[{"t":"badge","x":0,"y":0,"n":1,"color":"l4"},{"t":"box","id":"v1","x":42,"y":0,"w":260,"h":84,"text":"Luồng bình thường\nKiểm tra quyền hợp lệ","fill":"soft"},{"t":"badge","x":340,"y":0,"n":2,"color":"err"},{"t":"box","id":"v2","x":382,"y":0,"w":270,"h":84,"text":"Điểm yếu phát sinh\nThiếu kiểm tra đầu vào","color":"err","fill":"err"},{"t":"badge","x":0,"y":124,"n":3,"color":"warn"},{"t":"box","id":"v3","x":42,"y":124,"w":260,"h":84,"text":"Tác động dữ liệu\nLộ thông tin phiên","color":"warn","fill":"warn"},{"t":"badge","x":340,"y":124,"n":4,"color":"node"},{"t":"box","id":"v4","x":382,"y":124,"w":270,"h":84,"text":"Phòng vệ & Vá lỗi\nKiểm tra chặt + xoay khoá","color":"node","fill":"node"},{"t":"arrow","from":"v1","to":"v2","text":"Bỏ sót"},{"t":"arrow","from":"v2","to":"v3","route":"vh","text":"Gây ra","color":"err"},{"t":"arrow","from":"v3","to":"v4","text":"Khắc phục","color":"node"}]}"#,
-        ),
-        "timeline" => Some(
-            r#"{"elements":[{"t":"axis","x":30,"y":200,"length":580,"gap":145,"ticks":["Mốc 1","Mốc 2","Mốc 3","Mốc 4"],"label":"Thời gian"},{"t":"box","id":"m1","x":20,"y":60,"w":150,"h":58,"text":"Khởi động","fill":"soft"},{"t":"box","id":"m2","x":195,"y":60,"w":165,"h":58,"text":"Điểm thay đổi","color":"l4","fill":"l4"},{"t":"box","id":"m3","x":385,"y":60,"w":155,"h":58,"text":"Sự cố / Chặn","color":"err","fill":"err"},{"t":"box","id":"m4","x":565,"y":60,"w":150,"h":58,"text":"Hoàn tất","color":"node","fill":"node"},{"t":"arrow","from":"m1","to":"m2"},{"t":"arrow","from":"m2","to":"m3"},{"t":"arrow","from":"m3","to":"m4"}]}"#,
-        ),
-        "concept" => Some(
-            r#"{"elements":[{"t":"frame","id":"f1","x":0,"y":0,"w":290,"h":220,"label":"① Ví dụ đời thường","dashed":true,"color":"muted"},{"t":"box","id":"c1","x":25,"y":54,"w":240,"h":126,"text":"Xô hứng nước\nChứa tối đa N lít,\ntràn thì bỏ bớt","fill":"soft"},{"t":"frame","id":"f2","x":350,"y":0,"w":320,"h":220,"label":"② Áp dụng thực tế","dashed":true,"color":"l4"},{"t":"box","id":"c2","x":375,"y":54,"w":270,"h":126,"text":"Rate limit\nChặn yêu cầu vượt ngưỡng\nđể bảo vệ hệ thống","color":"l4","fill":"l4"},{"t":"arrow","from":"c1","to":"c2","text":"tương tự","color":"l4"}]}"#,
-        ),
-        "note" => Some(
-            r#"{"elements":[{"t":"card","id":"n1","x":0,"y":0,"w":260,"title":"VĐ1 · Bối cảnh","text":"Vấn đề đang gặp trong cuộc họp\nvà lý do cần thống nhất.","fill":"soft"},{"t":"card","id":"n2","x":300,"y":0,"w":270,"title":"Quyết định đã chốt","text":"Phương án được chọn\nvà mốc áp dụng cụ thể.","color":"l4","fill":"l4"},{"t":"card","id":"n3","x":300,"y":160,"w":270,"title":"HĐ1 · Bước tiếp theo","text":"Người phụ trách triển khai\nvà kiểm tra lại kết quả.","color":"node","fill":"node"},{"t":"arrow","from":"n1","to":"n2","text":"chốt"},{"t":"arrow","from":"n2","to":"n3","text":"triển khai"}]}"#,
-        ),
-        "idea" => Some(
-            r#"{"elements":[{"t":"box","id":"i1","x":0,"y":46,"w":220,"h":118,"text":"Vấn đề hiện tại\nThao tác thủ công\nmất nhiều thời gian","color":"err","fill":"err"},{"t":"box","id":"i2","x":280,"y":36,"w":240,"h":136,"text":"Ý tưởng cốt lõi\nTự động hoá bước lặp,\ngiữ nguyên luồng chính","color":"l4","fill":"l4","weight":3},{"t":"box","id":"i3","x":580,"y":46,"w":230,"h":118,"text":"Giá trị & Thử nghiệm\nGiảm 50% thời gian,\nchạy thử 1 nhóm trước","color":"node","fill":"node"},{"t":"arrow","from":"i1","to":"i2","text":"giải quyết"},{"t":"arrow","from":"i2","to":"i3","text":"mang lại","color":"node"}]}"#,
-        ),
-        _ => None,
-    }
+        "09-failure-branch.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/09-failure-branch.json")
+        }
+        "10-decision-tree.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/10-decision-tree.json")
+        }
+        "12-state-machine.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/12-state-machine.json")
+        }
+        "18-layer-stack.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/18-layer-stack.json")
+        }
+        "21-sequence-frames.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/21-sequence-frames.json")
+        }
+        "22-swimlane.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/22-swimlane.json")
+        }
+        "24-er-crowfoot.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/24-er-crowfoot.json")
+        }
+        "25-system-two-flows.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/25-system-two-flows.json")
+        }
+        "26-causal-loop.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/26-causal-loop.json")
+        }
+        "27-matrix-2x2.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/27-matrix-2x2.json")
+        }
+        "28-funnel.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/28-funnel.json")
+        }
+        "29-concept-map.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/29-concept-map.json")
+        }
+        "30-explained-flow.json" => {
+            include_str!("../assets/drawing-excalidraw-figures/examples/30-explained-flow.json")
+        }
+        _ => unreachable!("strategy template mapping references a missing source example"),
+    })
 }
-
 fn uncertainty_mode_instruction(mode: Option<&str>) -> Option<&'static str> {
     match mode
         .map(str::trim)
@@ -553,7 +564,7 @@ fn build_user_prompt(
     }
     if let Some(tpl) = strategy_template(strategy) {
         prompt.push_str(
-            "\n\nKhung template JSON mẫu chuẩn `ve_engine` (hãy giữ đúng cấu trúc/macro này, thay nhãn và dữ kiện thật từ bản chép lời):\n",
+            "\n\nMẫu JSON gốc từ `drawing-excalidraw-figures/examples` (dùng làm điểm xuất phát theo workflow nguồn; giữ cấu trúc và macro phù hợp, thay toàn bộ nhãn, số liệu, tác nhân và quan hệ bằng dữ kiện có căn cứ trong bản chép; không sao chép nội dung minh họa nếu bản chép không nêu):\n",
         );
         prompt.push_str(tpl);
     }

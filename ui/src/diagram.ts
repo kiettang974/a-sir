@@ -1908,20 +1908,6 @@ export function diagramPane(
 
       const svg = parseRustSvg(activeSvgMarkup(rendered), zoom, rendered.width, rendered.height);
 
-      const badgeParts = [
-        diagram.provider || picked?.name || "AI",
-        diagram.model || picked?.model || "",
-        diagram.veElements && diagram.veElements.length > 0
-          ? `${diagram.veElements.length} phần tử`
-          : `${diagram.nodes.length} bước`,
-      ].filter(Boolean);
-
-      const metaBar = el(
-        "div",
-        { className: "diagram-toolbar" },
-        el("span", { className: "diagram-model-tag", textContent: badgeParts.join(" · ") }),
-      );
-
       const stageControls = el(
         "div",
         { className: "diagram-stage-controls" },
@@ -1992,7 +1978,6 @@ export function diagramPane(
       const children = [
         renderNoticeBanner(st),
         diagram.summary ? el("p", { className: "diagram-summary", textContent: diagram.summary }) : null,
-        metaBar,
         stageWrap,
         uncertaintiesSection,
       ].filter((node): node is HTMLElement => node !== null);

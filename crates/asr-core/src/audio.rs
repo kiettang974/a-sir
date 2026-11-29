@@ -75,13 +75,17 @@ impl Pcm16File {
             File::open(&self.path).map_err(|e| format!("không đọc được bộ đệm audio: {e}"))?;
         file.seek(SeekFrom::Start((start * 2) as u64))
             .map_err(|e| format!("lỗi tua bộ đệm audio: {e}"))?;
-        let mut raw = vec![0u8; count * 2];
-        file.read_exact(&mut raw)
-            .map_err(|e| format!("lỗi đọc đoạn audio: {e}"))?;
         let mut out = Vec::with_capacity(count);
-        for &pair in raw.as_chunks::<2>().0 {
-            let s = i16::from_le_bytes(pair);
-            out.push(f32::from(s) / 32768.0);
+        let mut raw = [0u8; 64 * 1024];
+        let mut remaining = count * 2;
+        while remaining > 0 {
+            let bytes = remaining.min(raw.len());
+            file.read_exact(&mut raw[..bytes])
+                .map_err(|e| format!("lỗi đọc đoạn audio: {e}"))?;
+            for pair in raw[..bytes].chunks_exact(2) {
+                out.push(f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32768.0);
+            }
+            remaining -= bytes;
         }
         Ok(out)
     }

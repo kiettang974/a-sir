@@ -9,7 +9,9 @@ use std::sync::Mutex;
 
 use audio_server::AudioServer;
 
-use asr_core::ai::{AiSettings, ModelProbe, ModelValidation, Provider, SummaryStyle, SummaryStyleInfo};
+use asr_core::ai::{
+    AiSettings, ModelProbe, ModelValidation, Provider, SummaryStyle, SummaryStyleInfo,
+};
 use asr_core::clean::AiCleanProposal;
 use asr_core::context::{
     ACCEPTED_EXTENSIONS, ContextAttachment, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MeetingContext,
@@ -71,7 +73,11 @@ fn enqueue(app: State<App>, paths: Vec<PathBuf>, group: Option<String>) -> Vec<S
     paths
         .into_iter()
         .filter_map(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
             app.runner
                 .enqueue_in_group(path, None, group.clone())
                 .err()
@@ -284,12 +290,16 @@ fn save_ai_settings(app: State<App>, settings: AiSettings) -> Result<(), String>
 
 #[tauri::command]
 fn set_api_key(app: State<App>, provider: Provider, key: String) -> Result<(), String> {
-    app.workspace.set_key(provider, &key).map_err(|e| e.to_string())
+    app.workspace
+        .set_key(provider, &key)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_api_key(app: State<App>, provider: Provider) -> Result<(), String> {
-    app.workspace.delete_key(provider).map_err(|e| e.to_string())
+    app.workspace
+        .delete_key(provider)
+        .map_err(|e| e.to_string())
 }
 
 /// Runs blocking network work off the main thread.
@@ -366,7 +376,12 @@ async fn validate_saved_model(
         .workspace
         .client(provider, Some(""))
         .map_err(|e| e.to_string())?;
-    off_thread(move || client.validate_saved_model(&saved).map_err(|e| e.to_string())).await
+    off_thread(move || {
+        client
+            .validate_saved_model(&saved)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -710,11 +725,7 @@ fn load_diagram(app: State<App>, id: u64) -> Result<Option<serde_json::Value>, S
 }
 
 #[tauri::command]
-fn save_diagram(
-    app: State<App>,
-    id: u64,
-    diagram: serde_json::Value,
-) -> Result<PathBuf, String> {
+fn save_diagram(app: State<App>, id: u64, diagram: serde_json::Value) -> Result<PathBuf, String> {
     app.runner.transcript(id)?.save_diagram(&diagram)
 }
 
@@ -725,7 +736,8 @@ fn render_diagram(diagram: ProcessDiagram) -> Result<RenderedDiagram, String> {
 
 #[tauri::command]
 fn export_diagram_file(path: PathBuf, bytes: Vec<u8>) -> Result<PathBuf, String> {
-    std::fs::write(&path, &bytes).map_err(|e| format!("không lưu được tệp xuất ({}): {e}", path.display()))?;
+    std::fs::write(&path, &bytes)
+        .map_err(|e| format!("không lưu được tệp xuất ({}): {e}", path.display()))?;
     Ok(path)
 }
 
@@ -761,10 +773,7 @@ fn set_templates_enabled(app: State<App>, enabled: bool) -> Result<MeetingTempla
 }
 
 #[tauri::command]
-fn import_meeting_template(
-    app: State<App>,
-    path: PathBuf,
-) -> Result<MeetingTemplatesView, String> {
+fn import_meeting_template(app: State<App>, path: PathBuf) -> Result<MeetingTemplatesView, String> {
     app.workspace.import_template(&path)?;
     Ok(meeting_templates_view(&app))
 }
@@ -1015,7 +1024,9 @@ fn add_custom_model(app: State<App>, model: CustomModel) -> Result<LocalModelsVi
 
 #[tauri::command]
 fn open_hf_asr_hub() -> Result<(), String> {
-    open_in_os("https://huggingface.co/models?pipeline_tag=automatic-speech-recognition&sort=trending")
+    open_in_os(
+        "https://huggingface.co/models?pipeline_tag=automatic-speech-recognition&sort=trending",
+    )
 }
 
 #[tauri::command]
@@ -1070,6 +1081,7 @@ fn set_resource_profile(
     profile: ResourceProfile,
 ) -> Result<LocalModelsView, String> {
     app.workspace.set_resource_profile(profile)?;
+    app.runner.reload_engine();
     Ok(local_models_view(&app))
 }
 

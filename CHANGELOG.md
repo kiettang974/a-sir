@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.1 (2026-11-29)
+
+- Cải thiện engine Rust dựng sơ đồ: hiệu chỉnh kích thước khung, font, màu theo theme và hình học nét vẽ; bổ sung bộ ví dụ gốc để đối chiếu.
+- Cải thiện xử lý sơ đồ và tích hợp giao diện, giữ nguyên ứng dụng Tauri hiện tại.
+
 ## v0.6.0 (2026-11-29)
 
 - Khôi phục giao diện Tauri với toàn bộ HTML, CSS và TypeScript từ bản 0.5.7 để giữ nguyên trải nghiệm cũ.

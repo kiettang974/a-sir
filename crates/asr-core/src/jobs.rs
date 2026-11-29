@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Instant, UNIX_EPOCH};
@@ -117,6 +117,7 @@ struct Shared {
     wake: Condvar,
     /// Interrupts the chunk being transcribed, for pause or for cancelling the current job.
     interrupt: Arc<AtomicBool>,
+    engine_revision: AtomicU64,
     current: Mutex<Option<u64>>,
     paths: Paths,
     on_change: Box<dyn Fn(&Queue) + Send + Sync>,
@@ -216,6 +217,7 @@ impl JobRunner {
             }),
             wake: Condvar::new(),
             interrupt: Arc::default(),
+            engine_revision: AtomicU64::new(0),
             current: Mutex::default(),
             paths,
             on_change: Box::new(on_change),
@@ -232,6 +234,12 @@ impl JobRunner {
     /// Sets the model used for newly enqueued jobs. Existing jobs keep their own pinned model.
     pub fn set_default_model(&self, model_id: String) {
         self.shared.lock().default_model = model_id;
+    }
+
+    /// Reloads the engine before the next queued job so changed resource settings take effect.
+    pub fn reload_engine(&self) {
+        self.shared.engine_revision.fetch_add(1, Ordering::Release);
+        self.shared.wake.notify_one();
     }
 
     pub fn jobs(&self) -> Vec<Job> {
@@ -504,7 +512,7 @@ fn run_worker<L>(shared: &Arc<Shared>, load: L)
 where
     L: Fn(&str) -> Result<Box<dyn Transcriber>, TranscribeError>,
 {
-    let mut loaded: Option<(String, Box<dyn Transcriber>)> = None;
+    let mut loaded: Option<(String, u64, Box<dyn Transcriber>)> = None;
     loop {
         let job = {
             let mut state = shared.lock();
@@ -533,19 +541,23 @@ where
             .model
             .as_deref()
             .unwrap_or(crate::models::DEFAULT_MODEL_ID);
-        if loaded.as_ref().is_some_and(|(id, _)| id != job_model) {
+        let revision = shared.engine_revision.load(Ordering::Acquire);
+        if loaded
+            .as_ref()
+            .is_some_and(|(id, loaded_revision, _)| id != job_model || *loaded_revision != revision)
+        {
             loaded = None;
         }
         let outcome = match &loaded {
             Some(_) => Ok(()),
             None => load(job_model)
-                .map(|e| loaded = Some((job_model.to_owned(), e)))
+                .map(|e| loaded = Some((job_model.to_owned(), revision, e)))
                 .map_err(|e| e.to_string()),
         }
         .and_then(|()| {
             process(
                 shared,
-                loaded.as_ref().expect("loaded above").1.as_ref(),
+                loaded.as_ref().expect("loaded above").2.as_ref(),
                 &job,
                 job_model,
             )

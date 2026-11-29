@@ -1898,86 +1898,6 @@ fn wrap_uncertainty_line(prefix: &str, text: &str, max_chars: usize) -> Vec<Stri
     lines
 }
 
-fn strip_warn_from_value(val: &mut serde_json::Value) -> bool {
-    match val {
-        serde_json::Value::Object(map) => {
-            let t = map
-                .get("t")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            // Remove uncertainty legends and ?1/?2 warn badges when rendering clean ("off" / "footer") modes.
-            if t == "legend" {
-                let has_warn_item = map
-                    .get("items")
-                    .and_then(serde_json::Value::as_array)
-                    .is_some_and(|items| {
-                        items.iter().any(|it| {
-                            it.get("color").and_then(serde_json::Value::as_str) == Some("warn")
-                                || it
-                                    .get("label")
-                                    .or_else(|| it.get("text"))
-                                    .and_then(serde_json::Value::as_str)
-                                    .is_some_and(|s| s.to_lowercase().contains("cần xác nhận"))
-                        })
-                    });
-                if has_warn_item {
-                    return false;
-                }
-            }
-            if t == "badge" {
-                let is_warn_badge = map.get("color").and_then(serde_json::Value::as_str)
-                    == Some("warn")
-                    || map
-                        .get("n")
-                        .and_then(serde_json::Value::as_str)
-                        .is_some_and(|s| s.trim().starts_with('?'));
-                if is_warn_badge {
-                    return false;
-                }
-            }
-
-            let is_shape_like = matches!(t, "box" | "diamond" | "ellipse" | "tree")
-                || map.contains_key("lane")
-                || map.contains_key("shape");
-            let was_warn = map.get("color").and_then(serde_json::Value::as_str) == Some("warn")
-                || map.get("fill").and_then(serde_json::Value::as_str) == Some("warn");
-            if map.get("color").and_then(serde_json::Value::as_str) == Some("warn") {
-                map.insert("color".into(), json!("ink"));
-            }
-            if map.get("fill").and_then(serde_json::Value::as_str) == Some("warn") {
-                map.remove("fill");
-            }
-            if was_warn && map.get("dashed").and_then(serde_json::Value::as_bool) == Some(true) {
-                map.remove("dashed");
-            }
-            if is_shape_like {
-                map.insert("noAutoWarn".into(), json!(true));
-            }
-
-            for key in ["nodes", "edges", "children", "messages", "elements"] {
-                if let Some(serde_json::Value::Array(arr)) = map.get_mut(key) {
-                    arr.retain_mut(strip_warn_from_value);
-                }
-            }
-            if let Some(root) = map.get_mut("root") {
-                strip_warn_from_value(root);
-            }
-            true
-        }
-        serde_json::Value::Array(arr) => {
-            arr.retain_mut(strip_warn_from_value);
-            true
-        }
-        _ => true,
-    }
-}
-
-fn strip_inline_uncertainty_highlights(els: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    let mut cleaned = els.to_vec();
-    cleaned.retain_mut(strip_warn_from_value);
-    cleaned
-}
-
 fn append_uncertainty_footer_card(
     diagram: &ProcessDiagram,
     base_els: &[serde_json::Value],
@@ -2026,34 +1946,13 @@ fn append_uncertainty_footer_card(
     Some(els)
 }
 
-/// One-shot entry point for the UI: dispatches rich `ve_elements` to `ve_engine` or falls back to
-/// the layered flowchart layout + hand-drawn SVG + Excalidraw v2 JSON renderer.
+/// One-shot entry point for the UI. Both rich specs and legacy process diagrams are rendered by
+/// the same native VE renderer so their typography, colors, and exports stay consistent.
 pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, String> {
     if !diagram.ve_elements.is_empty() {
         let icons = crate::ve_engine::builtin_icons();
-        let mode = diagram.uncertainty_mode.as_deref().unwrap_or("off");
-        let cleaned_base = if matches!(mode, "off" | "footer") {
-            Some(strip_inline_uncertainty_highlights(&diagram.ve_elements))
-        } else {
-            None
-        };
-        let base_els = cleaned_base.as_deref().unwrap_or(&diagram.ve_elements);
-        let augmented = append_uncertainty_footer_card(diagram, base_els, icons);
-        let spec_els = augmented.as_deref().unwrap_or(base_els);
-        let mut export_els = spec_els.to_vec();
-        if !diagram.caption.trim().is_empty() {
-            let (min_x, _, max_x, max_y) = crate::ve_engine::spec_bounds(spec_els, icons)?;
-            let caption = diagram.caption.trim();
-            let estimated_width = caption.chars().count() as f64 * 16.0 * 0.52;
-            export_els.push(serde_json::json!({
-                "t": "text",
-                "x": (min_x + max_x - estimated_width) / 2.0,
-                "y": max_y + 28.0,
-                "text": caption,
-                "size": 16,
-                "color": "muted"
-            }));
-        }
+        let augmented = append_uncertainty_footer_card(diagram, &diagram.ve_elements, icons);
+        let export_els = augmented.as_deref().unwrap_or(&diagram.ve_elements);
         let out = crate::ve_engine::render_spec_elements(&export_els, icons)?;
         let dark_svg = crate::ve_engine::render_spec_elements_with_theme(
             &export_els,
@@ -2072,68 +1971,62 @@ pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, Strin
         });
     }
     let layout = layout_diagram(diagram)?;
-    let svg = render_svg(&layout);
-    let excalidraw_json = build_excalidraw_json(&layout);
-    let drawio_xml = build_legacy_drawio_xml(&layout);
+    let spec = legacy_layout_to_ve_spec(&layout);
+    let icons = crate::ve_engine::builtin_icons();
+    let out = crate::ve_engine::render_spec_elements(&spec, icons)?;
+    let dark_svg = crate::ve_engine::render_spec_elements_with_theme(
+        &spec,
+        icons,
+        crate::ve_engine::ThemeMode::Dark,
+    )
+    .map(|d| d.svg)
+    .unwrap_or_else(|_| out.svg.clone());
     Ok(RenderedDiagram {
-        width: layout.width,
-        height: layout.height,
-        dark_svg: svg.clone(),
-        svg,
-        excalidraw_json,
-        drawio_xml,
+        width: out.width,
+        height: out.height,
+        svg: out.svg,
+        dark_svg,
+        excalidraw_json: out.excalidraw_json,
+        drawio_xml: out.drawio_xml,
     })
 }
 
-fn build_legacy_drawio_xml(layout: &LayoutDiagram) -> String {
-    let mut xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mxfile host=\"A-Sir\"><diagram id=\"d1\" name=\"Diagram\"><mxGraphModel pageWidth=\"{}\" pageHeight=\"{}\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>",
-        layout.width.ceil() as i64,
-        layout.height.ceil() as i64,
-    );
-    for (i, n) in layout.nodes.iter().enumerate() {
-        let shape = match n.kind {
-            NodeKind::Decision => "rhombus;whiteSpace=wrap;",
-            NodeKind::Start | NodeKind::End => "rounded=1;arcSize=50;whiteSpace=wrap;",
-            NodeKind::Step => "rounded=1;whiteSpace=wrap;",
+fn legacy_layout_to_ve_spec(layout: &LayoutDiagram) -> Vec<serde_json::Value> {
+    let mut elements = vec![json!({
+        "t": "text", "x": PAD_X, "y": 4.0, "w": layout.width - PAD_X * 2.0,
+        "text": layout.diagram.title, "size": TITLE_FONT_SIZE, "textAlign": "center", "color": "ink"
+    })];
+    let mut step_number = 0_u32;
+    for node in &layout.nodes {
+        let shape = match node.kind {
+            NodeKind::Decision => "diamond",
+            NodeKind::Start | NodeKind::End => "ellipse",
+            NodeKind::Step => "box",
         };
-        let fill = node_fill_color(n.kind);
-        let label = n
-            .label
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;");
-        xml.push_str(&format!(
-            "<mxCell id=\"n{i}\" value=\"{label}\" style=\"{shape}fillColor={fill};strokeColor=#1D2939;\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>",
-            n.x.round(),
-            n.y.round(),
-            n.width.round(),
-            n.height.round(),
-        ));
-    }
-    for (i, e) in layout.edges.iter().enumerate() {
-        if e.points.len() < 2 {
-            continue;
+        if node.kind == NodeKind::Step {
+            step_number += 1;
+            elements.push(json!({
+                "t": "badge", "x": (node.x - 30.0).max(0.0),
+                "y": node.y + (node.height - 32.0) / 2.0, "n": step_number, "color": "ink"
+            }));
         }
-        let p0 = e.points[0];
-        let pn = e.points[e.points.len() - 1];
-        let label = e
-            .label
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;");
-        xml.push_str(&format!(
-            "<mxCell id=\"e{i}\" value=\"{label}\" style=\"endArrow=classic;rounded=1;strokeColor=#475467;\" edge=\"1\" parent=\"1\"><mxGeometry relative=\"1\" as=\"geometry\"><mxPoint x=\"{}\" y=\"{}\" as=\"sourcePoint\"/><mxPoint x=\"{}\" y=\"{}\" as=\"targetPoint\"/></mxGeometry></mxCell>",
-            p0.x.round(),
-            p0.y.round(),
-            pn.x.round(),
-            pn.y.round(),
-        ));
+        let text = if node.role.is_empty() {
+            node.label.clone()
+        } else {
+            format!("{}\n{}", node.label, node.role)
+        };
+        elements.push(json!({
+            "t": shape, "id": node.id, "x": node.x, "y": node.y, "w": node.width,
+            "h": node.height, "text": text, "color": "ink", "size": LABEL_FONT_SIZE
+        }));
     }
-    xml.push_str("</root></mxGraphModel></diagram></mxfile>");
-    xml
+    for edge in &layout.edges {
+        elements.push(json!({
+            "t": "arrow", "from": edge.from, "to": edge.to,
+            "text": edge.label, "color": "muted", "route": "vh"
+        }));
+    }
+    elements
 }
 
 #[cfg(test)]
@@ -2299,7 +2192,7 @@ mod tests {
     }
 
     #[test]
-    fn off_and_footer_modes_strip_all_inline_amber_highlights() {
+    fn uncertainty_modes_preserve_source_spec_and_only_footer_adds_card() {
         let base = ProcessDiagram {
             title: "Quy trình mẫu".into(),
             summary: String::new(),
@@ -2356,16 +2249,16 @@ mod tests {
         off_diag.uncertainty_mode = Some("off".into());
         let off_out = render_diagram(&off_diag).unwrap();
         assert!(
-            !off_out.svg.contains("#E8930C"),
-            "off mode must strip all amber stroke highlights"
+            off_out.svg.contains("#E8930C"),
+            "off mode must preserve the model-authored amber stroke"
         );
         assert!(
-            !off_out.svg.contains("#F9E1BB"),
-            "off mode must strip all amber fill highlights"
+            off_out.svg.contains("#F9E1BB"),
+            "off mode must preserve the model-authored amber fill"
         );
         assert!(
-            !off_out.svg.contains("Cần xác nhận"),
-            "off mode must strip uncertainty legend"
+            off_out.svg.contains("Cần xác nhận"),
+            "off mode must preserve the model-authored legend"
         );
 
         let mut footer_diag = base;

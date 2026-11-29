@@ -173,7 +173,11 @@ fn handle_connection(
     Ok(())
 }
 
-fn stream_bytes(file: &mut File, stream: &mut TcpStream, mut remaining: u64) -> std::io::Result<()> {
+fn stream_bytes(
+    file: &mut File,
+    stream: &mut TcpStream,
+    mut remaining: u64,
+) -> std::io::Result<()> {
     let mut buf = [0u8; 64 * 1024];
     while remaining > 0 {
         let to_read = (remaining as usize).min(buf.len());

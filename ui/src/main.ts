@@ -6,8 +6,7 @@ import "@fontsource/be-vietnam-pro/vietnamese-600.css";
 import "@fontsource/be-vietnam-pro/latin-600.css";
 import "@fontsource/literata/vietnamese-400.css";
 import "@fontsource/literata/latin-400.css";
-import "@fontsource/patrick-hand/vietnamese-400.css";
-import "@fontsource/patrick-hand/latin-400.css";
+import "./assets/fonts/fonts.css";
 import "./style.css";
 
 import { aiCleanPane, contextTabBody, getAiCleanButtonState } from "./context";

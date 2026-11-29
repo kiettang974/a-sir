@@ -17,6 +17,7 @@ pub mod summary;
 pub mod transcriber;
 pub mod transcript;
 pub mod ve_engine;
+mod ve_font_metrics;
 pub mod voice_memos;
 pub mod workspace;
 

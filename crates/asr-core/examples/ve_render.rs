@@ -1,6 +1,7 @@
 //! Pure-Rust CLI for `asr_core::ve_engine` (100% replacement for `scripts/ve.py`).
 //! Usage:
 //!   ve_render --icons
+//!   ve_render --expand <spec.json> <expanded.json>
 //!   ve_render <spec.json> <out.svg> [--excalidraw <out.excalidraw>] [--theme light|dark|tokens] [--lib <file.excalidrawlib>] [--icons-json <icons.json>]
 
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         eprintln!(
-            "Usage:\n  ve_render --icons\n  ve_render <spec.json> <out.svg> [--excalidraw <out.excalidraw>] [--theme light|dark|tokens] [--lib <file.excalidrawlib>]"
+            "Usage:\n  ve_render --icons\n  ve_render --expand <spec.json> <expanded.json>\n  ve_render <spec.json> <out.svg> [--excalidraw <out.excalidraw>] [--theme light|dark|tokens] [--lib <file.excalidrawlib>]"
         );
         std::process::exit(0);
     }
@@ -21,6 +22,26 @@ fn main() {
         for name in names {
             println!("  {name}");
         }
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "--expand") {
+        if args.len() != 3 {
+            eprintln!("Usage: ve_render --expand <spec.json> <expanded.json>");
+            std::process::exit(2);
+        }
+        let source = std::fs::read_to_string(&args[1]).expect("read spec");
+        let parsed: serde_json::Value = serde_json::from_str(&source).expect("parse spec JSON");
+        let elements = parsed
+            .get("elements")
+            .and_then(serde_json::Value::as_array)
+            .expect("spec must contain an elements array");
+        let expanded = ve_engine::expand_spec_elements(elements, ve_engine::builtin_icons())
+            .unwrap_or_else(|error| {
+                eprintln!("✗ {}: {error}", args[1]);
+                std::process::exit(1);
+            });
+        let output = serde_json::to_string_pretty(&expanded).expect("serialize expanded spec");
+        std::fs::write(&args[2], output).expect("write expanded spec");
         return;
     }
     if args.len() < 2 {

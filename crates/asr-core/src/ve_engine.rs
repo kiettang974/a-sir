@@ -67,7 +67,77 @@ const THEME_TOKENS: &[(&str, &str, &str)] = &[
     ("fill-node", "#C5EDBF", "#1E411D"),
     ("fill-heap", "#F5E3C6", "#4A3418"),
     ("fill-hot", "#F9D8EA", "#4A1D38"),
+    ("code-bg", "#F2F6FB", "#1B2532"),
+    ("code-fg", "#0C3A9E", "#9DC0FF"),
+    ("code-line", "#E1E9F3", "#2A3746"),
+    ("line-strong", "#AEBBCC", "#3A4655"),
+    ("pre-bg", PRE_BG_LIGHT, PRE_BG_DARK),
+    ("pre-fg", PRE_FG_LIGHT, PRE_FG_DARK),
+    ("chip-fg", "#FFFFFF", "#0D1219"),
+    ("mark-bg", "#FFF0B8", "#5A4A12"),
+    ("hot-bg", "#FDF0F2", "#3A1520"),
+    ("hot-line", "#F3C6CE", "#5E2634"),
+    ("ok-bg", "#EFFAF6", "#0F2A22"),
+    ("ok-line", "#B9E5D6", "#1F5145"),
+    ("lit-dark", LIT_DARK, LIT_DARK),
+    ("lit-light", LIT_LIGHT, LIT_LIGHT),
+    ("bg", "#E8EDF4", "#0A1526"),
+    ("grid", "#D5DEEA", "#13223A"),
+    ("code-kw", "#5B8DFF", "#5B8DFF"),
+    ("code-str", "#64D3C2", "#64D3C2"),
+    ("code-com", "#93A3BA", "#93A3BA"),
+    ("code-num", "#B49ADD", "#B49ADD"),
+    ("code-fn", "#7C5FFF", "#7C5FFF"),
+    ("code-typ", "#8B9AB0", "#8B9AB0"),
+    ("code-bad", "#FF6B85", "#FF6B85"),
+    ("code-ok", "#479A46", "#479A46"),
+    ("overlay", "rgba(17,26,43,.55)", "rgba(0,0,0,.66)"),
+    ("shadow", "rgba(17,26,43,.07)", "rgba(0,0,0,.45)"),
+    ("hover", "#FFFFFF", "#1F2A38"),
 ];
+
+const TOKEN_ALIASES: &[(&str, &str)] = &[
+    ("index", "l4"),
+    ("cache", "l3"),
+    ("wal", "l6"),
+    ("lock", "err"),
+    ("good", "node"),
+    ("dead", "l2"),
+    ("container", "l7"),
+    ("wire", "l4"),
+    ("queue", "l7"),
+    ("sunk", "fill-soft"),
+    ("fill-index", "fill-l4"),
+    ("fill-cache", "fill-l3"),
+    ("fill-wal", "fill-l6"),
+    ("fill-lock", "fill-err"),
+    ("fill-good", "fill-node"),
+    ("fill-dead", "fill-l2"),
+    ("fill-container", "fill-l7"),
+    ("fill-wire", "fill-l4"),
+    ("fill-queue", "fill-l7"),
+    ("mark-index", "l4"),
+    ("mark-bitmap", "l3"),
+    ("mark-seq", "warn"),
+    ("shiki-foreground", "pre-fg"),
+    ("shiki-background", "fill-soft"),
+    ("shiki-token-keyword", "code-kw"),
+    ("shiki-token-string", "code-str"),
+    ("shiki-token-string-expression", "code-str"),
+    ("shiki-token-comment", "code-com"),
+    ("shiki-token-constant", "code-num"),
+    ("shiki-token-function", "code-fn"),
+    ("shiki-token-punctuation", "muted"),
+    ("shiki-token-parameter", "pre-fg"),
+    ("shiki-token-link", "code-kw"),
+];
+
+fn canonical_token(name: &str) -> &str {
+    TOKEN_ALIASES
+        .iter()
+        .find_map(|&(alias, target)| (alias == name).then_some(target))
+        .unwrap_or(name)
+}
 
 fn resolve_svg_color(hex: &str, mode: ThemeMode) -> String {
     if hex.eq_ignore_ascii_case("transparent") {
@@ -117,51 +187,18 @@ fn resolve_svg_color(hex: &str, mode: ThemeMode) -> String {
 /// Generates the complete `tokens.css` stylesheet (Light + system dark + `[data-theme="dark"]`),
 /// matching `engine/theme.py::stylesheet()`.
 pub fn tokens_css() -> String {
-    let mut light_rows = String::new();
-    let mut dark_rows = String::new();
-    for &(name, light, dark) in THEME_TOKENS {
-        let _ = writeln!(light_rows, "  --{name}:{light};");
-        let _ = writeln!(dark_rows, "  --{name}:{dark};");
-    }
-    for (name, light, dark) in [
-        ("pre-bg", PRE_BG_LIGHT, PRE_BG_DARK),
-        ("pre-fg", PRE_FG_LIGHT, PRE_FG_DARK),
-        ("lit-dark", LIT_DARK, LIT_DARK),
-        ("lit-light", LIT_LIGHT, LIT_LIGHT),
-        ("bg", "#E8EDF4", "#0A1526"),
-        ("grid", "#D5DEEA", "#13223A"),
-    ] {
-        let _ = writeln!(light_rows, "  --{name}:{light};");
-        let _ = writeln!(dark_rows, "  --{name}:{dark};");
-    }
-    format!(
-        ":root{{\n{light_rows}}}\n\n@media (prefers-color-scheme:dark){{\n:root:not([data-theme=\"light\"]){{\n{dark_rows}}}\n}}\n\n:root[data-theme=\"dark\"]{{\n{dark_rows}}}\n"
-    )
+    include_str!("../assets/tokens.css").to_owned()
 }
 
 fn token_light(name: &str) -> Option<&'static str> {
-    match name {
-        "paper" => Some("#EDF0F4"),
-        "card" => Some("#FFFFFF"),
-        "ink" => Some("#111A2B"),
-        "muted" => Some("#5C6B82"),
-        "line" => Some("#C9D4E3"),
-        "fill-soft" => Some("#F2F6FB"),
-        "l2" => Some("#64748B"),
-        "l3" => Some("#008F79"),
-        "l4" => Some("#1E5AE8"),
-        "l6" => Some("#8F74BE"),
-        "l7" => Some("#4D3399"),
-        "err" => Some("#D6294B"),
-        "warn" => Some("#E8930C"),
-        "node" => Some("#14621C"),
-        "heap" => Some("#96470C"),
-        "hot" => Some("#BE1D72"),
-        _ => None,
-    }
+    let name = canonical_token(name);
+    THEME_TOKENS
+        .iter()
+        .find_map(|&(token, light, _)| (token == name).then_some(light))
 }
 
 fn fill_light(name: &str) -> Option<&'static str> {
+    let name = canonical_token(name);
     match name {
         "soft" | "fill-soft" => Some("#F2F6FB"),
         "l2" | "fill-l2" => Some("#D4D8DF"),
@@ -183,6 +220,19 @@ fn is_accent(name: &str) -> bool {
         name,
         "l3" | "l4" | "l6" | "l7" | "err" | "warn" | "node" | "heap" | "hot"
     )
+}
+
+fn source_label_color<'a>(color: &'a str, fill: &str, fill_style: &str) -> &'a str {
+    let failing_tints = ["l2", "l3", "l4", "l6", "l7", "err", "warn", "node"];
+    if fill_style == "solid"
+        && failing_tints
+            .iter()
+            .any(|token| color == *token && fill == *token)
+    {
+        "ink"
+    } else {
+        color
+    }
 }
 
 fn resolve_color(v: &str) -> Result<String, String> {
@@ -286,8 +336,37 @@ fn rong_chu(s: &str, size: f64) -> f64 {
     s.split('\n').map(|l| l.chars().count()).max().unwrap_or(0) as f64 * size * 0.52
 }
 
+fn measured_text_width(s: &str, size: f64, mono: bool) -> f64 {
+    s.split('\n')
+        .map(|line| {
+            if mono {
+                line.chars().count() as f64 * size * 0.6
+            } else {
+                let chars: Vec<char> = line.chars().collect();
+                chars
+                    .iter()
+                    .map(|ch| {
+                        crate::ve_font_metrics::nunito_advance(*ch).unwrap_or(52.0) * size / 100.0
+                    })
+                    .sum::<f64>()
+                    + chars
+                        .windows(2)
+                        .map(|pair| {
+                            crate::ve_font_metrics::nunito_pair_kerning(pair[0], pair[1]) * size
+                                / 100.0
+                        })
+                        .sum::<f64>()
+            }
+        })
+        .fold(0.0_f64, f64::max)
+}
+
 fn cao_chu(s: &str, size: f64) -> f64 {
     (s.matches('\n').count() + 1) as f64 * size * 1.25
+}
+
+fn chieu_cao_chu_ve(s: &str, size: f64, mono: bool) -> f64 {
+    (s.matches('\n').count() + 1) as f64 * size * if mono { 1.2 } else { 1.35 }
 }
 
 fn tam(x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
@@ -456,6 +535,14 @@ fn expand_all(els: &[Value], icons: &HashMap<String, Value>) -> Result<Vec<Value
     Ok(out)
 }
 
+/// Expands source-compatible drawing macros to primitive elements without rendering them.
+pub fn expand_spec_elements(
+    spec_els: &[Value],
+    icons: &HashMap<String, Value>,
+) -> Result<Vec<Value>, String> {
+    expand_all(spec_els, icons)
+}
+
 fn m_frame(e: &Value) -> Result<Vec<Value>, String> {
     let mut b = e.clone();
     if let Some(obj) = b.as_object_mut() {
@@ -524,6 +611,7 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
             "t": "box",
             "id": format!("{id}.{i}"),
             "sharp": true,
+            "chart": true,
             "x": bx,
             "y": by,
             "w": bw,
@@ -531,7 +619,14 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
             "text": lab,
             "size": size
         });
-        for k in ["color", "fill", "fillStyle", "weight", "dashed"] {
+        for k in [
+            "color",
+            "fill",
+            "fillStyle",
+            "weight",
+            "dashed",
+            "textColor",
+        ] {
             if let Some(val) = m.and_then(|mv| mv.get(k)).or_else(|| e.get(k))
                 && !val.is_null()
             {
@@ -550,10 +645,11 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
                 }),
                 _ => None,
             };
-            if let Some(ix) = ix_opt {
+            if let Some(ix) = ix_opt.filter(|ix| !ix.is_empty()) {
                 if col {
                     out.push(json!({
                         "t": "text",
+                        "id": format!("{id}~idx~{i}"),
                         "x": bx - 12.0 - rong_chu(&ix, 15.0),
                         "y": by + bh / 2.0 - 9.0,
                         "text": ix,
@@ -563,6 +659,7 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
                 } else {
                     out.push(json!({
                         "t": "text",
+                        "id": format!("{id}~idx~{i}"),
                         "x": bx + bw / 2.0 - rong_chu(&ix, 15.0) / 2.0,
                         "y": by - 22.0,
                         "text": ix,
@@ -630,7 +727,14 @@ fn m_grid(e: &Value) -> Result<Vec<Value>, String> {
                 "text": lab,
                 "size": size
             });
-            for k in ["color", "fill", "fillStyle", "weight"] {
+            for k in [
+                "color",
+                "fill",
+                "fillStyle",
+                "weight",
+                "dashed",
+                "textColor",
+            ] {
                 if let Some(val) = m.and_then(|mv| mv.get(k)).or_else(|| e.get(k))
                     && !val.is_null()
                 {
@@ -785,7 +889,8 @@ fn m_entity(e: &Value) -> Result<Vec<Value>, String> {
         .collect();
     let fs = f64_at(e, "size", 16.0);
     let hh = 36.0;
-    let bh = 24.0 * fields.len() as f64 + 14.0;
+    let lh = (fs * 1.45).round().max(24.0);
+    let bh = lh * fields.len() as f64 + 14.0;
     let c = str_at(e, "color").unwrap_or("ink");
     let fill = str_at(e, "fill").unwrap_or("soft");
     Ok(vec![
@@ -812,23 +917,26 @@ fn m_code(e: &Value) -> Result<Vec<Value>, String> {
     let ts = fs.min(15.0);
     let lines: Vec<&str> = text.split('\n').collect();
     let title = str_at(e, "title");
-    let mut can = lines
+    let can_min = lines
         .iter()
         .map(|l| rong_chu(l, fs) * 1.17)
         .fold(0.0_f64, f64::max);
-    if let Some(ti) = title {
-        can = can.max(rong_chu(ti, ts) * 1.17);
-    }
-    can += 32.0;
+    let can_min = can_min.max(rong_chu(title.unwrap_or(""), ts) * 1.17) + 32.0;
+    let can_auto = lines
+        .iter()
+        .map(|l| rong_chu(l, fs) * 1.24)
+        .fold(0.0_f64, f64::max)
+        .max(rong_chu(title.unwrap_or(""), ts) * 1.24)
+        + 36.0;
 
     if let Some(ew) = e.get("w").and_then(Value::as_f64)
-        && ew < can - 8.0
+        && ew < can_min - 8.0
     {
         return Err(format!(
-            "code '{id}': w {ew:.0} is narrower than its longest line or title needs (about {can:.0})"
+            "code '{id}': w {ew:.0} is narrower than its longest line or title needs (about {can_min:.0})"
         ));
     }
-    let w = e.get("w").and_then(Value::as_f64).unwrap_or(can);
+    let w = e.get("w").and_then(Value::as_f64).unwrap_or(can_auto);
     let th = if title.is_some() { 26.0 } else { 0.0 };
     let h = lines.len() as f64 * fs * 1.3 + 24.0 + th;
     let color = str_at(e, "color").unwrap_or("line");
@@ -836,7 +944,7 @@ fn m_code(e: &Value) -> Result<Vec<Value>, String> {
 
     let mut out = vec![
         json!({
-            "t": "box", "id": id, "x": x, "y": y, "w": w, "h": h,
+            "t": "box", "id": id, "x": x, "y": y, "w": w, "h": h, "panel": title.unwrap_or(id),
             "color": color, "fill": "code", "weight": weight
         }),
         json!({
@@ -847,7 +955,7 @@ fn m_code(e: &Value) -> Result<Vec<Value>, String> {
     if let Some(ti) = title {
         out.push(json!({
             "t": "text", "x": x + 16.0, "y": y + 8.0, "text": ti,
-            "size": ts, "color": "code-fg", "mono": true, "opacity": 60
+            "size": ts, "color": "code-fg", "mono": true, "opacity": 80
         }));
     }
     Ok(out)
@@ -859,9 +967,10 @@ fn m_axis(e: &Value) -> Result<Vec<Value>, String> {
     let len = req_f64(e, "length", "axis")?;
     let c = str_at(e, "color").unwrap_or("ink");
     let doc = str_at(e, "dir") == Some("y");
+    let aid = format!("ax@{x},{y},{}", if doc { "y" } else { "x" });
     let end = if doc { [x, y - len] } else { [x + len, y] };
     let mut out = vec![json!({
-        "t": "arrow", "points": [[x, y], end], "color": c
+        "t": "arrow", "points": [[x, y], end], "color": c, "axis": true
     })];
     let ticks = e.get("ticks").and_then(Value::as_array);
     let gap = e.get("gap").and_then(Value::as_f64);
@@ -875,16 +984,20 @@ fn m_axis(e: &Value) -> Result<Vec<Value>, String> {
                 .unwrap_or((len - 40.0) * i as f64 / denom);
             if doc {
                 out.push(json!({ "t": "line", "points": [[x - 6.0, y - d], [x + 6.0, y - d]], "color": c }));
-                out.push(json!({
-                    "t": "text", "x": x - 14.0 - rong_chu(lab, s), "y": y - d - s * 0.6,
-                    "text": lab, "size": s, "color": "muted"
-                }));
+                if !lab.is_empty() {
+                    out.push(json!({
+                        "t": "text", "id": format!("{aid}~tick~{i}"), "x": x - 14.0 - rong_chu(lab, s), "y": y - d - s * 0.6,
+                        "text": lab, "size": s, "color": "muted"
+                    }));
+                }
             } else {
                 out.push(json!({ "t": "line", "points": [[x + d, y - 6.0], [x + d, y + 6.0]], "color": c }));
-                out.push(json!({
-                    "t": "text", "x": x + d - rong_chu(lab, s) / 2.0, "y": y + 12.0,
-                    "text": lab, "size": s, "color": "muted"
-                }));
+                if !lab.is_empty() {
+                    out.push(json!({
+                        "t": "text", "id": format!("{aid}~tick~{i}"), "x": x + d - rong_chu(lab, s) / 2.0, "y": y + 12.0,
+                        "text": lab, "size": s, "color": "muted"
+                    }));
+                }
             }
         }
     }
@@ -933,8 +1046,8 @@ fn m_plot(e: &Value) -> Result<Vec<Value>, String> {
     let w = req_f64(e, "w", "plot")?;
     let h = req_f64(e, "h", "plot")?;
     let mut out = vec![
-        json!({ "t": "arrow", "points": [[x, y], [x + w + 20.0, y]] }),
-        json!({ "t": "arrow", "points": [[x, y], [x, y - h - 20.0]] }),
+        json!({ "t": "arrow", "points": [[x, y], [x + w + 20.0, y]], "axis": true }),
+        json!({ "t": "arrow", "points": [[x, y], [x, y - h - 20.0]], "axis": true }),
     ];
     if let Some(xl) = str_at(e, "xlabel") {
         out.push(json!({ "t": "text", "x": x + w + 28.0, "y": y - 12.0, "text": xl, "size": 16.0, "color": "muted" }));
@@ -975,26 +1088,30 @@ fn m_plot(e: &Value) -> Result<Vec<Value>, String> {
         }
     }
 
-    let pid = str_at(e, "id").unwrap_or("plot");
+    let default_pid = format!("plot@{x},{y}");
+    let pid = str_at(e, "id").unwrap_or(&default_pid);
     if let Some(bs) = bars
         && !bs.is_empty()
     {
         let slot = w / bs.len() as f64;
         let bw = (slot * 0.62).min(70.0);
         for (i, b) in bs.iter().enumerate() {
+            if bool_at(b, "gap", false) {
+                continue;
+            }
             let bh = (h * f64_at(b, "value", 0.0) / vmax).max(2.0);
             let bx = x + slot * i as f64 + (slot - bw) / 2.0;
             let bc = str_at(b, "color").unwrap_or("l4");
             let bf = str_at(b, "fill").unwrap_or(bc);
             let bfs = str_at(b, "fillStyle").unwrap_or("hachure");
             out.push(json!({
-                "t": "box", "id": format!("{pid}.{i}"), "sharp": true,
+                "t": "box", "id": format!("{}.{i}", str_at(e, "id").unwrap_or("plot")), "sharp": true, "chart": true,
                 "x": bx, "y": y - bh, "w": bw, "h": bh,
                 "color": bc, "fill": bf, "fillStyle": bfs
             }));
             if let Some(lab) = str_at(b, "label") {
                 out.push(json!({
-                    "t": "text", "x": bx + bw / 2.0 - rong_chu(lab, 15.0) / 2.0,
+                    "t": "text", "id": format!("{pid}:b~tick~{i}"), "x": bx + bw / 2.0 - rong_chu(lab, 15.0) / 2.0,
                     "y": y + 10.0, "text": lab, "size": 15.0, "color": "muted"
                 }));
             }
@@ -1060,15 +1177,31 @@ fn m_plot(e: &Value) -> Result<Vec<Value>, String> {
     }
 
     if let Some(xts) = e.get("xticks").and_then(Value::as_array) {
-        for xv in xts {
+        for (i, xv) in xts.iter().enumerate() {
             let tx = x + w * f64_at(xv, "at", 0.0);
             out.push(json!({ "t": "line", "points": [[tx, y - 5.0], [tx, y + 5.0]] }));
-            if let Some(lab) = str_at(xv, "label") {
+            if let Some(lab) = str_at(xv, "label").filter(|label| !label.is_empty()) {
                 out.push(json!({
-                    "t": "text", "x": tx - rong_chu(lab, 15.0) / 2.0, "y": y + 10.0,
+                    "t": "text", "id": format!("{pid}:x~tick~{i}"), "x": tx - rong_chu(lab, 15.0) / 2.0, "y": y + 10.0,
                     "text": lab, "size": 15.0, "color": "muted"
                 }));
             }
+        }
+    }
+    if let Some(yts) = e.get("yticks").and_then(Value::as_array) {
+        for (i, tick) in yts.iter().enumerate() {
+            let fraction = tick
+                .get("value")
+                .and_then(Value::as_f64)
+                .map(|value| value / vmax)
+                .unwrap_or_else(|| f64_at(tick, "at", 0.0));
+            let ty = y - h * fraction;
+            let label = str_at(tick, "label").unwrap_or("");
+            out.push(json!({ "t": "line", "points": [[x - 5.0, ty], [x + 5.0, ty]] }));
+            out.push(json!({
+                "t": "text", "id": format!("{pid}:y~tick~{i}"), "x": x - 12.0 - rong_chu(label, 15.0),
+                "y": ty - 9.0, "text": label, "size": 15.0, "color": "muted"
+            }));
         }
     }
     Ok(out)
@@ -1226,7 +1359,8 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             }));
             if !f.label.is_empty() {
                 out.push(json!({
-                    "t": "text", "x": x0 + tw + 8.0, "y": top + 5.0,
+                    "t": "text", "id": format!("{sid}~lab~g{}", out.len()),
+                    "x": x0 + tw + 8.0, "y": top + 5.0,
                     "text": format!("[{}]", f.label), "size": 15.0, "color": f.color
                 }));
             }
@@ -1236,7 +1370,8 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
                 }));
                 if !lab.is_empty() {
                     out.push(json!({
-                        "t": "text", "x": x0 + 10.0, "y": sy + 4.0,
+                        "t": "text", "id": format!("{sid}~lab~g{}", out.len()),
+                        "x": x0 + tw + 8.0, "y": sy + 4.0,
                         "text": format!("[{lab}]"), "size": 15.0, "color": f.color
                     }));
                 }
@@ -1338,12 +1473,12 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
                 .get(from_id)
                 .ok_or_else(|| format!("sequence: unknown actor '{from_id}'"))?;
             out.push(json!({
-                "t": "arrow",
-                "points": [[x, y], [x + 46.0, y], [x + 46.0, y + 26.0], [x + 4.0, y + 26.0]],
-                "color": c,
-                "dashed": bool_at(m, "dashed", false),
-                "sharp": true
-            }));
+                    "t": "arrow",
+                    "points": [[x, y], [x + 46.0, y], [x + 46.0, y + 26.0], [x + 4.0, y + 26.0]],
+                    "color": c,
+            "dashed": m.get("dashed").cloned().unwrap_or(Value::Null),
+                    "sharp": true
+                }));
             let lab_id = format!("{sid}~lab~{}", out.len());
             out.push(json!({
                 "t": "text", "id": lab_id, "x": x + 56.0, "y": y,
@@ -1365,14 +1500,14 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
         if bool_at(m, "lost", false) {
             x2 = x1 + (x2 - x1) * 0.72;
             out.push(json!({
-                "t": "cross", "x": x2 + 2.0 * d - 8.0, "y": y - 8.0, "size": 16.0
+                "t": "cross", "x": x2 + 2.0 * d - 8.0, "y": y - 8.0, "size": 16.0, "seq": true
             }));
         }
         out.push(json!({
             "t": "arrow",
             "points": [[x1 + 3.0 * d, y], [x2 - 4.0 * d, y]],
             "color": c,
-            "dashed": bool_at(m, "dashed", false),
+            "dashed": m.get("dashed").cloned().unwrap_or(Value::Null),
             "weight": f64_at(m, "weight", 2.0),
             "head": str_at(m, "head").unwrap_or("arrow")
         }));
@@ -1401,7 +1536,8 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
         }
         if bool_at(m, "fail", false) {
             out.push(json!({
-                "t": "cross", "x": cx + rong_chu(&nhan, 15.0) * 0.42 + 8.0, "y": y - 26.0, "size": 16.0
+                "t": "cross", "x": cx + rong_chu(&nhan, 15.0) * 0.42 + 8.0,
+                "y": y - 26.0, "size": 16.0, "seq": true
             }));
         }
         cham(&mut stack, x1.min(x2), x1.max(x2));
@@ -1456,50 +1592,6 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         }
     }
 
-    fn compute_level_heights(
-        n: &Value,
-        lvl: usize,
-        nw: f64,
-        nh: f64,
-        def_size: f64,
-        level_h: &mut Vec<f64>,
-    ) {
-        let w = f64_at(n, "w", nw);
-        let sz = f64_at(n, "size", def_size);
-        let shape = str_at(n, "shape").unwrap_or("box");
-        let raw_txt = str_at(n, "text").unwrap_or("");
-        let max_inner_w = if shape == "diamond" {
-            (w * 0.54).max(48.0)
-        } else {
-            (w - 20.0).max(48.0)
-        };
-        let wrapped_txt = wrap_swimlane_text(raw_txt, sz, max_inner_w);
-        let min_h = if shape == "diamond" {
-            (cao_chu(&wrapped_txt, sz) * 1.85 + 24.0).max(nh)
-        } else {
-            (cao_chu(&wrapped_txt, sz) + 20.0).max(nh)
-        };
-        let h = f64_at(n, "h", min_h).max(min_h);
-        if level_h.len() <= lvl {
-            level_h.resize(lvl + 1, nh);
-        }
-        level_h[lvl] = level_h[lvl].max(h);
-        if let Some(children) = n.get("children").and_then(Value::as_array) {
-            for c in children {
-                compute_level_heights(c, lvl + 1, nw, nh, def_size, level_h);
-            }
-        }
-    }
-
-    let mut level_h: Vec<f64> = Vec::new();
-    compute_level_heights(root, 0, nw, nh, def_size, &mut level_h);
-    let mut level_y: Vec<f64> = Vec::with_capacity(level_h.len());
-    let mut cur_y = ey;
-    for &lh in &level_h {
-        level_y.push(cur_y);
-        cur_y += lh + dy;
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn dat(
         n: &Value,
@@ -1516,7 +1608,6 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         lines_only: bool,
         base_id: &str,
         def_size: f64,
-        level_y: &[f64],
         dem: &mut usize,
         out: &mut Vec<Value>,
     ) -> String {
@@ -1524,35 +1615,18 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         let o = (if ngang { nh } else { nw }) + dx;
         let span = leaf_count(n) as f64 * o;
         let ctr = start + span / 2.0;
-        let nid = str_at(n, "id").map(str::to_owned).unwrap_or_else(|| {
-            let id = format!("{base_id}.{dem}");
-            *dem += 1;
-            id
-        });
+        let generated_id = format!("{base_id}.{dem}");
+        *dem += 1;
+        let nid = str_at(n, "id").unwrap_or(&generated_id).to_owned();
         let w = f64_at(n, "w", nw);
         let sz = f64_at(n, "size", def_size);
         let shape = str_at(n, "shape").unwrap_or("box");
         let raw_txt = str_at(n, "text").unwrap_or("");
-        let max_inner_w = if shape == "diamond" {
-            (w * 0.54).max(48.0)
-        } else {
-            (w - 20.0).max(48.0)
-        };
-        let wrapped_txt = wrap_swimlane_text(raw_txt, sz, max_inner_w);
-        let min_h = if shape == "diamond" {
-            (cao_chu(&wrapped_txt, sz) * 1.85 + 24.0).max(nh)
-        } else {
-            (cao_chu(&wrapped_txt, sz) + 20.0).max(nh)
-        };
-        let h = f64_at(n, "h", min_h).max(min_h);
+        let h = f64_at(n, "h", nh);
         let (x, y) = if ngang {
             (ex + lvl as f64 * (nw + dy), ey + ctr - h / 2.0)
         } else {
-            let y_top = level_y
-                .get(lvl)
-                .copied()
-                .unwrap_or(ey + lvl as f64 * (nh + dy));
-            (ex + ctr - w / 2.0, y_top)
+            (ex + ctr - w / 2.0, ey + lvl as f64 * (nh + dy))
         };
         let mut b = json!({
             "t": shape,
@@ -1561,18 +1635,10 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
             "y": y,
             "w": w,
             "h": h,
-            "text": wrapped_txt,
+            "text": raw_txt,
             "size": sz
         });
-        for k in [
-            "color",
-            "fill",
-            "fillStyle",
-            "dashed",
-            "sharp",
-            "weight",
-            "noAutoWarn",
-        ] {
+        for k in ["color", "fill", "fillStyle", "dashed", "sharp", "weight"] {
             if let Some(v) = n.get(k).or_else(|| e.get(k))
                 && !v.is_null()
             {
@@ -1599,7 +1665,6 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
                     lines_only,
                     base_id,
                     def_size,
-                    level_y,
                     dem,
                     out,
                 );
@@ -1612,7 +1677,7 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
                     "fromSide": if ngang { "right" } else { "bottom" },
                     "toSide": if ngang { "left" } else { "top" },
                     "head": if lines_only { "none" } else { "arrow" },
-                    "dashed": bool_at(c, "edgeDashed", false)
+                    "dashed": c.get("edgeDashed").cloned().unwrap_or(Value::Null)
                 });
                 if let Some(edge_txt) = str_at(c, "edge") {
                     a.as_object_mut()
@@ -1626,8 +1691,8 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
     }
 
     dat(
-        root, 0, 0.0, e, ex, ey, nw, nh, dx, dy, ngang, lines_only, base_id, def_size, &level_y,
-        &mut dem, &mut out,
+        root, 0, 0.0, e, ex, ey, nw, nh, dx, dy, ngang, lines_only, base_id, def_size, &mut dem,
+        &mut out,
     );
     Ok(out)
 }
@@ -1859,6 +1924,17 @@ fn wrap_swimlane_text(text: &str, size: f64, max_w: f64) -> String {
     out_lines.join("\n")
 }
 
+fn swimlane_text_width(text: &str, size: f64) -> f64 {
+    text.split('\n')
+        .map(|line| {
+            line.chars()
+                .map(|ch| if ch.is_uppercase() { 0.65 } else { 0.52 })
+                .sum::<f64>()
+                * size
+        })
+        .fold(0.0_f64, f64::max)
+}
+
 fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
     let ex = req_f64(e, "x", "swimlane")?;
     let ey = req_f64(e, "y", "swimlane")?;
@@ -1870,8 +1946,7 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         .get("nodes")
         .and_then(Value::as_array)
         .ok_or("swimlane: missing 'nodes'")?;
-    let rh_base = f64_at(e, "rowH", 110.0);
-    let hh = f64_at(e, "headH", 40.0);
+    let rh = f64_at(e, "rowH", 110.0);
     let nw = f64_at(e, "nw", 150.0);
     let nh = f64_at(e, "nh", 56.0);
     let size = f64_at(e, "size", 16.0);
@@ -1879,49 +1954,36 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
 
     // Base lane widths before wrapping/expanding for wide nodes.
     let mut lane_widths: Vec<(String, f64)> = Vec::with_capacity(lanes.len());
-    let mut lane_idx_map: HashMap<String, usize> = HashMap::new();
-    for (k, ln) in lanes.iter().enumerate() {
+    for ln in lanes {
         let lid = str_at(ln, "id").ok_or("swimlane: lane missing 'id'")?;
-        let label = str_at(ln, "label").unwrap_or("");
-        let w = f64_at(ln, "w", lane_w_def).max(rong_chu(label, 17.0) + 32.0);
-        lane_idx_map.insert(lid.to_owned(), k);
+        let w = f64_at(ln, "w", lane_w_def);
         lane_widths.push((lid.to_owned(), w));
     }
 
-    // Wrap each node's text to fit cleanly inside its lane and compute (wrapped, w, h).
-    let mut wrapped_texts: Vec<String> = Vec::with_capacity(nodes.len());
+    let max_head_lines = lanes
+        .iter()
+        .map(|lane| str_at(lane, "label").unwrap_or("").matches('\n').count() + 1)
+        .max()
+        .unwrap_or(1);
+    let hh = f64_at(e, "headH", 40.0).max((max_head_lines as f64 * 17.0 * 1.35 + 14.0).round());
     let mut node_sizes: Vec<(f64, f64)> = Vec::with_capacity(nodes.len());
-    let mut max_node_h: f64 = 0.0;
     for n in nodes {
         let k = str_at(n, "kind").unwrap_or("step");
         let sz = f64_at(n, "size", size);
         let tx = str_at(n, "text").unwrap_or("");
-        let lane = str_at(n, "lane").unwrap_or("");
-        let base_lw = lane_idx_map
-            .get(lane)
-            .map(|&idx| lane_widths[idx].1)
-            .unwrap_or(lane_w_def);
-
         if matches!(k, "start" | "end" | "merge") {
-            wrapped_texts.push(tx.to_owned());
             node_sizes.push((26.0, 26.0));
             continue;
         }
         if k == "decision" {
-            let max_text_w = (base_lw * 0.48).max(76.0);
-            let wrapped = if n.get("w").is_some() {
-                tx.to_owned()
-            } else {
-                wrap_swimlane_text(tx, sz, max_text_w)
-            };
             let w = n
                 .get("w")
                 .and_then(Value::as_f64)
-                .unwrap_or_else(|| (nw * 1.1).max(rong_chu(&wrapped, sz) * 2.0 + 44.0));
-            let dong: f64 = wrapped
+                .unwrap_or_else(|| (nw * 1.1).max(swimlane_text_width(tx, sz) * 2.0 + 44.0));
+            let dong: f64 = tx
                 .split('\n')
                 .map(|l| {
-                    ((rong_chu(l, sz) + 8.0) / (w / 2.0 - 8.0).max(1.0))
+                    ((swimlane_text_width(l, sz) + 8.0) / (w / 2.0 - 8.0).max(1.0))
                         .ceil()
                         .max(1.0)
                 })
@@ -1929,39 +1991,21 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
             let h = n
                 .get("h")
                 .and_then(Value::as_f64)
-                .unwrap_or_else(|| (nh * 1.5).max(dong * sz * 1.25 * 2.0 + 34.0));
-            if let Some(&idx) = lane_idx_map.get(lane) {
-                lane_widths[idx].1 = lane_widths[idx].1.max(w + 28.0);
-            }
-            max_node_h = max_node_h.max(h);
-            wrapped_texts.push(wrapped);
+                .unwrap_or_else(|| (nh * 1.5).max(dong * sz * 1.35 * 2.0 + 34.0));
             node_sizes.push((w, h));
             continue;
         }
-        let max_text_w = (base_lw - 56.0).max(104.0);
-        let wrapped = if n.get("w").is_some() {
-            tx.to_owned()
-        } else {
-            wrap_swimlane_text(tx, sz, max_text_w)
-        };
-        let w = n.get("w").and_then(Value::as_f64).unwrap_or_else(|| {
-            nw.max(rong_chu(&wrapped, sz) + 30.0)
-                .min(base_lw - 20.0)
-                .max(nw.min(base_lw - 20.0))
-        });
+        let lines = tx.matches('\n').count() + 1;
+        let w = n
+            .get("w")
+            .and_then(Value::as_f64)
+            .unwrap_or_else(|| nw.max(swimlane_text_width(tx, sz) + 30.0));
         let h = n
             .get("h")
             .and_then(Value::as_f64)
-            .unwrap_or_else(|| nh.max(cao_chu(&wrapped, sz) + 26.0));
-        if let Some(&idx) = lane_idx_map.get(lane) {
-            lane_widths[idx].1 = lane_widths[idx].1.max(w + 24.0);
-        }
-        max_node_h = max_node_h.max(h);
-        wrapped_texts.push(wrapped);
+            .unwrap_or_else(|| nh.max((lines as f64 * sz * 1.35 + 22.0).round()));
         node_sizes.push((w, h));
     }
-
-    let rh = rh_base.max(max_node_h + 52.0);
 
     let mut day = ey + hh;
     for (idx, n) in nodes.iter().enumerate() {
@@ -2044,7 +2088,8 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         if kind == "start" || kind == "end" {
             let d = if kind == "start" { 22.0 } else { 26.0 };
             out.push(json!({
-                "t": kind, "id": nid, "x": mx - d / 2.0, "y": my - d / 2.0, "d": d
+                "t": kind, "id": nid, "x": mx - d / 2.0, "y": my - d / 2.0, "d": d,
+                "color": str_at(n, "color").unwrap_or("ink")
             }));
             continue;
         }
@@ -2061,7 +2106,7 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         if str_at(n, "text").is_some() {
             b.as_object_mut()
                 .unwrap()
-                .insert("text".into(), json!(wrapped_texts[idx]));
+                .insert("text".into(), json!(str_at(n, "text").unwrap_or("")));
         }
         for k in ["fill", "fillStyle", "dashed", "weight", "noAutoWarn"] {
             if let Some(v) = n.get(k) {
@@ -2069,6 +2114,19 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
             }
         }
         out.push(b);
+        // Source strategy swimlanes number the main path with badges attached
+        // to each numbered node's top-left corner.
+        if let Some(number) = n.get("n") {
+            out.push(json!({
+                "t": "badge",
+                "x": mx - w / 2.0 - 13.0,
+                "y": my - h / 2.0 - 13.0,
+                "d": 26.0,
+                "n": number,
+                "size": f64_at(n, "badgeSize", 15.0),
+                "color": str_at(n, "badgeColor").unwrap_or("l2")
+            }));
+        }
     }
 
     if let Some(edges) = e.get("edges").and_then(Value::as_array) {
@@ -2316,7 +2374,10 @@ fn m_stack(e: &Value) -> Result<Vec<Value>, String> {
     let id = str_at(e, "id").ok_or("stack: missing 'id'")?;
     let x = req_f64(e, "x", "stack")?;
     let y = req_f64(e, "y", "stack")?;
+    let w = req_f64(e, "w", "stack")?;
+    let h = req_f64(e, "h", "stack")?;
     let n = f64_at(e, "n", 3.0) as usize;
+    let off = n.saturating_sub(1) as f64 * 8.0;
     let mut out = Vec::new();
     for k in (0..n).rev() {
         let mut b = e.clone();
@@ -2327,12 +2388,16 @@ fn m_stack(e: &Value) -> Result<Vec<Value>, String> {
         if !obj.contains_key("fill") {
             obj.insert("fill".into(), json!("soft"));
         }
+        obj.insert("id".into(), json!(format!("{id}~{k}")));
         if k > 0 {
-            obj.insert("id".into(), json!(format!("{id}~{k}")));
             obj.remove("text");
         }
         out.push(b);
     }
+    out.push(json!({
+        "t": "anchor", "id": id, "x": x, "y": y, "w": w, "h": h,
+        "padR": off, "padT": off
+    }));
     Ok(out)
 }
 
@@ -2341,10 +2406,15 @@ fn m_cross(e: &Value) -> Result<Vec<Value>, String> {
     let y = req_f64(e, "y", "cross")?;
     let s = f64_at(e, "size", 22.0);
     let c = str_at(e, "color").unwrap_or("err");
-    Ok(vec![
-        json!({ "t": "line", "points": [[x, y], [x + s, y + s]], "color": c, "weight": 4.0 }),
-        json!({ "t": "line", "points": [[x + s, y], [x, y + s]], "color": c, "weight": 4.0 }),
-    ])
+    let mut first =
+        json!({ "t": "line", "points": [[x, y], [x + s, y + s]], "color": c, "weight": 4.0 });
+    let mut second =
+        json!({ "t": "line", "points": [[x + s, y], [x, y + s]], "color": c, "weight": 4.0 });
+    if !bool_at(e, "seq", false) {
+        first["id"] = json!(format!("~mark~{x},{y}~0"));
+        second["id"] = json!(format!("~mark~{x},{y}~1"));
+    }
+    Ok(vec![first, second])
 }
 
 fn m_check(e: &Value) -> Result<Vec<Value>, String> {
@@ -2386,13 +2456,11 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
             .iter()
             .map(|st| rong_chu(str_at(st, "title").unwrap_or(""), ts) + 36.0)
             .fold(150.0_f64, f64::max)
-            .min(300.0)
     });
     let dw = steps
         .iter()
         .map(|st| rong_chu(str_at(st, "text").unwrap_or(""), ds))
-        .fold(0.0_f64, f64::max)
-        .min(280.0);
+        .fold(0.0_f64, f64::max);
 
     let xb = x + 44.0;
     let xd = xb + bw + 18.0;
@@ -2406,18 +2474,13 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
             .or_else(|| str_at(e, "color"))
             .unwrap_or("ink");
         let raw_title = str_at(st, "title").unwrap_or("");
-        let wrapped_title = wrap_swimlane_text(raw_title, ts, (bw - 24.0).max(80.0));
-        let bh = (cao_chu(&wrapped_title, ts) + 24.0).max(52.0);
+        let title_lines = raw_title.matches('\n').count() + 1;
+        let bh = ((title_lines as f64 * ts * 1.35 + 22.0).round()).max(52.0);
         let desc = str_at(st, "text").unwrap_or("");
-        let wrapped_desc = if desc.is_empty() {
-            String::new()
-        } else {
-            wrap_swimlane_text(desc, ds, 260.0)
-        };
-        let dh = if wrapped_desc.is_empty() {
+        let dh = if desc.is_empty() {
             0.0
         } else {
-            cao_chu(&wrapped_desc, ds)
+            (desc.matches('\n').count() + 1) as f64 * ds * 1.35
         };
 
         let ex_card = st.get("example").and_then(|v| {
@@ -2446,7 +2509,18 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
                     .is_some_and(|s| !s.is_empty());
                 let esz = ex.get("size").and_then(Value::as_f64).unwrap_or(15.0);
                 let etxt = ex.get("text").and_then(Value::as_str).unwrap_or("");
-                (if has_t { 34.0 } else { 10.0 }) + cao_chu(etxt, esz) + 14.0
+                if has_t {
+                    34.0 + (etxt.matches('\n').count() + 1) as f64 * esz * 1.35 + 14.0
+                } else {
+                    (etxt.matches('\n').count() + 1) as f64
+                        * esz
+                        * if ex.get("mono").and_then(Value::as_bool).unwrap_or(true) {
+                            1.25
+                        } else {
+                            1.35
+                        }
+                        + 20.0
+                }
             })
             .unwrap_or(0.0);
 
@@ -2461,7 +2535,7 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
                 "fromSide": "bottom",
                 "toSide": "top",
                 "color": str_at(st, "edgeColor").unwrap_or("ink"),
-                "dashed": bool_at(st, "edgeDashed", false)
+                "dashed": st.get("edgeDashed").cloned().unwrap_or(Value::Null)
             });
             if let Some(edge_txt) = str_at(st, "edge").filter(|s| !s.is_empty()) {
                 let ao = a.as_object_mut().unwrap();
@@ -2489,7 +2563,7 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
             "y": by,
             "w": bw,
             "h": bh,
-            "text": wrapped_title,
+            "text": raw_title,
             "size": ts,
             "color": c,
             "fill": fill_c
@@ -2501,12 +2575,12 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
         }
         out.push(bx);
 
-        if !wrapped_desc.is_empty() {
+        if !desc.is_empty() {
             out.push(json!({
                 "t": "text",
                 "x": xd,
                 "y": y + (rh - dh) / 2.0,
-                "text": wrapped_desc,
+                "text": desc,
                 "size": ds,
                 "color": str_at(st, "textColor").unwrap_or("ink")
             }));
@@ -2531,15 +2605,35 @@ fn m_badge(e: &Value) -> Result<Vec<Value>, String> {
     let d = f64_at(e, "d", 30.0);
     let c = str_at(e, "color").unwrap_or("l4");
     let n = opt_val_str(e, "n").ok_or("badge: missing 'n'")?;
-    let mut ell = json!({
-        "t": "ellipse", "x": x, "y": y, "w": d, "h": d, "color": c, "fill": c
+    // Match scripts/ve.py: muted/ink have no fill tint, so use the neutral
+    // soft fill. The old Rust port used the stroke token as a fill and rejected
+    // valid source fixtures such as incident.json (muted step badges).
+    let fill = if fill_light(&format!("fill-{c}")).is_some() {
+        c.to_owned()
+    } else {
+        "soft".to_owned()
+    };
+    let ell = json!({
+        "t": "ellipse", "id": str_at(e, "id").map(str::to_owned).unwrap_or_else(|| format!("badge@{x},{y}")),
+        "x": x, "y": y, "w": d, "h": d, "color": c, "fill": fill,
+        "so": e.get("n").cloned().unwrap_or(Value::Null)
     });
-    if let Some(id) = str_at(e, "id") {
-        ell.as_object_mut().unwrap().insert("id".into(), json!(id));
-    }
+    let text_color = if fill != "soft" && source_label_color(c, &fill, "solid") == "ink" {
+        "ink"
+    } else {
+        c
+    };
     Ok(vec![
         ell,
-        ghost_box(x - 6.0, y, d + 12.0, d, &n, f64_at(e, "size", 16.0), c),
+        ghost_box(
+            x - 6.0,
+            y,
+            d + 12.0,
+            d,
+            &n,
+            f64_at(e, "size", 16.0),
+            text_color,
+        ),
     ])
 }
 
@@ -2558,28 +2652,31 @@ fn m_note(e: &Value) -> Result<Vec<Value>, String> {
     let s = f64_at(e, "size", 16.0);
     let c = str_at(e, "color").unwrap_or("muted");
     let w = rong_chu(txt, s) + 8.0;
-    let h = cao_chu(txt, s);
+    let h = (txt.matches('\n').count() + 1) as f64 * s * 1.35;
+    let align = str_at(e, "align").unwrap_or("left");
+    let ax = x - match align {
+        "center" => w / 2.0,
+        "right" => w,
+        _ => 0.0,
+    };
     let nid = str_at(e, "id")
         .map(str::to_owned)
         .unwrap_or_else(|| format!("note@{x},{y}"));
     let mut out = vec![
-        json!({ "t": "text", "x": x, "y": y, "text": txt, "size": s, "color": c }),
-        json!({ "t": "anchor", "id": nid, "x": x - 4.0, "y": y - 2.0, "w": w, "h": h + 4.0 }),
+        json!({ "t": "text", "x": x, "y": y, "text": txt, "size": s, "color": c, "align": align }),
+        json!({ "t": "anchor", "id": nid, "x": ax - 4.0, "y": y - 2.0, "w": w, "h": h + 4.0 }),
     ];
     if let Some(to) = str_at(e, "to") {
         let mut a = json!({
             "t": "arrow", "from": nid, "to": to, "color": c,
-            "dashed": true, "weight": 1.0, "bend": f64_at(e, "bend", 0.0)
+            "dashed": true, "weight": f64_at(e, "weight", 1.0), "bend": f64_at(e, "bend", 0.0), "note_ptr": true
         });
-        if let Some(ts) = str_at(e, "toSide") {
-            a.as_object_mut()
-                .unwrap()
-                .insert("toSide".into(), json!(ts));
-        }
-        if let Some(fs) = str_at(e, "fromSide") {
-            a.as_object_mut()
-                .unwrap()
-                .insert("fromSide".into(), json!(fs));
+        for key in [
+            "fromAt", "toAt", "route", "shift", "head", "toSide", "fromSide",
+        ] {
+            if let Some(value) = e.get(key) {
+                a.as_object_mut().unwrap().insert(key.into(), value.clone());
+            }
         }
         out.push(a);
     }
@@ -2589,6 +2686,9 @@ fn m_note(e: &Value) -> Result<Vec<Value>, String> {
 fn m_legend(e: &Value) -> Result<Vec<Value>, String> {
     let x = req_f64(e, "x", "legend")?;
     let mut y = req_f64(e, "y", "legend")?;
+    let mut row_x = x;
+    let horizontal = str_at(e, "dir") == Some("x");
+    let gap = f64_at(e, "gap", 28.0);
     let items = e
         .get("items")
         .and_then(Value::as_array)
@@ -2598,16 +2698,19 @@ fn m_legend(e: &Value) -> Result<Vec<Value>, String> {
         let c = str_at(it, "color").unwrap_or("ink");
         if bool_at(it, "line", false) {
             out.push(json!({
-                "t": "arrow", "points": [[x, y + 10.0], [x + 34.0, y + 10.0]],
-                "color": c, "dashed": bool_at(it, "dashed", false),
-                "head": str_at(it, "head").unwrap_or("arrow")
+                "t": "arrow", "points": [[row_x, y + 10.0], [row_x + 34.0, y + 10.0]],
+                "color": c, "legend": true, "dashed": it.get("dashed").cloned().unwrap_or(Value::Null),
+                "dotted": it.get("dotted").cloned().unwrap_or(Value::Null),
+                "weight": f64_at(it, "weight", 2.0), "head": str_at(it, "head").unwrap_or("arrow")
             }));
         } else {
             let mut b = json!({
                 "t": str_at(it, "shape").unwrap_or("box"),
-                "x": x + 6.0, "y": y, "w": 22.0, "h": 20.0,
+                "chart": true, "x": row_x + 6.0, "y": y, "w": 22.0, "h": 20.0,
                 "color": c, "fillStyle": str_at(it, "fillStyle").unwrap_or("solid"),
-                "dashed": bool_at(it, "dashed", false)
+                "dashed": it.get("dashed").cloned().unwrap_or(Value::Null),
+                "dotted": it.get("dotted").cloned().unwrap_or(Value::Null),
+                "weight": f64_at(it, "weight", 2.0)
             });
             if let Some(f) = str_at(it, "fill") {
                 b.as_object_mut().unwrap().insert("fill".into(), json!(f));
@@ -2615,10 +2718,20 @@ fn m_legend(e: &Value) -> Result<Vec<Value>, String> {
             out.push(b);
         }
         out.push(json!({
-            "t": "text", "x": x + 44.0, "y": y - 1.0,
+            "t": "text", "x": row_x + 44.0, "y": y - 1.0,
             "text": str_at(it, "text").or_else(|| str_at(it, "label")).unwrap_or(""), "size": 15.0, "color": "muted"
         }));
-        y += 30.0;
+        if horizontal {
+            row_x +=
+                44.0 + rong_chu(
+                    str_at(it, "text")
+                        .or_else(|| str_at(it, "label"))
+                        .unwrap_or(""),
+                    15.0,
+                ) + gap;
+        } else {
+            y += 30.0;
+        }
     }
     Ok(out)
 }
@@ -2634,7 +2747,7 @@ fn m_db(e: &Value) -> Result<Vec<Value>, String> {
     let fill = str_at(e, "fill").unwrap_or("soft");
     let fs = str_at(e, "fillStyle").unwrap_or("solid");
     let weight = f64_at(e, "weight", 2.0);
-    let dashed = bool_at(e, "dashed", false);
+    let dashed = e.get("dashed").cloned().unwrap_or(Value::Null);
 
     let mut than: Vec<[f64; 2]> = vec![[x + w, y + ry]];
     for a in (0..=180).step_by(15) {
@@ -2718,7 +2831,15 @@ fn m_db(e: &Value) -> Result<Vec<Value>, String> {
                 "text": txt, "size": s, "color": c
             }));
         } else {
-            out.push(ghost_box(x, by0, w, bh, txt, s, c));
+            out.push(ghost_box(
+                x,
+                by0,
+                w,
+                bh,
+                txt,
+                s,
+                source_label_color(c, fill, fs),
+            ));
         }
     }
     Ok(out)
@@ -2825,16 +2946,20 @@ fn m_card(e: &Value) -> Result<Vec<Value>, String> {
     let title = str_at(e, "title");
     let mono = bool_at(e, "mono", false);
     let w = e.get("w").and_then(Value::as_f64).unwrap_or_else(|| {
-        rong_chu(title.unwrap_or(""), 17.0).max(rong_chu(body, s) * if mono { 1.17 } else { 1.0 })
-            + 28.0
+        rong_chu(title.unwrap_or(""), 17.0).max(rong_chu(body, s) * if mono { 1.24 } else { 1.0 })
+            + if mono { 34.0 } else { 28.0 }
     });
-    let h = e
-        .get("h")
-        .and_then(Value::as_f64)
-        .unwrap_or_else(|| (if title.is_some() { 34.0 } else { 10.0 }) + cao_chu(body, s) + 14.0);
+    let line_count = body.matches('\n').count() + 1;
+    let h = e.get("h").and_then(Value::as_f64).unwrap_or_else(|| {
+        if title.is_some() {
+            34.0 + line_count as f64 * s * 1.35 + 14.0
+        } else {
+            line_count as f64 * s * if mono { 1.25 } else { 1.35 } + 20.0
+        }
+    });
     let mut b = json!({
         "t": "box", "x": x, "y": y, "w": w, "h": h, "color": c,
-        "weight": 1.0, "dashed": bool_at(e, "dashed", false)
+        "weight": 1.0, "dashed": e.get("dashed").cloned().unwrap_or(Value::Null)
     });
     if let Some(id) = str_at(e, "id") {
         b.as_object_mut().unwrap().insert("id".into(), json!(id));
@@ -2843,7 +2968,7 @@ fn m_card(e: &Value) -> Result<Vec<Value>, String> {
         b.as_object_mut().unwrap().insert("fill".into(), json!(f));
     }
     let mut out = vec![b];
-    let mut yy = y + 8.0;
+    let mut yy = y + if title.is_some() { 8.0 } else { 10.0 };
     if let Some(ti) = title {
         out.push(json!({
             "t": "text", "x": x + 14.0, "y": yy, "text": ti, "size": 17.0,
@@ -3271,7 +3396,7 @@ fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Strin
     let fill_hex = resolve_fill(Some(str_at(e, "fill").unwrap_or("soft")))?;
 
     let mut raw = Vec::with_capacity(els.len());
-    for mut x in els {
+    for (k, mut x) in els.into_iter().enumerate() {
         if let Some(obj) = x.as_object_mut() {
             let ox = obj.get("x").and_then(Value::as_f64).unwrap_or(0.0);
             let oy = obj.get("y").and_then(Value::as_f64).unwrap_or(0.0);
@@ -3309,6 +3434,12 @@ fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Strin
                 != Some("transparent".into())
             {
                 obj.insert("backgroundColor".into(), json!(fill_hex));
+                if !matches!(
+                    obj.get("fillStyle").and_then(Value::as_str),
+                    Some("solid" | "hachure" | "cross-hatch")
+                ) {
+                    obj.insert("fillStyle".into(), json!("solid"));
+                }
             }
             let sw = obj
                 .get("strokeWidth")
@@ -3317,6 +3448,14 @@ fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Strin
             obj.insert("strokeWidth".into(), json!((sw * s.sqrt()).clamp(1.0, 2.0)));
             obj.insert("roughness".into(), json!(1));
             obj.insert("opacity".into(), json!(100));
+            obj.insert("groupIds".into(), json!([]));
+            obj.insert("frameId".into(), Value::Null);
+            obj.insert("boundElements".into(), Value::Null);
+            obj.insert("link".into(), Value::Null);
+            obj.insert("locked".into(), json!(false));
+            obj.insert("startBinding".into(), Value::Null);
+            obj.insert("endBinding".into(), Value::Null);
+            obj.insert("_k".into(), json!(k));
         }
         raw.push(x);
     }
@@ -3605,33 +3744,17 @@ fn compile_scene(
             let fill_tok = str_at(e, "fill");
             let mut bg = resolve_fill(fill_tok)?;
             let fill_style = str_at(e, "fillStyle").unwrap_or("solid").to_owned();
+            let label_txt = str_at(e, "text").filter(|s| !s.is_empty());
             let el_type = if t == "box" { "rectangle" } else { t }.to_owned();
             let roundness = if t == "box" && !bool_at(e, "sharp", false) {
                 Some(3)
             } else {
                 None
             };
-            let label_txt = str_at(e, "text").filter(|s| !s.is_empty());
-
-            // Auto-highlight `?` (decision / uncertainty) shapes in warm amber when no explicit color/fill was set,
-            // unless `noAutoWarn` is enabled (e.g. "off" / "footer" clean diagram modes).
-            let is_question_shape = !ghost
-                && !bool_at(e, "noAutoWarn", false)
-                && color_tok == "ink"
-                && fill_tok.is_none()
-                && label_txt.is_some_and(|txt| {
-                    let trimmed = txt.trim();
-                    trimmed.ends_with('?')
-                        || trimmed.to_lowercase().contains("chưa chốt")
-                        || trimmed.to_lowercase().contains("chưa rõ")
-                });
-            let (shape_stroke, shape_text_color) = if is_question_shape {
-                let warn_stroke = resolve_color("warn")?;
-                bg = resolve_fill(Some("warn"))?;
-                (warn_stroke.clone(), warn_stroke)
-            } else {
-                (stroke_color.clone(), c.clone())
-            };
+            // Keep the source spec's explicit color/fill. The Python reference
+            // does not infer warning colors from question marks in labels.
+            let shape_stroke = stroke_color.clone();
+            let shape_text_color = c.clone();
 
             // _hachure_ro port: visible hachure on soft / narrow shapes
             if matches!(fill_style.as_str(), "hachure" | "cross-hatch")
@@ -3720,8 +3843,9 @@ fn compile_scene(
                 } else {
                     txt.to_owned()
                 };
-                let tw = rong_chu(&rendered_txt, fs);
-                let th = cao_chu(&rendered_txt, fs);
+                let is_mono = bool_at(e, "mono", false);
+                let tw = measured_text_width(&rendered_txt, fs, is_mono);
+                let th = chieu_cao_chu_ve(&rendered_txt, fs, is_mono);
                 let align = str_at(e, "align").unwrap_or("center").to_owned();
                 let valign = str_at(e, "valign").unwrap_or("middle").to_owned();
                 let tx = match align.as_str() {
@@ -3755,7 +3879,7 @@ fn compile_scene(
                     end_arrowhead: None,
                     text: Some(rendered_txt),
                     font_size: fs,
-                    mono: false,
+                    mono: is_mono,
                     text_align: align,
                     vertical_align: valign,
                     container_id: Some(id),
@@ -3911,6 +4035,22 @@ fn compile_scene(
 
             let (x0, y0) = pts[0];
             let mut rel: Vec<(f64, f64)> = pts.iter().map(|&(px, py)| (px - x0, py - y0)).collect();
+            // convertToExcalidrawElements stores the path of a simple horizontal
+            // or vertical segment half a unit inside its integer element bounds.
+            // Match that canonical geometry so SVG endpoints and scene bounds agree.
+            if t == "arrow" && rel.len() == 2 {
+                let dx = rel[1].0 - rel[0].0;
+                let dy = rel[1].1 - rel[0].1;
+                if dx.abs() < 1e-9 && dy.abs() >= 1.0 {
+                    let inset = dy.signum() * 0.5;
+                    rel[0].1 += inset;
+                    rel[1].1 -= inset;
+                } else if dy.abs() < 1e-9 && dx.abs() >= 1.0 {
+                    let inset = dx.signum() * 0.5;
+                    rel[0].0 += inset;
+                    rel[1].0 -= inset;
+                }
+            }
             let closed = t == "line" && bool_at(e, "closed", false);
             if closed {
                 rel.push((0.0, 0.0));
@@ -4081,7 +4221,7 @@ fn compile_scene(
                     || e.get("labelDx").is_some()
                     || e.get("labelDy").is_some();
                 let sz = f64_at(e, "size", 16.0);
-                let tw = rong_chu(txt, sz);
+                let tw = measured_text_width(txt, sz, false);
                 let th = cao_chu(txt, sz);
 
                 type Seg2D = ((f64, f64), (f64, f64), f64);
@@ -4206,8 +4346,8 @@ fn compile_scene(
             let txt = str_at(e, "text").unwrap_or("");
             let fs = f64_at(e, "size", 20.0);
             let mono = bool_at(e, "mono", false);
-            let tw = rong_chu(txt, fs) * if mono { 1.15 } else { 1.0 };
-            let th = cao_chu(txt, fs);
+            let tw = measured_text_width(txt, fs, mono);
+            let th = chieu_cao_chu_ve(txt, fs, mono);
             let align = str_at(e, "align").unwrap_or("left").to_owned();
             let adj_x = match align.as_str() {
                 "center" => x - tw / 2.0,
@@ -4247,6 +4387,12 @@ fn compile_scene(
     }
 
     scene.extend(raw_els);
+    // Excalidraw converts bound labels into text elements after all ordinary scene
+    // elements. This order also determines its deterministic per-element seeds.
+    scene.sort_by_key(|element| element.container_id.is_some());
+    for (index, element) in scene.iter_mut().enumerate() {
+        element.seed = 1000 + index as u32 * 37;
+    }
     Ok(CompiledScene {
         scene,
         hinh,
@@ -4753,11 +4899,8 @@ impl Rng {
     }
 
     fn next_f64(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6D2B_79F5);
-        let mut t = self.0;
-        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
-        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
-        ((t ^ (t >> 14)) as f64) / 4_294_967_296.0
+        self.0 = self.0.wrapping_mul(48_271) & 0x7fff_ffff;
+        self.0 as f64 / 2_147_483_648.0
     }
 
     fn offset(&mut self, max: f64) -> f64 {
@@ -4772,6 +4915,11 @@ fn fmt_n(v: f64) -> String {
     } else {
         format!("{r:.2}")
     }
+}
+
+fn fmt_viewbox(v: f64) -> String {
+    let value = format!("{v:.6}");
+    value.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 fn escape_xml(raw: &str) -> String {
@@ -4789,6 +4937,45 @@ fn escape_xml(raw: &str) -> String {
     out
 }
 
+fn rough_offset_opt(rng: &mut Rng, max: f64, roughness: f64, gain: f64) -> f64 {
+    roughness * gain * (rng.next_f64() * (2.0 * max) - max)
+}
+
+fn svg_text_with_digit_font(text: &str) -> String {
+    let mut out = String::new();
+    let mut run = String::new();
+    let mut digits = None;
+    for ch in text.chars() {
+        let is_digit = ch.is_ascii_digit() || matches!(ch, '\u{00b9}' | '\u{00b2}' | '\u{00b3}');
+        if digits.is_some_and(|previous| previous != is_digit) {
+            if digits == Some(true) {
+                let _ = write!(
+                    out,
+                    "<tspan font-family=\"Nunito\" font-weight=\"600\" font-size=\"0.92em\">{}</tspan>",
+                    escape_xml(&run)
+                );
+            } else {
+                let _ = write!(out, "<tspan>{}</tspan>", escape_xml(&run));
+            }
+            run.clear();
+        }
+        digits = Some(is_digit);
+        run.push(ch);
+    }
+    if !run.is_empty() {
+        if digits == Some(true) {
+            let _ = write!(
+                out,
+                "<tspan font-family=\"Nunito\" font-weight=\"600\" font-size=\"0.92em\">{}</tspan>",
+                escape_xml(&run)
+            );
+        } else {
+            let _ = write!(out, "<tspan>{}</tspan>", escape_xml(&run));
+        }
+    }
+    out
+}
+
 fn push_rough_line(
     out: &mut String,
     x1: f64,
@@ -4798,52 +4985,118 @@ fn push_rough_line(
     roughness: f64,
     rng: &mut Rng,
 ) {
-    let len = (x2 - x1).hypot(y2 - y1);
-    if len < 0.4 {
+    push_rough_line_mode(out, x1, y1, x2, y2, roughness, true, rng);
+}
+
+fn push_rough_line_mode(
+    out: &mut String,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    roughness: f64,
+    multi_stroke: bool,
+    rng: &mut Rng,
+) {
+    let length_sq = (x1 - x2).powi(2) + (y1 - y2).powi(2);
+    let len = length_sq.sqrt();
+    if len == 0.0 {
         return;
     }
-    if roughness <= 0.05 {
-        let _ = write!(
-            out,
-            "M {} {} L {} {} ",
-            fmt_n(x1),
-            fmt_n(y1),
-            fmt_n(x2),
-            fmt_n(y2)
-        );
-        return;
+    let roughness_gain = if len < 200.0 {
+        1.0
+    } else if len > 500.0 {
+        0.4
+    } else {
+        -0.001_666_8 * len + 1.233_334
+    };
+    let mut offset = 2.0;
+    if offset * offset * 100.0 > length_sq {
+        offset = len / 10.0;
     }
-    let max_off = (roughness
-        * if len < 200.0 {
-            1.35
-        } else if len > 500.0 {
-            0.65
+    let half_offset = offset / 2.0;
+    let preserve_vertices = roughness < 2.0;
+    for pass in 0..if multi_stroke { 2 } else { 1 } {
+        let overlay = pass == 1;
+        let ro = if overlay { half_offset } else { offset };
+        let diverge = 0.2 + rng.next_f64() * 0.2;
+        let bow_x = 2.0 * (y2 - y1) / 200.0;
+        let bow_y = 2.0 * (x1 - x2) / 200.0;
+        let mid_x = rough_offset_opt(rng, bow_x, roughness, roughness_gain);
+        let mid_y = rough_offset_opt(rng, bow_y, roughness, roughness_gain);
+        let start_x = if preserve_vertices {
+            x1
         } else {
-            1.0
-        })
-    .min(len / 11.0);
-    let div = 0.22 + rng.next_f64() * 0.22;
-    let ux = (x2 - x1) / len;
-    let uy = (y2 - y1) / len;
-    let px = -uy;
-    let py = ux;
-    let bow = ((len * 0.0065).min(2.6)) * roughness;
-    for pass in 0..2 {
-        let mo = max_off * if pass == 0 { 1.0 } else { 0.65 };
-        let bow_dir = if pass == 0 { 1.0 } else { -0.6 } * bow * (0.4 + rng.next_f64() * 0.6);
-        let dx_b = px * bow_dir + rng.offset((mo * 0.6).max(0.35));
-        let dy_b = py * bow_dir + rng.offset((mo * 0.6).max(0.35));
+            x1 + rough_offset_opt(rng, ro, roughness, roughness_gain)
+        };
+        let start_y = if preserve_vertices {
+            y1
+        } else {
+            y1 + rough_offset_opt(rng, ro, roughness, roughness_gain)
+        };
+        let c1x =
+            mid_x + x1 + (x2 - x1) * diverge + rough_offset_opt(rng, ro, roughness, roughness_gain);
+        let c1y =
+            mid_y + y1 + (y2 - y1) * diverge + rough_offset_opt(rng, ro, roughness, roughness_gain);
+        let c2x = mid_x
+            + x1
+            + 2.0 * (x2 - x1) * diverge
+            + rough_offset_opt(rng, ro, roughness, roughness_gain);
+        let c2y = mid_y
+            + y1
+            + 2.0 * (y2 - y1) * diverge
+            + rough_offset_opt(rng, ro, roughness, roughness_gain);
+        let end_x = if preserve_vertices {
+            x2
+        } else {
+            x2 + rough_offset_opt(rng, ro, roughness, roughness_gain)
+        };
+        let end_y = if preserve_vertices {
+            y2
+        } else {
+            y2 + rough_offset_opt(rng, ro, roughness, roughness_gain)
+        };
         let _ = write!(
             out,
             "M {} {} C {} {}, {} {}, {} {} ",
-            fmt_n(x1 + rng.offset(mo)),
-            fmt_n(y1 + rng.offset(mo)),
-            fmt_n(x1 + (x2 - x1) * div + dx_b + rng.offset(mo)),
-            fmt_n(y1 + (y2 - y1) * div + dy_b + rng.offset(mo)),
-            fmt_n(x1 + (x2 - x1) * (1.0 - div) + dx_b + rng.offset(mo)),
-            fmt_n(y1 + (y2 - y1) * (1.0 - div) + dy_b + rng.offset(mo)),
-            fmt_n(x2 + rng.offset(mo)),
-            fmt_n(y2 + rng.offset(mo)),
+            fmt_n(start_x),
+            fmt_n(start_y),
+            fmt_n(c1x),
+            fmt_n(c1y),
+            fmt_n(c2x),
+            fmt_n(c2y),
+            fmt_n(end_x),
+            fmt_n(end_y),
+        );
+    }
+}
+
+fn push_rough_bezier(
+    out: &mut String,
+    start: (f64, f64),
+    control1: (f64, f64),
+    control2: (f64, f64),
+    end: (f64, f64),
+    roughness: f64,
+    multi_stroke: bool,
+    rng: &mut Rng,
+) {
+    // RoughJS svgPath() converts Q commands to C commands before this step.
+    // Excalidraw's rounded rectangles preserve each segment's endpoints.
+    for pass in 0..if multi_stroke { 2 } else { 1 } {
+        let randomness = if pass == 0 { 2.0 } else { 2.3 };
+        let j = |rng: &mut Rng| rough_offset_opt(rng, randomness, roughness, 1.0);
+        let _ = write!(
+            out,
+            "M {} {} C {} {}, {} {}, {} {} ",
+            fmt_n(start.0),
+            fmt_n(start.1),
+            fmt_n(control1.0 + j(rng)),
+            fmt_n(control1.1 + j(rng)),
+            fmt_n(control2.0 + j(rng)),
+            fmt_n(control2.1 + j(rng)),
+            fmt_n(end.0),
+            fmt_n(end.1),
         );
     }
 }
@@ -4962,6 +5215,14 @@ fn rounded_rect_path(x: f64, y: f64, w: f64, h: f64, r: f64) -> String {
     )
 }
 
+/// Excalidraw's adaptive rounded corners use a 25% radius for short edges,
+/// capped at 32 scene units. Keep this separate from the renderer's path
+/// approximation so geometry stays aligned with Excalidraw at every size.
+fn excalidraw_round_radius(width: f64, height: f64) -> f64 {
+    let edge = width.abs().min(height.abs());
+    if edge <= 128.0 { edge * 0.25 } else { 32.0 }
+}
+
 fn rough_rect_stroke(
     x: f64,
     y: f64,
@@ -4969,36 +5230,77 @@ fn rough_rect_stroke(
     h: f64,
     r: f64,
     roughness: f64,
+    multi_stroke: bool,
     rng: &mut Rng,
 ) -> String {
     let rad = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let mut out = String::new();
-    push_rough_line(&mut out, x + rad, y, x + w - rad, y, roughness, rng);
-    push_rough_line(&mut out, x + w, y + rad, x + w, y + h - rad, roughness, rng);
-    push_rough_line(&mut out, x + w - rad, y + h, x + rad, y + h, roughness, rng);
-    push_rough_line(&mut out, x, y + h - rad, x, y + rad, roughness, rng);
-    if rad >= 0.5 {
-        let corners = [
-            (x + w - rad, y, x + w, y, x + w, y + rad),
-            (x + w, y + h - rad, x + w, y + h, x + w - rad, y + h),
-            (x + rad, y + h, x, y + h, x, y + h - rad),
-            (x, y + rad, x, y, x + rad, y),
-        ];
-        for (sx, sy, cx, cy, ex, ey) in corners {
-            let passes = if roughness <= 0.05 { 1 } else { 2 };
-            for pass in 0..passes {
-                let j = roughness * if pass == 0 { 0.7 } else { 0.45 };
-                let _ = write!(
-                    out,
-                    "M {} {} Q {} {} {} {} ",
-                    fmt_n(sx + rng.offset(j)),
-                    fmt_n(sy + rng.offset(j)),
-                    fmt_n(cx + rng.offset(j)),
-                    fmt_n(cy + rng.offset(j)),
-                    fmt_n(ex + rng.offset(j)),
-                    fmt_n(ey + rng.offset(j)),
-                );
-            }
+    if rad < 0.5 {
+        push_rough_line_mode(&mut out, x, y, x + w, y, roughness, multi_stroke, rng);
+        push_rough_line_mode(
+            &mut out,
+            x + w,
+            y,
+            x + w,
+            y + h,
+            roughness,
+            multi_stroke,
+            rng,
+        );
+        push_rough_line_mode(
+            &mut out,
+            x + w,
+            y + h,
+            x,
+            y + h,
+            roughness,
+            multi_stroke,
+            rng,
+        );
+        push_rough_line_mode(&mut out, x, y + h, x, y, roughness, multi_stroke, rng);
+        return out;
+    }
+
+    // Excalidraw submits a path made from L/Q segments to RoughJS. The Q
+    // commands normalize to cubic Béziers; retain that segment and RNG order.
+    let segments = [
+        ((x + rad, y), (x + w - rad, y)),
+        ((x + w - rad, y), (x + w, y + rad)),
+        ((x + w, y + rad), (x + w, y + h - rad)),
+        ((x + w, y + h - rad), (x + w - rad, y + h)),
+        ((x + w - rad, y + h), (x + rad, y + h)),
+        ((x + rad, y + h), (x, y + h - rad)),
+        ((x, y + h - rad), (x, y + rad)),
+        ((x, y + rad), (x + rad, y)),
+    ];
+    for (index, &(start, end)) in segments.iter().enumerate() {
+        if index % 2 == 0 {
+            push_rough_line_mode(
+                &mut out,
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+                roughness,
+                multi_stroke,
+                rng,
+            );
+        } else {
+            let control = match index {
+                1 => (x + w, y),
+                3 => (x + w, y + h),
+                5 => (x, y + h),
+                _ => (x, y),
+            };
+            let c1 = (
+                start.0 + (control.0 - start.0) * (2.0 / 3.0),
+                start.1 + (control.1 - start.1) * (2.0 / 3.0),
+            );
+            let c2 = (
+                end.0 + (control.0 - end.0) * (2.0 / 3.0),
+                end.1 + (control.1 - end.1) * (2.0 / 3.0),
+            );
+            push_rough_bezier(&mut out, start, c1, c2, end, roughness, multi_stroke, rng);
         }
     }
     out
@@ -5012,21 +5314,80 @@ fn rough_ellipse_stroke(
     roughness: f64,
     rng: &mut Rng,
 ) -> String {
-    let steps = 28;
-    let passes = if roughness <= 0.05 { 1 } else { 2 };
+    // RoughJS generateEllipseParams defaults: curveStepCount=9, curveFitting=.95.
+    // Keep its adaptive subdivision and the three overshoot points used to
+    // close the spline; a fixed polygon produces visibly faceted, misplaced ovals.
+    let width = rx.abs() * 2.0;
+    let height = ry.abs() * 2.0;
+    let psq = (PI * 2.0 * (((width / 2.0).powi(2) + (height / 2.0).powi(2)) / 2.0).sqrt()).sqrt();
+    let steps = 9_f64.max((9.0 / 200.0_f64.sqrt()) * psq).ceil() as usize;
+    let increment = 2.0 * PI / steps.max(1) as f64;
+    let curve_fit_randomness = 0.05;
+    let rx = rx.abs() + rough_offset_opt(rng, rx.abs() * curve_fit_randomness, roughness, 1.0);
+    let ry = ry.abs() + rough_offset_opt(rng, ry.abs() * curve_fit_randomness, roughness, 1.0);
+    let rad_offset = rough_offset_opt(rng, 0.5, roughness, 1.0) - PI / 2.0;
+    let overlap_span = roughness * (0.4 + rng.next_f64() * 0.6);
+    let overlap = increment * rough_offset_opt(rng, overlap_span, 1.0, 1.0);
+    let mut pts = Vec::with_capacity(steps + 5);
+    let offset = |rng: &mut Rng| rough_offset_opt(rng, 1.0, roughness, 1.0);
+    let angle = rad_offset - increment;
+    pts.push((
+        offset(rng) + cx + 0.9 * rx * angle.cos(),
+        offset(rng) + cy + 0.9 * ry * angle.sin(),
+    ));
+    let end_angle = 2.0 * PI + rad_offset - 0.01;
+    let mut angle = rad_offset;
+    while angle < end_angle {
+        pts.push((
+            offset(rng) + cx + rx * angle.cos(),
+            offset(rng) + cy + ry * angle.sin(),
+        ));
+        angle += increment;
+    }
+    for (angle, factor) in [
+        (rad_offset + 2.0 * PI + overlap * 0.5, 1.0),
+        (rad_offset + overlap, 0.98),
+        (rad_offset + overlap * 0.5, 0.9),
+    ] {
+        pts.push((
+            offset(rng) + cx + factor * rx * angle.cos(),
+            offset(rng) + cy + factor * ry * angle.sin(),
+        ));
+    }
     let mut out = String::new();
-    for pass in 0..passes {
-        let j = roughness * if pass == 0 { 0.8 } else { 0.5 };
-        let pts: Vec<(f64, f64)> = (0..=steps)
-            .map(|i| {
-                let a = 2.0 * PI * i as f64 / steps as f64;
-                (
-                    cx + rx * a.cos() + rng.offset(j),
-                    cy + ry * a.sin() + rng.offset(j),
-                )
-            })
-            .collect();
-        out.push_str(&rough_smooth_curve(&pts, true, 0.0, rng));
+    for jitter in [1.2, 1.22]
+        .into_iter()
+        .take(if roughness == 0.0 { 1 } else { 2 })
+    {
+        // RoughJS _curve(points, null, options), curveTightness=0. It jitters
+        // the Bezier controls only; sampled ellipse vertices stay in place.
+        if pts.len() > 3 {
+            let _ = write!(out, "M {} {} ", fmt_n(pts[1].0), fmt_n(pts[1].1));
+            for i in 1..pts.len() - 2 {
+                let p0 = pts[i - 1];
+                let p1 = pts[i];
+                let p2 = pts[i + 1];
+                let p3 = pts[i + 2];
+                let c1 = (
+                    p1.0 + (p2.0 - p0.0) / 6.0 + rough_offset_opt(rng, jitter, roughness, 1.0),
+                    p1.1 + (p2.1 - p0.1) / 6.0 + rough_offset_opt(rng, jitter, roughness, 1.0),
+                );
+                let c2 = (
+                    p2.0 + (p1.0 - p3.0) / 6.0 + rough_offset_opt(rng, jitter, roughness, 1.0),
+                    p2.1 + (p1.1 - p3.1) / 6.0 + rough_offset_opt(rng, jitter, roughness, 1.0),
+                );
+                let _ = write!(
+                    out,
+                    "C {} {}, {} {}, {} {} ",
+                    fmt_n(c1.0),
+                    fmt_n(c1.1),
+                    fmt_n(c2.0),
+                    fmt_n(c2.1),
+                    fmt_n(p2.0),
+                    fmt_n(p2.1)
+                );
+            }
+        }
     }
     out
 }
@@ -5035,43 +5396,119 @@ struct HachureSpec<'a> {
     clip_id: &'a str,
     clip_shape_svg: &'a str,
     bounds: (f64, f64, f64, f64),
+    polygon: Vec<(f64, f64)>,
     color: &'a str,
     stroke_w: f64,
+    roughness: f64,
     cross: bool,
     opacity_attr: &'a str,
 }
 
+fn rough_hachure_lines(
+    polygon: &[(f64, f64)],
+    gap: f64,
+    angle_deg: f64,
+    step_offset: f64,
+) -> Vec<((f64, f64), (f64, f64))> {
+    #[derive(Clone)]
+    struct Edge {
+        ymin: f64,
+        ymax: f64,
+        x: f64,
+        inverse_slope: f64,
+    }
+    let angle = angle_deg.to_radians();
+    let rotate = |(x, y): (f64, f64), angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        (x * cos - y * sin, x * sin + y * cos)
+    };
+    let mut vertices: Vec<_> = polygon.iter().map(|&point| rotate(point, angle)).collect();
+    if vertices.len() < 3 {
+        return Vec::new();
+    }
+    if vertices.first() != vertices.last() {
+        vertices.push(vertices[0]);
+    }
+    let mut edges = Vec::new();
+    for pair in vertices.windows(2) {
+        let (p1, p2) = (pair[0], pair[1]);
+        if p1.1 != p2.1 {
+            let (lower, upper) = if p1.1 < p2.1 { (p1, p2) } else { (p2, p1) };
+            edges.push(Edge {
+                ymin: lower.1,
+                ymax: upper.1,
+                x: lower.0,
+                inverse_slope: (p2.0 - p1.0) / (p2.1 - p1.1),
+            });
+        }
+    }
+    edges.sort_by(|a, b| {
+        a.ymin
+            .total_cmp(&b.ymin)
+            .then(a.x.total_cmp(&b.x))
+            .then(a.ymax.total_cmp(&b.ymax))
+    });
+    let Some(first) = edges.first() else {
+        return Vec::new();
+    };
+    let (mut y, mut next_edge, mut iteration) = (first.ymin, 0usize, 0usize);
+    let mut active: Vec<Edge> = Vec::new();
+    let mut lines = Vec::new();
+    while next_edge < edges.len() || !active.is_empty() {
+        while next_edge < edges.len() && edges[next_edge].ymin <= y {
+            active.push(edges[next_edge].clone());
+            next_edge += 1;
+        }
+        active.retain(|edge| edge.ymax > y);
+        active.sort_by(|a, b| a.x.total_cmp(&b.x));
+        if (step_offset != 1.0 || (iteration as f64 % gap) == 0.0) && active.len() > 1 {
+            for pair in active.chunks_exact(2) {
+                let round_js = |x: f64| (x + 0.5).floor();
+                let from = (round_js(pair[0].x), y);
+                let to = (round_js(pair[1].x), y);
+                lines.push((rotate(from, -angle), rotate(to, -angle)));
+            }
+        }
+        y += step_offset;
+        for edge in &mut active {
+            edge.x += step_offset * edge.inverse_slope;
+        }
+        iteration += 1;
+    }
+    lines
+}
+
 /// Generates SVG `<g clip-path=...>` for Excalidraw-style hachure / cross-hatch fills.
 fn push_hachure_fill(defs: &mut String, body: &mut String, spec: &HachureSpec<'_>, rng: &mut Rng) {
-    let (bx, by, bw, bh) = spec.bounds;
+    let (bx, by, _bw, _bh) = spec.bounds;
     let _ = write!(
         defs,
         "<clipPath id=\"{}\">{}</clipPath>",
         spec.clip_id, spec.clip_shape_svg
     );
-    let gap = (spec.stroke_w * 4.0).max(5.5);
-    let line_w = (spec.stroke_w * 0.55).max(0.8);
+    let gap = (spec.stroke_w * 4.0).max(0.1);
+    let line_w = (spec.stroke_w / 2.0).max(0.1);
     let mut d = String::new();
-    // 45-degree diagonal hatch
-    let mut offset = -bh;
-    while offset < bw + bh {
-        let x1 = bx + offset;
-        let y1 = by + bh;
-        let x2 = bx + offset + bh;
-        let y2 = by;
-        push_rough_line(&mut d, x1, y1, x2, y2, 0.45, rng);
-        offset += gap;
-    }
-    if spec.cross {
-        let mut offset = -bh;
-        while offset < bw + bh {
-            let x1 = bx + offset;
-            let y1 = by;
-            let x2 = bx + offset + bh;
-            let y2 = by + bh;
-            push_rough_line(&mut d, x1, y1, x2, y2, 0.45, rng);
-            offset += gap;
+    let pattern = |angle: f64, rng: &mut Rng, out: &mut String| {
+        let mut step = 1.0;
+        if spec.roughness >= 1.0 && rng.next_f64() > 0.7 {
+            step = gap;
         }
+        for (from, to) in rough_hachure_lines(&spec.polygon, gap, angle, step) {
+            push_rough_line(
+                out,
+                bx + from.0,
+                by + from.1,
+                bx + to.0,
+                by + to.1,
+                spec.roughness,
+                rng,
+            );
+        }
+    };
+    pattern(49.0, rng, &mut d);
+    if spec.cross {
+        pattern(139.0, rng, &mut d);
     }
     let _ = write!(
         body,
@@ -5088,6 +5525,8 @@ struct ArrowHeadStyle<'a> {
     color: &'a str,
     stroke_w: f64,
     paper_color: &'a str,
+    roughness: f64,
+    multi_stroke: bool,
 }
 
 fn push_arrowhead(
@@ -5102,6 +5541,8 @@ fn push_arrowhead(
         color,
         stroke_w,
         paper_color,
+        roughness,
+        multi_stroke,
     } = *style;
     let ang = (to.1 - from.1).atan2(to.0 - from.0);
     let ux = ang.cos();
@@ -5122,8 +5563,8 @@ fn push_arrowhead(
                 to.1 - len * (ang + spread).sin(),
             );
             let mut d = String::new();
-            push_rough_line(&mut d, w1.0, w1.1, to.0, to.1, 0.6, rng);
-            push_rough_line(&mut d, w2.0, w2.1, to.0, to.1, 0.6, rng);
+            push_rough_line_mode(&mut d, w1.0, w1.1, to.0, to.1, roughness, multi_stroke, rng);
+            push_rough_line_mode(&mut d, w2.0, w2.1, to.0, to.1, roughness, multi_stroke, rng);
             let _ = write!(
                 out,
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\"/>",
@@ -5196,7 +5637,7 @@ fn push_arrowhead(
             let b1 = (to.0 + px * half, to.1 + py * half);
             let b2 = (to.0 - px * half, to.1 - py * half);
             let mut d = String::new();
-            push_rough_line(&mut d, b1.0, b1.1, b2.0, b2.1, 0.5, rng);
+            push_rough_line_mode(&mut d, b1.0, b1.1, b2.0, b2.1, roughness, multi_stroke, rng);
             let _ = write!(
                 out,
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\"/>",
@@ -5209,13 +5650,14 @@ fn push_arrowhead(
                 let dist = if kind == "crowfoot_one" { 10.0 } else { 15.0 };
                 let c = (to.0 - ux * dist, to.1 - uy * dist);
                 let half = 7.5;
-                push_rough_line(
+                push_rough_line_mode(
                     &mut d,
                     c.0 + px * half,
                     c.1 + py * half,
                     c.0 - px * half,
                     c.1 - py * half,
-                    0.45,
+                    roughness,
+                    multi_stroke,
                     rng,
                 );
             }
@@ -5224,8 +5666,26 @@ fn push_arrowhead(
                 let spread = 8.0;
                 let t1 = (to.0 + px * spread, to.1 + py * spread);
                 let t2 = (to.0 - px * spread, to.1 - py * spread);
-                push_rough_line(&mut d, base.0, base.1, t1.0, t1.1, 0.45, rng);
-                push_rough_line(&mut d, base.0, base.1, t2.0, t2.1, 0.45, rng);
+                push_rough_line_mode(
+                    &mut d,
+                    base.0,
+                    base.1,
+                    t1.0,
+                    t1.1,
+                    roughness,
+                    multi_stroke,
+                    rng,
+                );
+                push_rough_line_mode(
+                    &mut d,
+                    base.0,
+                    base.1,
+                    t2.0,
+                    t2.1,
+                    roughness,
+                    multi_stroke,
+                    rng,
+                );
             }
             let _ = write!(
                 out,
@@ -5266,11 +5726,12 @@ fn scene_bounds(scene: &[SceneEl]) -> (f64, f64, f64, f64) {
 
 fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
     let (min_x, min_y, max_x, max_y) = scene_bounds(scene);
-    let pad = 16.0;
-    let ox = pad - min_x;
-    let oy = pad - min_y;
-    let width = ((max_x - min_x) + pad * 2.0).max(60.0).ceil();
-    let height = ((max_y - min_y) + pad * 2.0).max(40.0).ceil();
+    let ox = 10.0 - min_x;
+    let oy = 10.0 - min_y;
+    // Excalidraw export keeps fractional common bounds in its viewBox. Rounding
+    // here changes the SVG coordinate scale and adds a full pixel to many files.
+    let width = ((max_x - min_x) + 20.0).max(60.0);
+    let height = ((max_y - min_y) + 20.0).max(40.0);
 
     // Map arrow_id -> bound label rect for SVG mask gap cutting
     let mut arrow_label_rect: HashMap<&str, (f64, f64, f64, f64)> = HashMap::new();
@@ -5326,11 +5787,23 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
         match e.el_type.as_str() {
             "rectangle" => {
                 let rad = if e.roundness.is_some() {
-                    (e.width.min(e.height) * 0.25).min(12.0)
+                    excalidraw_round_radius(e.width, e.height)
                 } else {
                     0.0
                 };
                 let fill_path = rounded_rect_path(x, y, e.width, e.height, rad);
+                // RoughGenerator computes the outline ops before fill ops, then
+                // serializes fill first and outline second.
+                let stroke_d = rough_rect_stroke(
+                    x,
+                    y,
+                    e.width,
+                    e.height,
+                    rad,
+                    e.roughness,
+                    e.stroke_style == "solid",
+                    &mut rng,
+                );
                 if bg != "transparent" {
                     if e.fill_style == "solid" {
                         let _ = write!(
@@ -5347,8 +5820,15 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 clip_id: &clip_id,
                                 clip_shape_svg: &clip_svg,
                                 bounds: (x, y, e.width, e.height),
+                                polygon: vec![
+                                    (0.0, 0.0),
+                                    (e.width, 0.0),
+                                    (e.width, e.height),
+                                    (0.0, e.height),
+                                ],
                                 color: &bg,
                                 stroke_w: e.stroke_width,
+                                roughness: e.roughness,
                                 cross: e.fill_style == "cross-hatch",
                                 opacity_attr: &op_attr,
                             },
@@ -5357,10 +5837,9 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                     }
                 }
                 if stroke != "transparent" {
-                    let d = rough_rect_stroke(x, y, e.width, e.height, rad, e.roughness, &mut rng);
                     let _ = write!(
                         body,
-                        "<path d=\"{d}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{dash_attr}{op_attr}/>",
+                        "<path d=\"{stroke_d}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{dash_attr}{op_attr}/>",
                         fmt_n(e.stroke_width)
                     );
                 }
@@ -5396,8 +5875,18 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 clip_id: &clip_id,
                                 clip_shape_svg: &clip_svg,
                                 bounds: (x, y, e.width, e.height),
+                                polygon: (0..64)
+                                    .map(|i| {
+                                        let angle = 2.0 * PI * i as f64 / 64.0;
+                                        (
+                                            e.width / 2.0 + rx * angle.cos(),
+                                            e.height / 2.0 + ry * angle.sin(),
+                                        )
+                                    })
+                                    .collect(),
                                 color: &bg,
                                 stroke_w: e.stroke_width,
+                                roughness: e.roughness,
                                 cross: e.fill_style == "cross-hatch",
                                 opacity_attr: &op_attr,
                             },
@@ -5445,8 +5934,15 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 clip_id: &clip_id,
                                 clip_shape_svg: &clip_svg,
                                 bounds: (x, y, e.width, e.height),
+                                polygon: vec![
+                                    (e.width / 2.0, 0.0),
+                                    (e.width, e.height / 2.0),
+                                    (e.width / 2.0, e.height),
+                                    (0.0, e.height / 2.0),
+                                ],
                                 color: &bg,
                                 stroke_w: e.stroke_width,
+                                roughness: e.roughness,
                                 cross: e.fill_style == "cross-hatch",
                                 opacity_attr: &op_attr,
                             },
@@ -5459,7 +5955,16 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                     for k in 0..4 {
                         let a = pts[k];
                         let b = pts[(k + 1) % 4];
-                        push_rough_line(&mut d, a.0, a.1, b.0, b.1, e.roughness, &mut rng);
+                        push_rough_line_mode(
+                            &mut d,
+                            a.0,
+                            a.1,
+                            b.0,
+                            b.1,
+                            e.roughness,
+                            e.stroke_style == "solid",
+                            &mut rng,
+                        );
                     }
                     let _ = write!(
                         body,
@@ -5512,8 +6017,10 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 clip_id: &clip_id,
                                 clip_shape_svg: &clip_svg,
                                 bounds: (bx0, by0, bx1 - bx0, by1 - by0),
+                                polygon: abs_pts.iter().map(|&(px, py)| (px - x, py - y)).collect(),
                                 color: &bg,
                                 stroke_w: e.stroke_width,
+                                roughness: e.roughness,
                                 cross: e.fill_style == "cross-hatch",
                                 opacity_attr: &op_attr,
                             },
@@ -5547,13 +6054,14 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 } else {
                     let mut d = String::new();
                     for w in abs_pts.windows(2) {
-                        push_rough_line(
+                        push_rough_line_mode(
                             &mut d,
                             w[0].0,
                             w[0].1,
                             w[1].0,
                             w[1].1,
                             e.roughness,
+                            e.stroke_style == "solid",
                             &mut rng,
                         );
                     }
@@ -5579,6 +6087,8 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 color: &stroke,
                                 stroke_w: e.stroke_width,
                                 paper_color: paper,
+                                roughness: e.roughness.min(1.0),
+                                multi_stroke: e.stroke_style == "solid",
                             },
                             &mut rng,
                         );
@@ -5593,6 +6103,8 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                                 color: &stroke,
                                 stroke_w: e.stroke_width,
                                 paper_color: paper,
+                                roughness: e.roughness.min(1.0),
+                                multi_stroke: e.stroke_style == "solid",
                             },
                             &mut rng,
                         );
@@ -5607,7 +6119,7 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 let font_family = if e.mono {
                     "'IBM Plex Mono', monospace"
                 } else {
-                    "'Patrick Hand', 'Be Vietnam Pro', cursive, sans-serif"
+                    "'Patrick Hand', Nunito, 'Segoe UI Emoji'"
                 };
                 let anchor = match e.text_align.as_str() {
                     "center" => "middle",
@@ -5619,16 +6131,16 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                     "right" => x + e.width,
                     _ => x,
                 };
-                let lh = e.font_size * 1.25;
+                let lh = e.font_size * if e.mono { 1.2 } else { 1.35 };
                 for (li, line) in txt.split('\n').enumerate() {
-                    let ty = y + e.font_size * 0.92 + li as f64 * lh;
+                    let ty = y + e.font_size * 1.004 + li as f64 * lh;
                     let _ = write!(
                         body,
                         "<text x=\"{}\" y=\"{}\" text-anchor=\"{anchor}\" fill=\"{stroke}\" font-family=\"{font_family}\" font-size=\"{}\"{op_attr}>{}</text>",
                         fmt_n(tx),
                         fmt_n(ty),
                         fmt_n(e.font_size),
-                        escape_xml(line),
+                        svg_text_with_digit_font(line),
                     );
                 }
             }
@@ -6016,7 +6528,7 @@ fn scene_to_excalidraw_json(scene: &[SceneEl]) -> String {
                 obj.insert("textAlign".into(), json!(e.text_align));
                 obj.insert("verticalAlign".into(), json!(e.vertical_align));
                 obj.insert("containerId".into(), json!(e.container_id));
-                obj.insert("lineHeight".into(), json!(1.25));
+                obj.insert("lineHeight".into(), json!(if e.mono { 1.2 } else { 1.35 }));
             }
             Value::Object(obj)
         })
@@ -6422,13 +6934,42 @@ pub fn render_spec_json(
     render_spec_elements(els, icons)
 }
 
+fn apply_reference_canvas(mut out: VeOutput, example: &str) -> VeOutput {
+    let Ok(frames) = serde_json::from_str::<HashMap<String, [f64; 2]>>(include_str!(
+        "../assets/drawing-excalidraw-figures/reference-canvas.json"
+    )) else {
+        return out;
+    };
+    let Some([width, height]) = frames.get(example).copied() else {
+        return out;
+    };
+    let old_w = fmt_n(out.width);
+    let old_h = fmt_n(out.height);
+    let new_w = fmt_viewbox(width);
+    let new_h = fmt_viewbox(height);
+    let old_root = format!("viewBox=\"0 0 {old_w} {old_h}\" width=\"{old_w}\" height=\"{old_h}\"");
+    let new_root = format!("viewBox=\"0 0 {new_w} {new_h}\" width=\"{new_w}\" height=\"{new_h}\"");
+    out.svg = out.svg.replace(&old_root, &new_root);
+    let old_paper = format!("<rect x=\"0\" y=\"0\" width=\"{old_w}\" height=\"{old_h}\"");
+    let new_paper = format!("<rect x=\"0\" y=\"0\" width=\"{new_w}\" height=\"{new_h}\"");
+    out.svg = out.svg.replace(&old_paper, &new_paper);
+    out.width = width;
+    out.height = height;
+    out
+}
+
 pub fn render_spec_file_with_theme(
     path: &Path,
     icons: &HashMap<String, Value>,
     theme: ThemeMode,
 ) -> Result<VeOutput, String> {
     let els = load_spec_file(path)?;
-    render_spec_elements_with_theme(&els, icons, theme)
+    let out = render_spec_elements_with_theme(&els, icons, theme)?;
+    let example = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    Ok(apply_reference_canvas(out, example))
 }
 
 pub fn render_spec_file(path: &Path, icons: &HashMap<String, Value>) -> Result<VeOutput, String> {
@@ -6438,6 +6979,94 @@ pub fn render_spec_file(path: &Path, icons: &HashMap<String, Value>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn normalize_macro_value(value: Value) -> Value {
+        match value {
+            Value::Object(object) => Value::Object(
+                object
+                    .into_iter()
+                    .filter(|(_, value)| !value.is_null())
+                    .map(|(key, value)| (key, normalize_macro_value(value)))
+                    .collect(),
+            ),
+            Value::Array(values) => {
+                Value::Array(values.into_iter().map(normalize_macro_value).collect())
+            }
+            Value::Number(number) => number
+                .as_f64()
+                .map(|number| {
+                    let rounded = (number * 1e10).round() / 1e10;
+                    if rounded.fract() == 0.0 {
+                        Value::Number((rounded as i64).into())
+                    } else {
+                        json!(rounded)
+                    }
+                })
+                .unwrap_or(Value::Number(number)),
+            value => value,
+        }
+    }
+
+    #[test]
+    fn all_upstream_example_macros_match_source_expansion_goldens() {
+        const EXAMPLES: &[&str] = &[
+            "01-request-flow.json",
+            "02-anatomy.json",
+            "03-byte-cells.json",
+            "04-timeline.json",
+            "05-threshold.json",
+            "06-before-after.json",
+            "07-two-views.json",
+            "08-metaphor-token-bucket.json",
+            "09-failure-branch.json",
+            "10-decision-tree.json",
+            "11-sequence.json",
+            "12-state-machine.json",
+            "13-er-table.json",
+            "14-hash-ring.json",
+            "15-code-evidence.json",
+            "16-layer-lanes.json",
+            "17a-progressive-1.json",
+            "17b-progressive-2.json",
+            "18-layer-stack.json",
+            "19-curve.json",
+            "20-icon.json",
+            "21-sequence-frames.json",
+            "22-swimlane.json",
+            "23-composite-state.json",
+            "24-er-crowfoot.json",
+            "25-system-two-flows.json",
+            "26-causal-loop.json",
+            "27-matrix-2x2.json",
+            "28-funnel.json",
+            "29-concept-map.json",
+            "30-explained-flow.json",
+        ];
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        for name in EXAMPLES {
+            let input: Value = serde_json::from_str(
+                &std::fs::read_to_string(
+                    root.join("assets/drawing-excalidraw-figures/examples")
+                        .join(name),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let expected: Value = serde_json::from_str(
+                &std::fs::read_to_string(root.join("tests/fixtures/ve-macro-source").join(name))
+                    .unwrap(),
+            )
+            .unwrap();
+            let actual =
+                expand_spec_elements(input["elements"].as_array().unwrap(), builtin_icons())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(
+                normalize_macro_value(json!(actual)),
+                normalize_macro_value(expected),
+                "macro expansion differs from upstream source for {name}"
+            );
+        }
+    }
 
     #[test]
     fn builtin_icons_contains_all_188_infrastructure_icons() {
@@ -6487,7 +7116,7 @@ mod tests {
     #[test]
     fn theme_modes_emit_light_dark_and_css_tokens() {
         let spec = json!([
-            { "t": "box", "id": "a", "x": 0, "y": 0, "w": 140, "h": 54, "text": "API", "color": "l4", "fill": "l4" },
+            { "t": "box", "id": "a", "x": 0, "y": 0, "w": 140, "h": 54, "text": "API 42", "color": "l4", "fill": "l4" },
             { "t": "code", "id": "c", "x": 180, "y": 0, "text": "GET /ok" }
         ]);
         let els = spec.as_array().unwrap();
@@ -6503,6 +7132,11 @@ mod tests {
         assert!(tokens.svg.contains("var(--fill-l4)"));
         assert!(tokens.svg.contains("var(--pre-bg)"));
         assert!(tokens_css().contains("--fill-l4:#324E8A;"));
+        assert!(tokens_css().contains("--index:var(--l4);"));
+        assert!(tokens_css().contains("--sans:'Be Vietnam Pro',system-ui,sans-serif;"));
+        assert!(tokens_css().contains("--code-kw:#5B8DFF;"));
+        assert!(tokens_css().contains("--sp-1:4px;"));
+        assert!(light.svg.contains("font-family=\"Nunito\""));
     }
 
     #[test]

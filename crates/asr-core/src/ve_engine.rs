@@ -587,13 +587,20 @@ pub fn expand_spec_elements(
     spec_els: &[Value],
     icons: &HashMap<String, Value>,
 ) -> Result<Vec<Value>, String> {
-    expand_all(spec_els, icons)
+    let mut expanded = expand_all(spec_els, icons)?;
+    for element in &mut expanded {
+        if let Some(object) = element.as_object_mut() {
+            object.remove("_frame");
+        }
+    }
+    Ok(expanded)
 }
 
 fn m_frame(e: &Value) -> Result<Vec<Value>, String> {
     let mut b = e.clone();
     if let Some(obj) = b.as_object_mut() {
         obj.insert("t".into(), json!("box"));
+        obj.insert("_frame".into(), json!(true));
         obj.remove("text");
         if !obj.contains_key("sharp") {
             obj.insert("sharp".into(), json!(false));
@@ -1999,12 +2006,12 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
     let size = f64_at(e, "size", 16.0);
     let lane_w_def = f64_at(e, "laneW", 190.0);
 
-    // Base lane widths before wrapping/expanding for wide nodes.
-    let mut lane_widths: Vec<(String, f64)> = Vec::with_capacity(lanes.len());
+    let mut lane_indices = HashMap::with_capacity(lanes.len());
+    let mut lane_widths = Vec::with_capacity(lanes.len());
     for ln in lanes {
         let lid = str_at(ln, "id").ok_or("swimlane: lane missing 'id'")?;
-        let w = f64_at(ln, "w", lane_w_def);
-        lane_widths.push((lid.to_owned(), w));
+        lane_indices.insert(lid, lane_widths.len());
+        lane_widths.push(f64_at(ln, "w", lane_w_def).max(1.0));
     }
 
     let max_head_lines = lanes
@@ -2013,66 +2020,115 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         .max()
         .unwrap_or(1);
     let hh = f64_at(e, "headH", 40.0).max((max_head_lines as f64 * 17.0 * 1.35 + 14.0).round());
-    let mut node_sizes: Vec<(f64, f64)> = Vec::with_capacity(nodes.len());
+    struct NodeLayout {
+        lane_idx: usize,
+        row: f64,
+        width: f64,
+        height: f64,
+        dx: f64,
+        dy: f64,
+        center_y: f64,
+        size: f64,
+        text: Option<String>,
+    }
+    let mut layouts = Vec::with_capacity(nodes.len());
     for n in nodes {
         let k = str_at(n, "kind").unwrap_or("step");
         let sz = f64_at(n, "size", size);
-        let tx = str_at(n, "text").unwrap_or("");
-        if matches!(k, "start" | "end" | "merge") {
-            node_sizes.push((26.0, 26.0));
-            continue;
-        }
-        if k == "decision" {
-            let w = n
-                .get("w")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| (nw * 1.1).max(swimlane_text_width(tx, sz) * 2.0 + 44.0));
-            let dong: f64 = tx
-                .split('\n')
-                .map(|l| {
-                    ((swimlane_text_width(l, sz) + 8.0) / (w / 2.0 - 8.0).max(1.0))
-                        .ceil()
-                        .max(1.0)
-                })
-                .sum();
-            let h = n
-                .get("h")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| (nh * 1.5).max(dong * sz * 1.35 * 2.0 + 34.0));
-            node_sizes.push((w, h));
-            continue;
-        }
-        let lines = tx.matches('\n').count() + 1;
-        let w = n
-            .get("w")
-            .and_then(Value::as_f64)
-            .unwrap_or_else(|| nw.max(swimlane_text_width(tx, sz) + 30.0));
-        let h = n
-            .get("h")
-            .and_then(Value::as_f64)
-            .unwrap_or_else(|| nh.max((lines as f64 * sz * 1.35 + 22.0).round()));
-        node_sizes.push((w, h));
+        let label = str_at(n, "text");
+        let tx = label.unwrap_or("");
+        let lane = str_at(n, "lane").ok_or("swimlane: node missing 'lane'")?;
+        let &lane_idx = lane_indices.get(lane).ok_or_else(|| {
+            let nid = str_at(n, "id").unwrap_or("");
+            format!("swimlane: node '{nid}' uses unknown lane '{lane}'")
+        })?;
+        let lane_w = lane_widths[lane_idx];
+        let inset = (lane_w * 0.1).min(12.0);
+        let max_width = lane_w - 2.0 * inset;
+        let decision = k == "decision";
+        let marker = matches!(k, "start" | "end" | "merge");
+        let text_width = swimlane_text_width(tx, sz);
+        let preferred_width = if marker {
+            26.0
+        } else if decision {
+            f64_at(n, "w", (nw * 1.1).max(text_width * 2.0 + 44.0))
+        } else {
+            f64_at(n, "w", nw.max(text_width + 30.0))
+        };
+        let w = preferred_width.max(1.0).min(max_width);
+        let dy = f64_at(n, "dy", 0.0);
+        let max_dx = ((lane_w - w) / 2.0 - inset).max(0.0);
+        let dx = f64_at(n, "dx", 0.0).clamp(-max_dx, max_dx);
+        let text_limit = if decision { w * 0.56 } else { w - 16.0 }.max(1.0);
+        let text = label.map(|text| {
+            if marker || rong_chu(text, sz) <= text_limit {
+                text.to_owned()
+            } else {
+                wrap_swimlane_text(text, sz, text_limit)
+            }
+        });
+        let wrapped = text.as_deref().unwrap_or("");
+        // Fit an indivisible word inside the label area after wrapping.
+        let widest_line = rong_chu(wrapped, sz).max(measured_text_width(wrapped, sz, false));
+        let sz = sz * (text_limit / widest_line.max(text_limit));
+        let text_height = chieu_cao_chu_ve(wrapped, sz, false);
+        let h = if marker {
+            26.0
+        } else if decision {
+            f64_at(n, "h", (nh * 1.5).max(text_height * 2.0 + 34.0)).max(text_height / 0.44 + 10.0)
+        } else {
+            f64_at(n, "h", nh).max((text_height + 22.0).round())
+        };
+        layouts.push(NodeLayout {
+            lane_idx,
+            row: f64_at(n, "row", 0.0),
+            width: w,
+            height: h,
+            dx,
+            dy,
+            center_y: 0.0,
+            size: sz,
+            text,
+        });
     }
 
-    let mut day = ey + hh;
-    for (idx, n) in nodes.iter().enumerate() {
-        let (_, h) = node_sizes[idx];
-        let row = f64_at(n, "row", 0.0);
-        let dy = f64_at(n, "dy", 0.0);
-        day = day.max(ey + hh + 8.0 + row * rh + rh / 2.0 + dy + h / 2.0);
+    let mut node_order: Vec<_> = layouts
+        .iter()
+        .enumerate()
+        .map(|(idx, layout)| (layout.row, idx))
+        .collect();
+    node_order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut bottom = ey + hh;
+    let mut extra = 0.0;
+    for members in node_order.chunk_by(|a, b| a.0 == b.0) {
+        let (top_extent, bottom_extent) = members.iter().fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(top, bottom), &(_, idx)| {
+                let layout = &layouts[idx];
+                (
+                    top.min(layout.dy - layout.height / 2.0),
+                    bottom.max(layout.dy + layout.height / 2.0),
+                )
+            },
+        );
+        let row = members[0].0;
+        let nominal = ey + hh + 8.0 + (row + 0.5) * rh;
+        let center = (nominal + extra).max(bottom + 32.0 - top_extent);
+        extra = center - nominal;
+        bottom = center + bottom_extent;
+        for &(_, idx) in members {
+            layouts[idx].center_y = center + layouts[idx].dy;
+        }
     }
-    let total_h = day - ey + 26.0;
+    let total_h = bottom - ey + 26.0;
 
     let mut out = Vec::new();
     let mut x = ex;
-    let mut cx: HashMap<String, f64> = HashMap::new();
-    let mut li: HashMap<String, usize> = HashMap::new();
+    let mut lane_centers = Vec::with_capacity(lanes.len());
 
     for (k, ln) in lanes.iter().enumerate() {
-        let w = lane_widths[k].1;
-        let lid = lane_widths[k].0.as_str();
-        cx.insert(lid.to_owned(), x + w / 2.0);
-        li.insert(lid.to_owned(), k);
+        let w = lane_widths[k];
+        lane_centers.push(x + w / 2.0);
         out.push(ghost_box(
             x,
             ey,
@@ -2114,26 +2170,22 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
     let mut info: HashMap<String, NodeMeta> = HashMap::new();
     for (idx, n) in nodes.iter().enumerate() {
         let nid = str_at(n, "id").ok_or("swimlane: node missing 'id'")?;
-        let lane = str_at(n, "lane").ok_or("swimlane: node missing 'lane'")?;
-        let &lane_cx = cx
-            .get(lane)
-            .ok_or_else(|| format!("swimlane: node '{nid}' uses unknown lane '{lane}'"))?;
         let kind = str_at(n, "kind").unwrap_or("step");
-        let row = f64_at(n, "row", 0.0);
-        let mx = lane_cx + f64_at(n, "dx", 0.0);
-        let my = ey + hh + 8.0 + row * rh + rh / 2.0 + f64_at(n, "dy", 0.0);
-        let (w, h) = node_sizes[idx];
+        let layout = &layouts[idx];
+        let mx = lane_centers[layout.lane_idx] + layout.dx;
+        let my = layout.center_y;
+        let (w, h) = (layout.width, layout.height);
         info.insert(
             nid.to_owned(),
             NodeMeta {
-                row,
+                row: layout.row,
                 kind: kind.to_owned(),
                 mx,
                 w,
             },
         );
         if kind == "start" || kind == "end" {
-            let d = if kind == "start" { 22.0 } else { 26.0 };
+            let d = if kind == "start" { w.min(22.0) } else { w };
             out.push(json!({
                 "t": kind, "id": nid, "x": mx - d / 2.0, "y": my - d / 2.0, "d": d,
                 "color": str_at(n, "color").unwrap_or("ink")
@@ -2147,13 +2199,13 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
             "y": my - h / 2.0,
             "w": w,
             "h": h,
-            "size": f64_at(n, "size", size),
+            "size": layout.size,
             "color": str_at(n, "color").unwrap_or("ink")
         });
-        if str_at(n, "text").is_some() {
+        if let Some(text) = &layout.text {
             b.as_object_mut()
                 .unwrap()
-                .insert("text".into(), json!(str_at(n, "text").unwrap_or("")));
+                .insert("text".into(), json!(text));
         }
         for k in ["fill", "fillStyle", "dashed", "weight", "noAutoWarn"] {
             if let Some(v) = n.get(k) {
@@ -2686,7 +2738,10 @@ fn m_badge(e: &Value) -> Result<Vec<Value>, String> {
 
 fn m_note(e: &Value) -> Result<Vec<Value>, String> {
     // Allow deferred node-attached notes without explicit x/y; resolved in compile_scene once target shapes are laid out.
-    if e.get("x").is_none() && e.get("y").is_none() && str_at(e, "to").is_some() {
+    if str_at(e, "to").is_some()
+        && ((e.get("x").is_none() && e.get("y").is_none())
+            || str_at(e, "id").is_some_and(|id| id.starts_with("user_note_")))
+    {
         let mut deferred = e.clone();
         if let Some(obj) = deferred.as_object_mut() {
             obj.insert("t".into(), json!("attached_note"));
@@ -3626,8 +3681,8 @@ fn compile_scene(
             let wrapped = wrap_swimlane_text(raw_txt, sz, 185.0);
             let tw = rong_chu(&wrapped, sz);
             let th = cao_chu(&wrapped, sz);
-            let nx = target.x + target.w + 22.0;
-            let ny = target.y + (target.h - th) / 2.0;
+            let nx = f64_at(&e, "x", target.x + target.w + 22.0);
+            let ny = f64_at(&e, "y", target.y + (target.h - th) / 2.0);
             let nid = str_at(&e, "id")
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("user_note_{to_id}"));
@@ -3655,17 +3710,20 @@ fn compile_scene(
                 "color": c,
                 "align": "left"
             }));
-            resolved_els.push(json!({
+            let mut pointer = json!({
                 "t": "arrow",
                 "from": nid,
                 "to": to_id,
-                "fromSide": "left",
-                "toSide": "right",
                 "color": c,
                 "dashed": true,
                 "weight": 1.0,
                 "head": "none"
-            }));
+            });
+            if e.get("x").is_none() && e.get("y").is_none() {
+                pointer["fromSide"] = json!("left");
+                pointer["toSide"] = json!("right");
+            }
+            resolved_els.push(pointer);
             continue;
         }
         resolved_els.push(e);
@@ -4581,11 +4639,19 @@ fn lint_scene(
         .filter(|h| is_shape_t(&h.t) && !h.ghost && !h.under)
         .collect();
 
-    // Background frames and swimlanes are marked `under` above. Any remaining
-    // substantial shape overlap is between visible nodes and should be repaired,
-    // including fully nested nodes that otherwise hide one another.
-    for (i, a) in than.iter().enumerate() {
-        for b in than.iter().skip(i + 1) {
+    let frame_ids: HashSet<_> = goc
+        .iter()
+        .filter(|e| bool_at(e, "_frame", false))
+        .filter_map(|e| str_at(e, "id"))
+        .collect();
+    let nodes: Vec<_> = than
+        .iter()
+        .filter(|shape| !frame_ids.contains(shape.id.as_str()))
+        .collect();
+    // Frames can enclose visible nodes. Visible nodes can also hide each other
+    // when they overlap, including when one is fully inside the other.
+    for (i, a) in nodes.iter().enumerate() {
+        for b in nodes.iter().skip(i + 1) {
             if a.w <= 0.0 || a.h <= 0.0 || b.w <= 0.0 || b.h <= 0.0 {
                 continue;
             }
@@ -5113,22 +5179,8 @@ fn svg_text_with_digit_font(text: &str) -> String {
 
 fn push_rough_line(
     out: &mut String,
-    x1: f64,
-    y1: f64,
-    x2: f64,
-    y2: f64,
-    roughness: f64,
-    rng: &mut Rng,
-) {
-    push_rough_line_mode(out, x1, y1, x2, y2, roughness, true, rng);
-}
-
-fn push_rough_line_mode(
-    out: &mut String,
-    x1: f64,
-    y1: f64,
-    x2: f64,
-    y2: f64,
+    (x1, y1): (f64, f64),
+    (x2, y2): (f64, f64),
     roughness: f64,
     multi_stroke: bool,
     rng: &mut Rng,
@@ -5209,8 +5261,7 @@ fn push_rough_line_mode(
 fn push_rough_bezier(
     out: &mut String,
     start: (f64, f64),
-    control1: (f64, f64),
-    control2: (f64, f64),
+    [control1, control2]: [(f64, f64); 2],
     end: (f64, f64),
     roughness: f64,
     multi_stroke: bool,
@@ -5245,9 +5296,7 @@ fn rough_smooth_curve(pts: &[(f64, f64)], closed: bool, roughness: f64, rng: &mu
     for pass in 0..passes {
         let j = roughness * if pass == 0 { 0.7 } else { 0.45 };
         if pts.len() == 2 {
-            push_rough_line(
-                &mut out, pts[0].0, pts[0].1, pts[1].0, pts[1].1, roughness, rng,
-            );
+            push_rough_line(&mut out, pts[0], pts[1], roughness, true, rng);
             break;
         }
         if pts.len() == 3 && !closed {
@@ -5359,8 +5408,7 @@ fn excalidraw_round_radius(width: f64, height: f64) -> f64 {
 }
 
 fn rough_rect_stroke(
-    x: f64,
-    y: f64,
+    (x, y): (f64, f64),
     w: f64,
     h: f64,
     r: f64,
@@ -5371,28 +5419,24 @@ fn rough_rect_stroke(
     let rad = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let mut out = String::new();
     if rad < 0.5 {
-        push_rough_line_mode(&mut out, x, y, x + w, y, roughness, multi_stroke, rng);
-        push_rough_line_mode(
+        push_rough_line(&mut out, (x, y), (x + w, y), roughness, multi_stroke, rng);
+        push_rough_line(
             &mut out,
-            x + w,
-            y,
-            x + w,
-            y + h,
+            (x + w, y),
+            (x + w, y + h),
             roughness,
             multi_stroke,
             rng,
         );
-        push_rough_line_mode(
+        push_rough_line(
             &mut out,
-            x + w,
-            y + h,
-            x,
-            y + h,
+            (x + w, y + h),
+            (x, y + h),
             roughness,
             multi_stroke,
             rng,
         );
-        push_rough_line_mode(&mut out, x, y + h, x, y, roughness, multi_stroke, rng);
+        push_rough_line(&mut out, (x, y + h), (x, y), roughness, multi_stroke, rng);
         return out;
     }
 
@@ -5410,16 +5454,7 @@ fn rough_rect_stroke(
     ];
     for (index, &(start, end)) in segments.iter().enumerate() {
         if index % 2 == 0 {
-            push_rough_line_mode(
-                &mut out,
-                start.0,
-                start.1,
-                end.0,
-                end.1,
-                roughness,
-                multi_stroke,
-                rng,
-            );
+            push_rough_line(&mut out, start, end, roughness, multi_stroke, rng);
         } else {
             let control = match index {
                 1 => (x + w, y),
@@ -5435,7 +5470,7 @@ fn rough_rect_stroke(
                 end.0 + (control.0 - end.0) * (2.0 / 3.0),
                 end.1 + (control.1 - end.1) * (2.0 / 3.0),
             );
-            push_rough_bezier(&mut out, start, c1, c2, end, roughness, multi_stroke, rng);
+            push_rough_bezier(&mut out, start, [c1, c2], end, roughness, multi_stroke, rng);
         }
     }
     out
@@ -5597,10 +5632,10 @@ fn rough_hachure_lines(
         active.retain(|edge| edge.ymax > y);
         active.sort_by(|a, b| a.x.total_cmp(&b.x));
         if (step_offset != 1.0 || (iteration as f64 % gap) == 0.0) && active.len() > 1 {
-            for pair in active.chunks_exact(2) {
+            for [left, right] in active.as_chunks::<2>().0 {
                 let round_js = |x: f64| (x + 0.5).floor();
-                let from = (round_js(pair[0].x), y);
-                let to = (round_js(pair[1].x), y);
+                let from = (round_js(left.x), y);
+                let to = (round_js(right.x), y);
                 lines.push((rotate(from, -angle), rotate(to, -angle)));
             }
         }
@@ -5632,11 +5667,10 @@ fn push_hachure_fill(defs: &mut String, body: &mut String, spec: &HachureSpec<'_
         for (from, to) in rough_hachure_lines(&spec.polygon, gap, angle, step) {
             push_rough_line(
                 out,
-                bx + from.0,
-                by + from.1,
-                bx + to.0,
-                by + to.1,
+                (bx + from.0, by + from.1),
+                (bx + to.0, by + to.1),
                 spec.roughness,
+                true,
                 rng,
             );
         }
@@ -5698,8 +5732,8 @@ fn push_arrowhead(
                 to.1 - len * (ang + spread).sin(),
             );
             let mut d = String::new();
-            push_rough_line_mode(&mut d, w1.0, w1.1, to.0, to.1, roughness, multi_stroke, rng);
-            push_rough_line_mode(&mut d, w2.0, w2.1, to.0, to.1, roughness, multi_stroke, rng);
+            push_rough_line(&mut d, w1, to, roughness, multi_stroke, rng);
+            push_rough_line(&mut d, w2, to, roughness, multi_stroke, rng);
             let _ = write!(
                 out,
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\"/>",
@@ -5772,7 +5806,7 @@ fn push_arrowhead(
             let b1 = (to.0 + px * half, to.1 + py * half);
             let b2 = (to.0 - px * half, to.1 - py * half);
             let mut d = String::new();
-            push_rough_line_mode(&mut d, b1.0, b1.1, b2.0, b2.1, roughness, multi_stroke, rng);
+            push_rough_line(&mut d, b1, b2, roughness, multi_stroke, rng);
             let _ = write!(
                 out,
                 "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\"/>",
@@ -5785,12 +5819,10 @@ fn push_arrowhead(
                 let dist = if kind == "crowfoot_one" { 10.0 } else { 15.0 };
                 let c = (to.0 - ux * dist, to.1 - uy * dist);
                 let half = 7.5;
-                push_rough_line_mode(
+                push_rough_line(
                     &mut d,
-                    c.0 + px * half,
-                    c.1 + py * half,
-                    c.0 - px * half,
-                    c.1 - py * half,
+                    (c.0 + px * half, c.1 + py * half),
+                    (c.0 - px * half, c.1 - py * half),
                     roughness,
                     multi_stroke,
                     rng,
@@ -5801,26 +5833,8 @@ fn push_arrowhead(
                 let spread = 8.0;
                 let t1 = (to.0 + px * spread, to.1 + py * spread);
                 let t2 = (to.0 - px * spread, to.1 - py * spread);
-                push_rough_line_mode(
-                    &mut d,
-                    base.0,
-                    base.1,
-                    t1.0,
-                    t1.1,
-                    roughness,
-                    multi_stroke,
-                    rng,
-                );
-                push_rough_line_mode(
-                    &mut d,
-                    base.0,
-                    base.1,
-                    t2.0,
-                    t2.1,
-                    roughness,
-                    multi_stroke,
-                    rng,
-                );
+                push_rough_line(&mut d, base, t1, roughness, multi_stroke, rng);
+                push_rough_line(&mut d, base, t2, roughness, multi_stroke, rng);
             }
             let _ = write!(
                 out,
@@ -5915,7 +5929,15 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
         let x = e.x + ox;
         let y = e.y + oy;
         let wrap_id = !e.id.is_empty();
-        if wrap_id {
+        if e.el_type == "text" && e.id.starts_with("user_note_") {
+            let _ = write!(
+                body,
+                "<g data-el-id=\"{}\" data-note-x=\"{}\" data-note-y=\"{}\">",
+                escape_xml(&e.id),
+                e.x,
+                e.y,
+            );
+        } else if wrap_id {
             let _ = write!(body, "<g data-el-id=\"{}\">", escape_xml(&e.id));
         }
 
@@ -5930,8 +5952,7 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 // RoughGenerator computes the outline ops before fill ops, then
                 // serializes fill first and outline second.
                 let stroke_d = rough_rect_stroke(
-                    x,
-                    y,
+                    (x, y),
                     e.width,
                     e.height,
                     rad,
@@ -6090,12 +6111,10 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                     for k in 0..4 {
                         let a = pts[k];
                         let b = pts[(k + 1) % 4];
-                        push_rough_line_mode(
+                        push_rough_line(
                             &mut d,
-                            a.0,
-                            a.1,
-                            b.0,
-                            b.1,
+                            a,
+                            b,
                             e.roughness,
                             e.stroke_style == "solid",
                             &mut rng,
@@ -6189,12 +6208,10 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 } else {
                     let mut d = String::new();
                     for w in abs_pts.windows(2) {
-                        push_rough_line_mode(
+                        push_rough_line(
                             &mut d,
-                            w[0].0,
-                            w[0].1,
-                            w[1].0,
-                            w[1].1,
+                            w[0],
+                            w[1],
                             e.roughness,
                             e.stroke_style == "solid",
                             &mut rng,
@@ -7143,7 +7160,7 @@ mod tests {
     }
 
     #[test]
-    fn all_upstream_example_macros_match_source_expansion_goldens() {
+    fn upstream_examples_match_macro_expansion_goldens() {
         const EXAMPLES: &[&str] = &[
             "01-request-flow.json",
             "02-anatomy.json",
@@ -7167,7 +7184,7 @@ mod tests {
             "19-curve.json",
             "20-icon.json",
             "21-sequence-frames.json",
-            "22-swimlane.json",
+            "22-swimlane.json", // App layout keeps nodes inside their lane.
             "23-composite-state.json",
             "24-er-crowfoot.json",
             "25-system-two-flows.json",
@@ -7198,7 +7215,7 @@ mod tests {
             assert_eq!(
                 normalize_macro_value(json!(actual)),
                 normalize_macro_value(expected),
-                "macro expansion differs from upstream source for {name}"
+                "macro expansion differs from the expected output for {name}"
             );
         }
     }
@@ -7224,7 +7241,7 @@ mod tests {
 
     #[test]
     fn deferred_attached_note_renders_without_recursion_or_crash() {
-        let spec = vec![
+        let mut spec = vec![
             json!({
                 "t": "swimlane",
                 "x": 0,
@@ -7246,6 +7263,20 @@ mod tests {
         assert!(rendered.svg.contains("user_note_b1"));
         assert!(rendered.svg.contains("web server:"));
         assert!(rendered.drawio_xml.contains("web server:"));
+
+        spec[1]["x"] = json!(-120.0);
+        spec[1]["y"] = json!(250.0);
+        let icons = builtin_icons();
+        let moved = render_spec_elements(&spec, icons).unwrap();
+        assert!(
+            moved
+                .svg
+                .contains(r#"data-el-id="user_note_b1" data-note-x="-120" data-note-y="250""#)
+        );
+        let compiled = compile_scene(&spec, icons).unwrap();
+        let pointer = &compiled.lint_arrows[0];
+        assert_eq!(pointer.from.as_deref(), Some("user_note_b1"));
+        assert_eq!(pointer.to.as_deref(), Some("b1"));
     }
 
     #[test]
@@ -7324,7 +7355,21 @@ mod tests {
     }
 
     #[test]
-    fn swimlane_wraps_long_vietnamese_step_text_inside_its_lane() {
+    fn linter_reports_nested_nodes_inside_a_frame() {
+        let elements = [
+            json!({ "t": "frame", "id": "frame", "x": 0, "y": 0, "w": 300, "h": 200 }),
+            json!({ "t": "box", "id": "outer", "x": 30, "y": 30, "w": 180, "h": 120 }),
+            json!({ "t": "box", "id": "inner", "x": 60, "y": 60, "w": 80, "h": 60 }),
+        ];
+        let out = render_spec_elements(&elements, builtin_icons()).unwrap();
+        assert_eq!(out.errors.len(), 1, "{:?}", out.errors);
+        let error = &out.errors[0];
+        assert!(error.contains("'outer'") && error.contains("'inner'"));
+    }
+
+    #[test]
+    fn swimlane_fits_wide_nodes_and_long_labels_inside_their_lanes() {
+        let label = "Nhập thông tin liên hệ và ghi chú bệnh/nhu cầu thuốc";
         let spec = json!({
             "t": "swimlane",
             "x": 0,
@@ -7342,7 +7387,19 @@ mod tests {
                     "lane": "user",
                     "row": 1,
                     "kind": "step",
-                    "text": "Nhập thông tin liên hệ và ghi chú bệnh/nhu cầu thuốc"
+                    "w": 240,
+                    "h": 45,
+                    "text": label
+                },
+                {
+                    "id": "q",
+                    "lane": "sys",
+                    "row": 1,
+                    "kind": "decision",
+                    "w": 360,
+                    "h": 76,
+                    "dx": -40,
+                    "text": "Loại mẫu báo cáo kết quả?"
                 },
                 {
                     "id": "n2",
@@ -7354,36 +7411,40 @@ mod tests {
             ],
             "edges": [
                 { "from": "s", "to": "n1" },
-                { "from": "n1", "to": "n2", "text": "Gửi yêu cầu" }
+                { "from": "q", "to": "n2" }
             ]
         });
         let expanded = m_swimlane(&spec).unwrap();
-        let n1 = expanded
-            .iter()
-            .find(|el| str_at(el, "id") == Some("n1"))
-            .expect("node n1 present");
-        let n1_x = n1["x"].as_f64().unwrap();
-        let n1_w = n1["w"].as_f64().unwrap();
-        let n1_text = n1["text"].as_str().unwrap();
-        assert!(
-            n1_text.contains('\n'),
-            "expected long label to wrap onto multiple lines: {n1_text}"
-        );
-        assert!(
-            n1_x >= 0.0,
-            "box left edge {n1_x} must not overflow left of lane 0"
-        );
-        assert!(
-            n1_x + n1_w <= 200.0,
-            "box right edge {} must stay inside lane 0 width 200",
-            n1_x + n1_w
-        );
+        let node = |id| {
+            expanded
+                .iter()
+                .find(|e| str_at(e, "id") == Some(id))
+                .unwrap()
+        };
+        for (id, lane_x) in [("n1", 0.0), ("q", 200.0), ("n2", 200.0)] {
+            let e = node(id);
+            let x = e["x"].as_f64().unwrap();
+            let width = e["w"].as_f64().unwrap();
+            assert!(
+                x >= lane_x + 12.0 && x + width <= lane_x + 188.0,
+                "{id}: {e}"
+            );
+        }
+        let text = node("n1")["text"].as_str().unwrap();
+        assert!(text.contains('\n'));
+        assert_eq!(text.replace('\n', " "), label);
+        assert!(node("n1")["h"].as_f64().unwrap() > 45.0);
+        assert!(node("q")["h"].as_f64().unwrap() > 76.0);
+        let q_bottom = node("q")["y"].as_f64().unwrap() + node("q")["h"].as_f64().unwrap();
+        assert!(node("n2")["y"].as_f64().unwrap() - q_bottom >= 31.99);
+        let rendered = render_spec_elements(&[spec], builtin_icons()).unwrap();
+        assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
     }
 
     #[test]
-    fn question_diamond_is_highlighted_in_amber_and_exports_valid_drawio_xml() {
+    fn diamond_with_explicit_warn_style_exports_amber_svg_and_valid_drawio_xml() {
         let els = json!([
-            { "t": "diamond", "id": "q", "x": 40, "y": 40, "w": 220, "h": 110, "text": "Thanh toán trong 5-10 phút?" },
+            { "t": "diamond", "id": "q", "x": 40, "y": 40, "w": 220, "h": 110, "text": "Thanh toán trong 5-10 phút?", "color": "warn", "fill": "warn" },
             { "t": "box", "id": "ok", "x": 340, "y": 65, "w": 160, "h": 56, "text": "Giao hàng", "fill": "node" },
             { "t": "arrow", "from": "q", "to": "ok", "text": "Đã thanh toán" }
         ]);
@@ -7391,7 +7452,7 @@ mod tests {
         let warn_stroke = resolve_color("warn").unwrap();
         let warn_fill = resolve_fill(Some("warn")).unwrap();
         assert!(
-            out.svg.contains(&warn_stroke) || out.svg.contains(&warn_fill),
+            out.svg.contains(&warn_stroke) && out.svg.contains(&warn_fill),
             "expected amber warn highlight ({warn_stroke}/{warn_fill}) for '?' diamond"
         );
         assert!(out.drawio_xml.contains("<mxfile"));

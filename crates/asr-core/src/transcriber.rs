@@ -121,11 +121,11 @@ impl ResourceProfile {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
             let p_cores = Self::performance_cores().min(Self::available_cores());
-            return match self {
+            match self {
                 ResourceProfile::Eco => (p_cores / 2).max(2).min(p_cores),
                 // Keep Balanced and Max strictly on P-cores when Metal is active.
                 ResourceProfile::Balanced | ResourceProfile::Max => p_cores.max(2),
-            };
+            }
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         {

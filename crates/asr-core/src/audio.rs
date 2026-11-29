@@ -82,8 +82,8 @@ impl Pcm16File {
             let bytes = remaining.min(raw.len());
             file.read_exact(&mut raw[..bytes])
                 .map_err(|e| format!("lỗi đọc đoạn audio: {e}"))?;
-            for pair in raw[..bytes].chunks_exact(2) {
-                out.push(f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32768.0);
+            for &pair in raw[..bytes].as_chunks::<2>().0 {
+                out.push(f32::from(i16::from_le_bytes(pair)) / 32768.0);
             }
             remaining -= bytes;
         }

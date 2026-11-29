@@ -1,5 +1,12 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.10 (2026-11-29)
+
+- Kéo trực tiếp ghi chú đã lưu trên sơ đồ. Khi thả, ứng dụng lưu vị trí mới và cập nhật đường nối.
+- Giữ ô chữ nhật và hình thoi trong làn của chúng. Nhãn dài tự xuống dòng và các hàng bên dưới dịch xuống khi cần.
+- Bỏ nút Vừa khung và nút đặt lại 100% trong cửa sổ xem phóng to.
+- Sửa lỗi báo chồng lấn khi các nút nằm trong khung nhóm.
+
 ## v0.6.9 (2026-11-29)
 
 - Thay chữ trên nút đổi giao diện sơ đồ bằng biểu tượng mặt trời/mặt trăng.

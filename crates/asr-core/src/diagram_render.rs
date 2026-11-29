@@ -1953,9 +1953,9 @@ pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, Strin
         let icons = crate::ve_engine::builtin_icons();
         let augmented = append_uncertainty_footer_card(diagram, &diagram.ve_elements, icons);
         let export_els = augmented.as_deref().unwrap_or(&diagram.ve_elements);
-        let out = crate::ve_engine::render_spec_elements(&export_els, icons)?;
+        let out = crate::ve_engine::render_spec_elements(export_els, icons)?;
         let dark_svg = crate::ve_engine::render_spec_elements_with_theme(
-            &export_els,
+            export_els,
             icons,
             crate::ve_engine::ThemeMode::Dark,
         )

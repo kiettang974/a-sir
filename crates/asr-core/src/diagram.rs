@@ -1358,7 +1358,7 @@ mod tests {
         let sent = client.captured_user.lock().unwrap().clone();
         assert!(sent.contains("Phễu chuyển đổi"));
         assert!(sent.contains("funnel"));
-        assert!(sent.contains("Khung template JSON mẫu"));
+        assert!(sent.contains(strategy_template(Some("funnel")).unwrap()));
     }
 
     #[test]

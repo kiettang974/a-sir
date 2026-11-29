@@ -511,16 +511,17 @@ function syncUserNoteColors(diagram: ProcessDiagram): void {
 
 const USER_NOTE_PREFIX = "user_note_";
 
-function findAttachedNodeNote(diagram: ProcessDiagram, nodeId: string): string {
+function findAttachedNodeNote(diagram: ProcessDiagram, nodeId: string): Record<string, unknown> | undefined {
   const noteId = `${USER_NOTE_PREFIX}${nodeId}`;
+  let fallback: Record<string, unknown> | undefined;
   for (const item of diagram.veElements ?? []) {
     if (!item || typeof item !== "object") continue;
     const obj = item as Record<string, unknown>;
-    if (obj.t === "note" && (obj.id === noteId || obj.to === nodeId) && typeof obj.text === "string") {
-      return obj.text;
-    }
+    if (obj.t !== "note" || typeof obj.text !== "string") continue;
+    if (obj.id === noteId) return obj;
+    if (obj.to === nodeId) fallback ??= obj;
   }
-  return "";
+  return fallback;
 }
 
 function upsertAttachedNodeNote(
@@ -531,11 +532,7 @@ function upsertAttachedNodeNote(
 ): void {
   const noteId = `${USER_NOTE_PREFIX}${nodeId}`;
   const list = Array.isArray(diagram.veElements) ? [...diagram.veElements] : [];
-  const previous = list.find((item) => {
-    if (!item || typeof item !== "object") return false;
-    const obj = item as Record<string, unknown>;
-    return obj.t === "note" && (obj.id === noteId || obj.to === nodeId);
-  }) as Record<string, unknown> | undefined;
+  const previous = findAttachedNodeNote(diagram, nodeId);
   const filtered = list.filter((item) => {
     if (!item || typeof item !== "object") return true;
     const obj = item as Record<string, unknown>;
@@ -972,25 +969,6 @@ export function diagramPane(
           textContent: "+",
           onclick: () => {
             modalZoom = Math.min(2.5, Math.round((modalZoom + 0.15) * 100) / 100);
-            renderModalSvg();
-          },
-        }),
-        el("button", {
-          className: "link",
-          textContent: "Vừa khung",
-          onclick: () => {
-            const availW = Math.max(360, stage.clientWidth - 48);
-            const availH = Math.max(320, stage.clientHeight - 48);
-            const fit = Math.min(1.5, availW / rendered.width, availH / rendered.height);
-            modalZoom = Math.max(0.35, Math.round(fit * 100) / 100);
-            renderModalSvg();
-          },
-        }),
-        el("button", {
-          className: "link",
-          textContent: "100%",
-          onclick: () => {
-            modalZoom = 1;
             renderModalSvg();
           },
         }),
@@ -1720,6 +1698,9 @@ export function diagramPane(
     onSaved?: (nextDiagram: ProcessDiagram, nextRendered: RenderedDiagram) => void,
   ): (() => void) => {
     let activeInline: HTMLElement | null = null;
+    let saving = false;
+    let suppressClick = false;
+    let cancelDrag: (() => void) | undefined;
     const closeInline = () => {
       activeInline?.remove();
       activeInline = null;
@@ -1730,10 +1711,92 @@ export function diagramPane(
       const rawId = g.getAttribute("data-el-id") ?? "";
       if (findEditableNodeText(diagram, rawId, svgEl)) {
         g.classList.add("diagram-node-editable");
+        if (g.hasAttribute("data-note-x")) g.classList.add("diagram-saved-note");
       }
     }
 
+    const saveNote = async (nodeId: string, text: string, position?: { x: number; y: number }) => {
+      const st = getState(id);
+      if (saving || st.diagram !== diagram) return;
+      saving = true;
+      const strategy = st.selectedStrategy;
+      const mode = st.uncertaintyMode;
+      const cloned: ProcessDiagram = JSON.parse(JSON.stringify(diagram));
+      upsertAttachedNodeNote(cloned, nodeId, text, position);
+      try {
+        const nextRendered = await invoke<RenderedDiagram>("render_diagram", { diagram: cloned });
+        if (st.diagram !== diagram) return;
+        const payload = buildPersistPayload({ ...st, cache: new Map(st.cache) }, cloned, strategy, mode);
+        st.savedPath = await invoke<string>("save_diagram", { id, diagram: payload });
+        st.cache.set(cacheKey(strategy, mode), { diagram: cloned, rendered: nextRendered });
+        if (st.diagram === diagram) {
+          st.diagram = cloned;
+          st.rendered = nextRendered;
+          onSaved?.(cloned, nextRendered);
+          draw();
+        }
+      } catch (e) {
+        st.error = `Không lưu được ghi chú nút: ${e}`;
+        draw();
+      } finally {
+        saving = false;
+      }
+    };
+
+    const onStagePointerDown = (ev: PointerEvent) => {
+      suppressClick = false;
+      if (ev.button !== 0 || !ev.isPrimary || saving || activeInline || cancelDrag) return;
+      const group = (ev.target as Element | null)?.closest<SVGGElement>("g.diagram-saved-note");
+      const matrix = svgEl.getScreenCTM();
+      if (!group || !matrix) return;
+      const nodeId = (group.dataset.elId ?? "").slice(USER_NOTE_PREFIX.length);
+      const note = findAttachedNodeNote(diagram, nodeId)?.text;
+      const x = Number(group.getAttribute("data-note-x"));
+      const y = Number(group.getAttribute("data-note-y"));
+      if (typeof note !== "string" || !note.trim() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      const inverse = matrix.inverse();
+      const start = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(inverse);
+      const delta = (event: PointerEvent) => {
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+        return { x: point.x - start.x, y: point.y - start.y };
+      };
+      let moved = false;
+      const move = (event: PointerEvent) => {
+        if (event.pointerId !== ev.pointerId) return;
+        if (!moved && Math.hypot(event.clientX - ev.clientX, event.clientY - ev.clientY) < 4) return;
+        moved = true;
+        const offset = delta(event);
+        group.setAttribute("transform", `translate(${offset.x} ${offset.y})`);
+        group.classList.add("diagram-note-dragging");
+      };
+      const stop = () => {
+        group.removeEventListener("pointermove", move);
+        group.removeEventListener("pointerup", drop);
+        group.removeEventListener("lostpointercapture", stop);
+        if (group.hasPointerCapture(ev.pointerId)) group.releasePointerCapture(ev.pointerId);
+        group.removeAttribute("transform");
+        group.classList.remove("diagram-note-dragging");
+        cancelDrag = undefined;
+      };
+      const drop = (event: PointerEvent) => {
+        if (event.pointerId !== ev.pointerId) return;
+        stop();
+        if (!moved) return;
+        suppressClick = true;
+        const offset = delta(event);
+        group.setAttribute("transform", `translate(${offset.x} ${offset.y})`);
+        void saveNote(nodeId, note, { x: x + offset.x, y: y + offset.y })
+          .finally(() => group.removeAttribute("transform"));
+      };
+      cancelDrag = stop;
+      group.setPointerCapture(ev.pointerId);
+      group.addEventListener("pointermove", move);
+      group.addEventListener("pointerup", drop);
+      group.addEventListener("lostpointercapture", stop);
+    };
+
     const onStageClick = (ev: MouseEvent) => {
+      if (suppressClick || saving) return;
       const clickedGroup = (ev.target as Element | null)?.closest<SVGGElement>("g[data-el-id]");
       if (!clickedGroup) {
         closeInline();
@@ -1748,7 +1811,8 @@ export function diagramPane(
       ev.stopPropagation();
       closeInline();
 
-      const existingNote = findAttachedNodeNote(diagram, found.id);
+      const noteText = findAttachedNodeNote(diagram, found.id)?.text;
+      const existingNote = typeof noteText === "string" ? noteText : "";
       const isClickingExistingNote = rawId.startsWith(USER_NOTE_PREFIX);
       const editor = el("div", {
         className: "diagram-inline-note",
@@ -1759,37 +1823,16 @@ export function diagramPane(
         ariaLabel: `Ghi chú cho ${found.text}`,
         onclick: (pev: MouseEvent) => pev.stopPropagation(),
       });
-      editor.dataset.placeholder = "Ghi chú… (click ra ngoài để lưu)";
+      editor.dataset.placeholder = "Ghi chú…";
       editor.innerText = existingNote;
 
       let finished = false;
-      let notePosition: { x: number; y: number } | undefined;
-      const commit = async () => {
+      const commit = () => {
         if (finished) return;
         finished = true;
         const trimmed = (editor.innerText ?? "").replace(/\r\n/g, "\n").trim();
         closeInline();
-        if (trimmed === existingNote.trim() && !notePosition) return;
-        const st = getState(id);
-        if (!st.diagram) return;
-        const cloned: ProcessDiagram = JSON.parse(JSON.stringify(st.diagram));
-        upsertAttachedNodeNote(cloned, found.id, trimmed, notePosition);
-        try {
-          const nextRendered = await invoke<RenderedDiagram>("render_diagram", { diagram: cloned });
-          st.diagram = cloned;
-          st.rendered = nextRendered;
-          st.cache.set(cacheKey(st.selectedStrategy, st.uncertaintyMode), {
-            diagram: cloned,
-            rendered: nextRendered,
-          });
-          const payload = buildPersistPayload(st, cloned, st.selectedStrategy, st.uncertaintyMode);
-          st.savedPath = await invoke<string>("save_diagram", { id, diagram: payload });
-          onSaved?.(cloned, nextRendered);
-          draw();
-        } catch (e) {
-          st.error = `Không lưu được ghi chú nút: ${e}`;
-          draw();
-        }
+        if (trimmed !== existingNote.trim()) void saveNote(found.id, trimmed);
       };
 
       editor.addEventListener("keydown", (kev) => {
@@ -1800,9 +1843,7 @@ export function diagramPane(
           closeInline();
         }
       });
-      editor.addEventListener("blur", () => {
-        void commit();
-      });
+      editor.addEventListener("blur", commit);
 
       const wrapRect = stageWrap.getBoundingClientRect();
       const targetRect = clickedGroup.getBoundingClientRect();
@@ -1816,40 +1857,6 @@ export function diagramPane(
       const top = Math.max(48, Math.min(wrapRect.height - 64, rawTop));
       editor.style.left = `${Math.round(left)}px`;
       editor.style.top = `${Math.round(top)}px`;
-      editor.title = "Kéo tay nắm ⋮⋮ để di chuyển; click ra ngoài để lưu";
-      editor.addEventListener("pointerdown", (pev) => {
-        const rect = editor.getBoundingClientRect();
-        const nearHandle = pev.clientY - rect.top <= 22 && rect.right - pev.clientX <= 34;
-        if (pev.button !== 0 || !nearHandle) return;
-        pev.preventDefault();
-        pev.stopPropagation();
-        const startX = pev.clientX;
-        const startY = pev.clientY;
-        const startLeft = Number.parseFloat(editor.style.left) || 0;
-        const startTop = Number.parseFloat(editor.style.top) || 0;
-        editor.setPointerCapture(pev.pointerId);
-        const move = (event: PointerEvent) => {
-          editor.style.left = `${Math.max(12, startLeft + event.clientX - startX)}px`;
-          editor.style.top = `${Math.max(48, startTop + event.clientY - startY)}px`;
-        };
-        const stop = () => {
-          editor.removeEventListener("pointermove", move);
-          editor.removeEventListener("pointerup", stop);
-          editor.removeEventListener("pointercancel", stop);
-          const svgRect = svgEl.getBoundingClientRect();
-          const wrapRectNow = stageWrap.getBoundingClientRect();
-          const viewBox = svgEl.viewBox.baseVal;
-          const scaleX = viewBox.width / Math.max(1, svgRect.width);
-          const scaleY = viewBox.height / Math.max(1, svgRect.height);
-          notePosition = {
-            x: viewBox.x + (wrapRectNow.left + (Number.parseFloat(editor.style.left) || 0) - svgRect.left) * scaleX,
-            y: viewBox.y + (wrapRectNow.top + (Number.parseFloat(editor.style.top) || 0) - svgRect.top) * scaleY + 14,
-          };
-        };
-        editor.addEventListener("pointermove", move);
-        editor.addEventListener("pointerup", stop, { once: true });
-        editor.addEventListener("pointercancel", stop, { once: true });
-      });
       stageWrap.append(editor);
       activeInline = editor;
       editor.focus();
@@ -1864,9 +1871,12 @@ export function diagramPane(
     };
 
     stageEl.addEventListener("click", onStageClick);
+    stageEl.addEventListener("pointerdown", onStagePointerDown);
     return () => {
+      cancelDrag?.();
       closeInline();
       stageEl.removeEventListener("click", onStageClick);
+      stageEl.removeEventListener("pointerdown", onStagePointerDown);
     };
   };
 

@@ -998,16 +998,20 @@ export function diagramPane(
         el("button", {
           className: "btn-ghost diagram-zoom-btn",
           title: darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối (Excalidraw Dark)",
-          textContent: darkTheme ? "Nền sáng" : "Nền tối",
+          ariaLabel: darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối",
           onclick: (ev: MouseEvent) => {
             darkTheme = !darkTheme;
             saveDiagramViewSettings(zoom, darkTheme);
             const btn = ev.currentTarget as HTMLButtonElement | null;
-            if (btn) btn.textContent = darkTheme ? "Nền sáng" : "Nền tối";
+            if (btn) {
+              btn.replaceChildren(icon(darkTheme ? "sun" : "moon", 16));
+              btn.title = darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối (Excalidraw Dark)";
+              btn.setAttribute("aria-label", darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối");
+            }
             renderModalSvg();
             draw();
           },
-        }),
+        }, icon(darkTheme ? "sun" : "moon", 16)),
         el("span", { className: "diagram-stage-sep" }),
         el("button", {
           className: "btn-ghost",
@@ -2062,13 +2066,12 @@ export function diagramPane(
           className: "btn-ghost diagram-zoom-btn",
           title: darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối (Excalidraw Dark)",
           ariaLabel: darkTheme ? "Chuyển sang nền sáng" : "Chuyển sang nền tối",
-          textContent: darkTheme ? "Sáng" : "Tối",
           onclick: () => {
             darkTheme = !darkTheme;
             saveDiagramViewSettings(zoom, darkTheme);
             draw();
           },
-        }),
+        }, icon(darkTheme ? "sun" : "moon", 16)),
         el("span", { className: "diagram-stage-sep" }),
         el(
           "button",

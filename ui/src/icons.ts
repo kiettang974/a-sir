@@ -27,7 +27,9 @@ export type IconName =
   | "mac"
   | "windows"
   | "linux"
-  | "mobile";
+  | "mobile"
+  | "sun"
+  | "moon";
 
 const PATHS: Record<IconName, string> = {
   plus: '<path d="M8 3.2v9.6M3.2 8h9.6"/>',
@@ -56,6 +58,8 @@ const PATHS: Record<IconName, string> = {
   windows: '<path fill="currentColor" stroke="none" d="M2 3.6 7.5 2.8v4.8H2V3.6Zm6.3-.9L14 1.8v5.8H8.3V2.7ZM2 8.4h5.5v4.8L2 12.4V8.4Zm6.3 0H14v5.8l-5.7-.9V8.4Z"/>',
   linux: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M8 1.2c1.9 0 2.6 1.3 2.6 3.3 0 1 .4 1.8 1.2 3 .7 1.1 1.2 2.6.8 4 1 .5 1.5 1.4 1.1 2.1-.5.8-2.1 1.2-3.5 1-.9-.2-1.3-.7-1.5-1.2-.5.1-.9.1-1.4 0-.2.5-.6 1-1.5 1.2-1.4.2-3-.2-3.5-1-.4-.7.1-1.6 1.1-2.1-.4-1.4.1-2.9.8-4 .8-1.2 1.2-2 1.2-3 0-2 .7-3.3 2.6-3.3Zm0 5.3c-1.5 0-2.7 1.7-2.7 3.7 0 1.6 1.1 2.4 2.7 2.4s2.7-.8 2.7-2.4c0-2-1.2-3.7-2.7-3.7ZM4.2 12.2c-.6.1-1.1.3-1.1.8 0 .5.8.9 1.9.9.9 0 1.4-.5 1.2-1-.3-.6-1.2-.9-2-.7Zm7.6 0c-.8-.2-1.7.1-2 .7-.2.5.3 1 1.2 1 1.1 0 1.9-.4 1.9-.9 0-.5-.5-.7-1.1-.8ZM6.9 3.1a.65.8 0 1 0 0 1.6.65.8 0 1 0 0-1.6Zm2.2 0a.65.8 0 1 0 0 1.6.65.8 0 1 0 0-1.6ZM6.6 5.2c.6-.5 2.2-.5 2.8 0-.3.6-.9.9-1.4.9s-1.1-.3-1.4-.9Z"/>',
   mobile: '<rect x="4.5" y="1.8" width="7" height="12.4" rx="1.4" stroke-width="1.45"/><path d="M7.1 11.9h1.8" stroke-width="1.4"/>',
+  sun: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"/>',
+  moon: '<path d="M12.8 9.8A5.8 5.8 0 0 1 6.2 3.2 5.8 5.8 0 1 0 12.8 9.8Z"/>',
 };
 
 export function icon(name: IconName, size = 15): SVGSVGElement {

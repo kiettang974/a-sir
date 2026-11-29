@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.9 (2026-11-29)
+
+- Thay chữ trên nút đổi giao diện sơ đồ bằng biểu tượng mặt trời/mặt trăng.
+
 ## v0.6.8 (2026-11-29)
 
 - Phát hiện và yêu cầu sửa cả các nút sơ đồ bị lồng/chồng lên nhau; không bỏ qua node sinh từ macro.

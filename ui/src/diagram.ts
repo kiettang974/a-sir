@@ -1895,6 +1895,8 @@ export function diagramPane(
     if (!pane.isConnected && loadedLocal) return;
     stopLoadingTimer();
     const st = getState(id);
+    const diagramTab = tabs.querySelector<HTMLButtonElement>("#record-flow-diagram");
+    if (diagramTab) diagramTab.textContent = st.running ? "Đang vẽ sơ đồ…" : "Sơ đồ";
 
     if (!loadedLocal) {
       head.replaceChildren(

@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.5 (2026-11-29)
+
+- Sửa nhãn tab sơ đồ bị giữ trạng thái “Đang vẽ sơ đồ…” sau khi tạo xong.
+
 ## v0.6.4 (2026-11-29)
 
 - Thêm ô tìm kiếm mẫu sơ đồ theo tên hoặc mô tả trong thư viện mẫu.

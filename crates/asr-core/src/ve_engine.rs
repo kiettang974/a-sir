@@ -253,7 +253,6 @@ pub struct VeOutput {
     pub reminders: Vec<String>,
 }
 
-
 fn f64_at(v: &Value, k: &str, default: f64) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(default)
 }
@@ -284,12 +283,7 @@ fn opt_val_str(v: &Value, k: &str) -> Option<String> {
 // Text sizing & geometry helpers (1:1 port of ve.py)
 
 fn rong_chu(s: &str, size: f64) -> f64 {
-    s.split('\n')
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(0) as f64
-        * size
-        * 0.52
+    s.split('\n').map(|l| l.chars().count()).max().unwrap_or(0) as f64 * size * 0.52
 }
 
 fn cao_chu(s: &str, size: f64) -> f64 {
@@ -306,7 +300,9 @@ fn mep(x: f64, y: f64, w: f64, h: f64, side: &str, at: f64) -> Result<(f64, f64)
         "bottom" => Ok((x + w * at, y + h)),
         "left" => Ok((x, y + h * at)),
         "right" => Ok((x + w, y + h * at)),
-        other => Err(format!("unknown side '{other}' (expected top/bottom/left/right)")),
+        other => Err(format!(
+            "unknown side '{other}' (expected top/bottom/left/right)"
+        )),
     }
 }
 
@@ -495,17 +491,19 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
         .get("labels")
         .and_then(Value::as_array)
         .ok_or("cells: missing 'labels'")?;
-    let ws: Option<Vec<f64>> = e.get("widths").and_then(Value::as_array).map(|arr| {
-        arr.iter().filter_map(Value::as_f64).collect()
-    });
+    let ws: Option<Vec<f64>> = e
+        .get("widths")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_f64).collect());
     if let Some(ref wv) = ws
-        && wv.len() != labs.len() {
-            return Err(format!(
-                "cells '{id}': widths has {} items, labels has {}",
-                wv.len(),
-                labs.len()
-            ));
-        }
+        && wv.len() != labs.len()
+    {
+        return Err(format!(
+            "cells '{id}': widths has {} items, labels has {}",
+            wv.len(),
+            labs.len()
+        ));
+    }
     let marks = e.get("marks").and_then(Value::as_object);
     let size = f64_at(e, "size", 18.0);
     let mut out = Vec::new();
@@ -535,9 +533,10 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
         });
         for k in ["color", "fill", "fillStyle", "weight", "dashed"] {
             if let Some(val) = m.and_then(|mv| mv.get(k)).or_else(|| e.get(k))
-                && !val.is_null() {
-                    b.as_object_mut().unwrap().insert(k.into(), val.clone());
-                }
+                && !val.is_null()
+            {
+                b.as_object_mut().unwrap().insert(k.into(), val.clone());
+            }
         }
         out.push(b);
 
@@ -582,7 +581,10 @@ fn m_cells(e: &Value) -> Result<Vec<Value>, String> {
         "t": "anchor", "id": id, "x": x, "y": y, "w": tot_w, "h": tot_h
     }));
     if let Some(title) = str_at(e, "title") {
-        let has_idx = e.get("index").map(|v| !matches!(v, Value::Bool(false) | Value::Null)).unwrap_or(false);
+        let has_idx = e
+            .get("index")
+            .map(|v| !matches!(v, Value::Bool(false) | Value::Null))
+            .unwrap_or(false);
         let dy = if has_idx && !col { 46.0 } else { 28.0 };
         out.push(json!({
             "t": "text",
@@ -630,9 +632,10 @@ fn m_grid(e: &Value) -> Result<Vec<Value>, String> {
             });
             for k in ["color", "fill", "fillStyle", "weight"] {
                 if let Some(val) = m.and_then(|mv| mv.get(k)).or_else(|| e.get(k))
-                    && !val.is_null() {
-                        b.as_object_mut().unwrap().insert(k.into(), val.clone());
-                    }
+                    && !val.is_null()
+                {
+                    b.as_object_mut().unwrap().insert(k.into(), val.clone());
+                }
             }
             out.push(b);
         }
@@ -714,7 +717,13 @@ fn m_table(e: &Value) -> Result<Vec<Value>, String> {
             let fill = mc
                 .and_then(|v| str_at(v, "fill"))
                 .or_else(|| m.and_then(|v| str_at(v, "fill")))
-                .or_else(|| if la_head { Some("soft") } else { str_at(e, "fill") });
+                .or_else(|| {
+                    if la_head {
+                        Some("soft")
+                    } else {
+                        str_at(e, "fill")
+                    }
+                });
             let mut b = json!({
                 "t": "box",
                 "id": format!("{id}.{}.{c}", if la_head { "h".to_owned() } else { ri.to_string() }),
@@ -734,12 +743,16 @@ fn m_table(e: &Value) -> Result<Vec<Value>, String> {
                 .and_then(|v| str_at(v, "fillStyle"))
                 .or_else(|| m.and_then(|v| str_at(v, "fillStyle")))
             {
-                b.as_object_mut().unwrap().insert("fillStyle".into(), json!(fs));
+                b.as_object_mut()
+                    .unwrap()
+                    .insert("fillStyle".into(), json!(fs));
             }
             if mc.map(|v| bool_at(v, "dashed", false)).unwrap_or(false)
                 || m.map(|v| bool_at(v, "dashed", false)).unwrap_or(false)
             {
-                b.as_object_mut().unwrap().insert("dashed".into(), json!(true));
+                b.as_object_mut()
+                    .unwrap()
+                    .insert("dashed".into(), json!(true));
             }
             out.push(b);
             x += w;
@@ -809,11 +822,12 @@ fn m_code(e: &Value) -> Result<Vec<Value>, String> {
     can += 32.0;
 
     if let Some(ew) = e.get("w").and_then(Value::as_f64)
-        && ew < can - 8.0 {
-            return Err(format!(
-                "code '{id}': w {ew:.0} is narrower than its longest line or title needs (about {can:.0})"
-            ));
-        }
+        && ew < can - 8.0
+    {
+        return Err(format!(
+            "code '{id}': w {ew:.0} is narrower than its longest line or title needs (about {can:.0})"
+        ));
+    }
     let w = e.get("w").and_then(Value::as_f64).unwrap_or(can);
     let th = if title.is_some() { 26.0 } else { 0.0 };
     let h = lines.len() as f64 * fs * 1.3 + 24.0 + th;
@@ -856,7 +870,9 @@ fn m_axis(e: &Value) -> Result<Vec<Value>, String> {
         let denom = tks.len().saturating_sub(1).max(1) as f64;
         for (i, lab_v) in tks.iter().enumerate() {
             let lab = lab_v.as_str().unwrap_or("");
-            let d = gap.map(|g| g * i as f64).unwrap_or((len - 40.0) * i as f64 / denom);
+            let d = gap
+                .map(|g| g * i as f64)
+                .unwrap_or((len - 40.0) * i as f64 / denom);
             if doc {
                 out.push(json!({ "t": "line", "points": [[x - 6.0, y - d], [x + 6.0, y - d]], "color": c }));
                 out.push(json!({
@@ -873,7 +889,11 @@ fn m_axis(e: &Value) -> Result<Vec<Value>, String> {
         }
     }
     if let Some(lab) = str_at(e, "label") {
-        let lx = if doc { x - rong_chu(lab, 17.0) / 2.0 } else { x + len + 10.0 };
+        let lx = if doc {
+            x - rong_chu(lab, 17.0) / 2.0
+        } else {
+            x + len + 10.0
+        };
         let ly = if doc { y - len - 30.0 } else { y - 12.0 };
         out.push(json!({
             "t": "text", "x": lx, "y": ly, "text": lab, "size": 17.0, "color": c
@@ -940,9 +960,10 @@ fn m_plot(e: &Value) -> Result<Vec<Value>, String> {
                 if let Some(pts) = s.get("points").and_then(Value::as_array) {
                     for p in pts {
                         if let Some(arr) = p.as_array()
-                            && let Some(py) = arr.get(1).and_then(Value::as_f64) {
-                                vmax = vmax.max(py);
-                            }
+                            && let Some(py) = arr.get(1).and_then(Value::as_f64)
+                        {
+                            vmax = vmax.max(py);
+                        }
                     }
                 }
             }
@@ -956,38 +977,43 @@ fn m_plot(e: &Value) -> Result<Vec<Value>, String> {
 
     let pid = str_at(e, "id").unwrap_or("plot");
     if let Some(bs) = bars
-        && !bs.is_empty() {
-            let slot = w / bs.len() as f64;
-            let bw = (slot * 0.62).min(70.0);
-            for (i, b) in bs.iter().enumerate() {
-                let bh = (h * f64_at(b, "value", 0.0) / vmax).max(2.0);
-                let bx = x + slot * i as f64 + (slot - bw) / 2.0;
-                let bc = str_at(b, "color").unwrap_or("l4");
-                let bf = str_at(b, "fill").unwrap_or(bc);
-                let bfs = str_at(b, "fillStyle").unwrap_or("hachure");
+        && !bs.is_empty()
+    {
+        let slot = w / bs.len() as f64;
+        let bw = (slot * 0.62).min(70.0);
+        for (i, b) in bs.iter().enumerate() {
+            let bh = (h * f64_at(b, "value", 0.0) / vmax).max(2.0);
+            let bx = x + slot * i as f64 + (slot - bw) / 2.0;
+            let bc = str_at(b, "color").unwrap_or("l4");
+            let bf = str_at(b, "fill").unwrap_or(bc);
+            let bfs = str_at(b, "fillStyle").unwrap_or("hachure");
+            out.push(json!({
+                "t": "box", "id": format!("{pid}.{i}"), "sharp": true,
+                "x": bx, "y": y - bh, "w": bw, "h": bh,
+                "color": bc, "fill": bf, "fillStyle": bfs
+            }));
+            if let Some(lab) = str_at(b, "label") {
                 out.push(json!({
-                    "t": "box", "id": format!("{pid}.{i}"), "sharp": true,
-                    "x": bx, "y": y - bh, "w": bw, "h": bh,
-                    "color": bc, "fill": bf, "fillStyle": bfs
+                    "t": "text", "x": bx + bw / 2.0 - rong_chu(lab, 15.0) / 2.0,
+                    "y": y + 10.0, "text": lab, "size": 15.0, "color": "muted"
                 }));
-                if let Some(lab) = str_at(b, "label") {
-                    out.push(json!({
-                        "t": "text", "x": bx + bw / 2.0 - rong_chu(lab, 15.0) / 2.0,
-                        "y": y + 10.0, "text": lab, "size": 15.0, "color": "muted"
-                    }));
-                }
-                if let Some(txt) = str_at(b, "text") {
-                    out.push(json!({
-                        "t": "text", "x": bx + bw / 2.0 - rong_chu(txt, 15.0) / 2.0,
-                        "y": y - bh - 24.0, "text": txt, "size": 15.0, "color": bc
-                    }));
-                }
+            }
+            if let Some(txt) = str_at(b, "text") {
+                out.push(json!({
+                    "t": "text", "x": bx + bw / 2.0 - rong_chu(txt, 15.0) / 2.0,
+                    "y": y - bh - 24.0, "text": txt, "size": 15.0, "color": bc
+                }));
             }
         }
+    }
 
     if let Some(ls) = lines {
         for s in ls {
-            let raw_pts = s.get("points").and_then(Value::as_array).cloned().unwrap_or_default();
+            let raw_pts = s
+                .get("points")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             let xm = e.get("xmax").and_then(Value::as_f64).unwrap_or_else(|| {
                 raw_pts
                     .iter()
@@ -1122,7 +1148,10 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
         }
         if let Some(k) = kind {
             let over = m.get("over").and_then(Value::as_array).map(|arr| {
-                arr.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
             });
             stack.push(SeqFrame {
                 kind: k.to_owned(),
@@ -1148,20 +1177,34 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             continue;
         }
         if bool_at(m, "end", false) {
-            let mut f = stack
-                .pop()
-                .ok_or("sequence: 'end' has no open frame")?;
+            let mut f = stack.pop().ok_or("sequence: 'end' has no open frame")?;
             if let Some(ref ov) = f.over {
-                f.x0 = ov.iter().filter_map(|k| pos.get(k)).copied().fold(f64::INFINITY, f64::min);
-                f.x1 = ov.iter().filter_map(|k| pos.get(k)).copied().fold(f64::NEG_INFINITY, f64::max);
+                f.x0 = ov
+                    .iter()
+                    .filter_map(|k| pos.get(k))
+                    .copied()
+                    .fold(f64::INFINITY, f64::min);
+                f.x1 = ov
+                    .iter()
+                    .filter_map(|k| pos.get(k))
+                    .copied()
+                    .fold(f64::NEG_INFINITY, f64::max);
             } else {
                 f.x0 = xa - 6.0 + 12.0 * stack.len() as f64;
                 f.x1 = (xb + 6.0 - 12.0 * stack.len() as f64).max(f.x1);
                 for (k, par) in stack.iter().rev().enumerate() {
                     if let Some(ref pov) = par.over {
-                        f.x0 = pov.iter().filter_map(|id| pos.get(id)).copied().fold(f64::INFINITY, f64::min)
+                        f.x0 = pov
+                            .iter()
+                            .filter_map(|id| pos.get(id))
+                            .copied()
+                            .fold(f64::INFINITY, f64::min)
                             + 12.0 * (k + 1) as f64;
-                        f.x1 = pov.iter().filter_map(|id| pos.get(id)).copied().fold(f64::NEG_INFINITY, f64::max)
+                        f.x1 = pov
+                            .iter()
+                            .filter_map(|id| pos.get(id))
+                            .copied()
+                            .fold(f64::NEG_INFINITY, f64::max)
                             - 12.0 * (k + 1) as f64;
                         break;
                     }
@@ -1230,7 +1273,12 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             let ids: Vec<String> = m
                 .get("over")
                 .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
                 .unwrap_or_else(|| {
                     vec![
                         str_at(&acts[0], "id").unwrap_or("").to_owned(),
@@ -1242,9 +1290,21 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             } else {
                 28.0 - 12.0 * stack.len() as f64
             };
-            let x1 = ids.iter().filter_map(|k| pos.get(k)).copied().fold(f64::INFINITY, f64::min) - pad;
-            let x2 = ids.iter().filter_map(|k| pos.get(k)).copied().fold(f64::NEG_INFINITY, f64::max) + pad;
-            let nh = ((note.matches('\n').count() + 1) as f64 * 15.0 * 1.35 + 11.0).round().max(34.0);
+            let x1 = ids
+                .iter()
+                .filter_map(|k| pos.get(k))
+                .copied()
+                .fold(f64::INFINITY, f64::min)
+                - pad;
+            let x2 = ids
+                .iter()
+                .filter_map(|k| pos.get(k))
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max)
+                + pad;
+            let nh = ((note.matches('\n').count() + 1) as f64 * 15.0 * 1.35 + 11.0)
+                .round()
+                .max(34.0);
             out.push(json!({
                 "t": "box", "x": x1, "y": y - 16.0, "w": x2 - x1, "h": nh,
                 "text": note, "size": 15.0,
@@ -1257,10 +1317,15 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             continue;
         }
 
-        let n_prefix = opt_val_str(m, "n").map(|n| format!("{n}. ")).unwrap_or_default();
+        let n_prefix = opt_val_str(m, "n")
+            .map(|n| format!("{n}. "))
+            .unwrap_or_default();
         let nhan = format!("{n_prefix}{}", str_at(m, "text").unwrap_or(""));
         if nhan.contains('\n') {
-            return Err(format!("sequence: message text '{}' must be one line", nhan));
+            return Err(format!(
+                "sequence: message text '{}' must be one line",
+                nhan
+            ));
         }
 
         let from_id = str_at(m, "from").ok_or("sequence: message missing 'from'")?;
@@ -1269,7 +1334,9 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             if open_before.is_some() {
                 y -= 20.0;
             }
-            let x = *pos.get(from_id).ok_or_else(|| format!("sequence: unknown actor '{from_id}'"))?;
+            let x = *pos
+                .get(from_id)
+                .ok_or_else(|| format!("sequence: unknown actor '{from_id}'"))?;
             out.push(json!({
                 "t": "arrow",
                 "points": [[x, y], [x + 46.0, y], [x + 46.0, y + 26.0], [x + 4.0, y + 26.0]],
@@ -1288,8 +1355,12 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
         }
 
         let to_id = to_id.ok_or("sequence: message missing 'to'")?;
-        let x1 = *pos.get(from_id).ok_or_else(|| format!("sequence: unknown actor '{from_id}'"))?;
-        let mut x2 = *pos.get(to_id).ok_or_else(|| format!("sequence: unknown actor '{to_id}'"))?;
+        let x1 = *pos
+            .get(from_id)
+            .ok_or_else(|| format!("sequence: unknown actor '{from_id}'"))?;
+        let mut x2 = *pos
+            .get(to_id)
+            .ok_or_else(|| format!("sequence: unknown actor '{to_id}'"))?;
         let d = if x2 > x1 { 1.0 } else { -1.0 };
         if bool_at(m, "lost", false) {
             x2 = x1 + (x2 - x1) * 0.72;
@@ -1310,7 +1381,12 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
             .copied()
             .filter(|&p| p > x1.min(x2) && p < x1.max(x2))
             .collect();
-        giua.sort_by(|a, b| (a - x1).abs().partial_cmp(&(b - x1).abs()).unwrap_or(std::cmp::Ordering::Equal));
+        giua.sort_by(|a, b| {
+            (a - x1)
+                .abs()
+                .partial_cmp(&(b - x1).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let cx = if let Some(&g) = giua.first() {
             (x1 + g) / 2.0
         } else {
@@ -1333,7 +1409,10 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
     }
 
     if let Some(f) = stack.last() {
-        return Err(format!("sequence: frame '{}' is not closed with {{\"end\":true}}", f.kind));
+        return Err(format!(
+            "sequence: frame '{}' is not closed with {{\"end\":true}}",
+            f.kind
+        ));
     }
 
     for a in acts {
@@ -1445,13 +1524,11 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         let o = (if ngang { nh } else { nw }) + dx;
         let span = leaf_count(n) as f64 * o;
         let ctr = start + span / 2.0;
-        let nid = str_at(n, "id")
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                let id = format!("{base_id}.{dem}");
-                *dem += 1;
-                id
-            });
+        let nid = str_at(n, "id").map(str::to_owned).unwrap_or_else(|| {
+            let id = format!("{base_id}.{dem}");
+            *dem += 1;
+            id
+        });
         let w = f64_at(n, "w", nw);
         let sz = f64_at(n, "size", def_size);
         let shape = str_at(n, "shape").unwrap_or("box");
@@ -1471,7 +1548,10 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         let (x, y) = if ngang {
             (ex + lvl as f64 * (nw + dy), ey + ctr - h / 2.0)
         } else {
-            let y_top = level_y.get(lvl).copied().unwrap_or(ey + lvl as f64 * (nh + dy));
+            let y_top = level_y
+                .get(lvl)
+                .copied()
+                .unwrap_or(ey + lvl as f64 * (nh + dy));
             (ex + ctr - w / 2.0, y_top)
         };
         let mut b = json!({
@@ -1484,11 +1564,20 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
             "text": wrapped_txt,
             "size": sz
         });
-        for k in ["color", "fill", "fillStyle", "dashed", "sharp", "weight", "noAutoWarn"] {
+        for k in [
+            "color",
+            "fill",
+            "fillStyle",
+            "dashed",
+            "sharp",
+            "weight",
+            "noAutoWarn",
+        ] {
             if let Some(v) = n.get(k).or_else(|| e.get(k))
-                && !v.is_null() {
-                    b.as_object_mut().unwrap().insert(k.into(), v.clone());
-                }
+                && !v.is_null()
+            {
+                b.as_object_mut().unwrap().insert(k.into(), v.clone());
+            }
         }
         out.push(b);
 
@@ -1496,8 +1585,23 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
             let mut s = start;
             for c in children {
                 let cid = dat(
-                    c, lvl + 1, s, e, ex, ey, nw, nh, dx, dy, ngang, lines_only, base_id, def_size,
-                    level_y, dem, out,
+                    c,
+                    lvl + 1,
+                    s,
+                    e,
+                    ex,
+                    ey,
+                    nw,
+                    nh,
+                    dx,
+                    dy,
+                    ngang,
+                    lines_only,
+                    base_id,
+                    def_size,
+                    level_y,
+                    dem,
+                    out,
                 );
                 s += leaf_count(c) as f64 * o;
                 let mut a = json!({
@@ -1511,7 +1615,9 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
                     "dashed": bool_at(c, "edgeDashed", false)
                 });
                 if let Some(edge_txt) = str_at(c, "edge") {
-                    a.as_object_mut().unwrap().insert("text".into(), json!(edge_txt));
+                    a.as_object_mut()
+                        .unwrap()
+                        .insert("text".into(), json!(edge_txt));
                 }
                 out.push(a);
             }
@@ -1581,14 +1687,19 @@ fn m_ring(e: &Value) -> Result<Vec<Value>, String> {
                 .map(|ns| {
                     ns.iter()
                         .filter(|n| {
-                            let diff = ((f64_at(n, "angle", 0.0) - ang + 180.0).rem_euclid(360.0)) - 180.0;
+                            let diff =
+                                ((f64_at(n, "angle", 0.0) - ang + 180.0).rem_euclid(360.0)) - 180.0;
                             diff.abs() < 12.0
                         })
                         .map(|n| f64_at(n, "d", 26.0))
                         .fold(0.0_f64, f64::max)
                 })
                 .unwrap_or(0.0);
-            let inset = if near_d > 0.0 { near_d / 2.0 + 2.0 } else { 0.0 };
+            let inset = if near_d > 0.0 {
+                near_d / 2.0 + 2.0
+            } else {
+                0.0
+            };
             let (lx, ly) = pt(ang, r - 22.0 - inset);
             let lab = str_at(k, "label").unwrap_or("");
             out.push(json!({
@@ -1613,7 +1724,9 @@ fn m_ring(e: &Value) -> Result<Vec<Value>, String> {
                 "fillStyle": str_at(n, "fillStyle").unwrap_or("solid")
             });
             if bool_at(n, "dashed", false) {
-                el.as_object_mut().unwrap().insert("dashed".into(), json!(true));
+                el.as_object_mut()
+                    .unwrap()
+                    .insert("dashed".into(), json!(true));
             }
             out.push(el);
             if let Some(lab) = str_at(n, "label") {
@@ -1696,7 +1809,10 @@ fn m_end(e: &Value) -> Result<Vec<Value>, String> {
         "t": "ellipse", "x": x, "y": y, "w": d, "h": d, "color": c
     });
     if let Some(id) = str_at(e, "id") {
-        outer.as_object_mut().unwrap().insert("id".into(), json!(id));
+        outer
+            .as_object_mut()
+            .unwrap()
+            .insert("id".into(), json!(id));
     }
     Ok(vec![
         outer,
@@ -1804,7 +1920,11 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
                 .unwrap_or_else(|| (nw * 1.1).max(rong_chu(&wrapped, sz) * 2.0 + 44.0));
             let dong: f64 = wrapped
                 .split('\n')
-                .map(|l| ((rong_chu(l, sz) + 8.0) / (w / 2.0 - 8.0).max(1.0)).ceil().max(1.0))
+                .map(|l| {
+                    ((rong_chu(l, sz) + 8.0) / (w / 2.0 - 8.0).max(1.0))
+                        .ceil()
+                        .max(1.0)
+                })
                 .sum();
             let h = n
                 .get("h")
@@ -1824,10 +1944,11 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         } else {
             wrap_swimlane_text(tx, sz, max_text_w)
         };
-        let w = n
-            .get("w")
-            .and_then(Value::as_f64)
-            .unwrap_or_else(|| nw.max(rong_chu(&wrapped, sz) + 30.0).min(base_lw - 20.0).max(nw.min(base_lw - 20.0)));
+        let w = n.get("w").and_then(Value::as_f64).unwrap_or_else(|| {
+            nw.max(rong_chu(&wrapped, sz) + 30.0)
+                .min(base_lw - 20.0)
+                .max(nw.min(base_lw - 20.0))
+        });
         let h = n
             .get("h")
             .and_then(Value::as_f64)
@@ -2148,7 +2269,10 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
                             obj.insert("labelDy".into(), json!(-16.0));
                         }
                     } else {
-                        obj.insert("labelDy".into(), json!(if offset < 0.0 { -12.0 } else { 14.0 }));
+                        obj.insert(
+                            "labelDy".into(),
+                            json!(if offset < 0.0 { -12.0 } else { 14.0 }),
+                        );
                     }
                 }
             }
@@ -2173,7 +2297,10 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
                     let offset = rank as f64 - (n - 1.0) / 2.0;
                     let step = (0.56 / n).min(0.28);
                     let at = (0.5 + offset * step).clamp(0.20, 0.80);
-                    p.val.as_object_mut().unwrap().insert("toAt".into(), json!(at));
+                    p.val
+                        .as_object_mut()
+                        .unwrap()
+                        .insert("toAt".into(), json!(at));
                 }
             }
         }
@@ -2313,7 +2440,10 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
         let eh = ex_card
             .as_ref()
             .map(|ex| {
-                let has_t = ex.get("title").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+                let has_t = ex
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
                 let esz = ex.get("size").and_then(Value::as_f64).unwrap_or(15.0);
                 let etxt = ex.get("text").and_then(Value::as_str).unwrap_or("");
                 (if has_t { 34.0 } else { 10.0 }) + cao_chu(etxt, esz) + 14.0
@@ -2365,7 +2495,9 @@ fn m_flow(e: &Value) -> Result<Vec<Value>, String> {
             "fill": fill_c
         });
         if bool_at(st, "dashed", false) {
-            bx.as_object_mut().unwrap().insert("dashed".into(), json!(true));
+            bx.as_object_mut()
+                .unwrap()
+                .insert("dashed".into(), json!(true));
         }
         out.push(bx);
 
@@ -2440,10 +2572,14 @@ fn m_note(e: &Value) -> Result<Vec<Value>, String> {
             "dashed": true, "weight": 1.0, "bend": f64_at(e, "bend", 0.0)
         });
         if let Some(ts) = str_at(e, "toSide") {
-            a.as_object_mut().unwrap().insert("toSide".into(), json!(ts));
+            a.as_object_mut()
+                .unwrap()
+                .insert("toSide".into(), json!(ts));
         }
         if let Some(fs) = str_at(e, "fromSide") {
-            a.as_object_mut().unwrap().insert("fromSide".into(), json!(fs));
+            a.as_object_mut()
+                .unwrap()
+                .insert("fromSide".into(), json!(fs));
         }
         out.push(a);
     }
@@ -2503,7 +2639,10 @@ fn m_db(e: &Value) -> Result<Vec<Value>, String> {
     let mut than: Vec<[f64; 2]> = vec![[x + w, y + ry]];
     for a in (0..=180).step_by(15) {
         let rad = (a as f64).to_radians();
-        than.push([x + w / 2.0 + (w / 2.0) * rad.cos(), y + h - ry + ry * rad.sin()]);
+        than.push([
+            x + w / 2.0 + (w / 2.0) * rad.cos(),
+            y + h - ry + ry * rad.sin(),
+        ]);
     }
     than.push([x, y + ry]);
 
@@ -2543,11 +2682,19 @@ fn m_db(e: &Value) -> Result<Vec<Value>, String> {
             }
         }
         Some("ts") => {
-            let pts: Vec<[f64; 2]> = [(0.15, 0.7), (0.32, 0.35), (0.5, 0.6), (0.68, 0.2), (0.85, 0.5)]
-                .iter()
-                .map(|&(px, py)| [x + w * px, by0 + bh * py])
-                .collect();
-            out.push(json!({ "t": "line", "color": c, "weight": 2.0, "smooth": false, "points": pts }));
+            let pts: Vec<[f64; 2]> = [
+                (0.15, 0.7),
+                (0.32, 0.35),
+                (0.5, 0.6),
+                (0.68, 0.2),
+                (0.85, 0.5),
+            ]
+            .iter()
+            .map(|&(px, py)| [x + w * px, by0 + bh * py])
+            .collect();
+            out.push(
+                json!({ "t": "line", "color": c, "weight": 2.0, "smooth": false, "points": pts }),
+            );
         }
         Some(k @ ("doc" | "kv" | "blob" | "search" | "vector" | "graph")) => {
             let g = match k {
@@ -2644,13 +2791,18 @@ fn m_steps(e: &Value) -> Result<Vec<Value>, String> {
         .ok_or("steps: missing 'items'")?;
     let mut out = Vec::new();
     if let Some(title) = str_at(e, "title") {
-        out.push(json!({ "t": "text", "x": x, "y": y, "text": title, "size": s, "color": "muted" }));
+        out.push(
+            json!({ "t": "text", "x": x, "y": y, "text": title, "size": s, "color": "muted" }),
+        );
         y += s * 1.7;
     }
     for (i, it) in items.iter().enumerate() {
         let (txt, ic) = match it {
             Value::String(st) => (st.as_str(), c),
-            Value::Object(_) => (str_at(it, "text").unwrap_or(""), str_at(it, "color").unwrap_or(c)),
+            Value::Object(_) => (
+                str_at(it, "text").unwrap_or(""),
+                str_at(it, "color").unwrap_or(c),
+            ),
             _ => ("", c),
         };
         out.push(json!({
@@ -2673,13 +2825,13 @@ fn m_card(e: &Value) -> Result<Vec<Value>, String> {
     let title = str_at(e, "title");
     let mono = bool_at(e, "mono", false);
     let w = e.get("w").and_then(Value::as_f64).unwrap_or_else(|| {
-        rong_chu(title.unwrap_or(""), 17.0)
-            .max(rong_chu(body, s) * if mono { 1.17 } else { 1.0 })
+        rong_chu(title.unwrap_or(""), 17.0).max(rong_chu(body, s) * if mono { 1.17 } else { 1.0 })
             + 28.0
     });
-    let h = e.get("h").and_then(Value::as_f64).unwrap_or_else(|| {
-        (if title.is_some() { 34.0 } else { 10.0 }) + cao_chu(body, s) + 14.0
-    });
+    let h = e
+        .get("h")
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| (if title.is_some() { 34.0 } else { 10.0 }) + cao_chu(body, s) + 14.0);
     let mut b = json!({
         "t": "box", "x": x, "y": y, "w": w, "h": h, "color": c,
         "weight": 1.0, "dashed": bool_at(e, "dashed", false)
@@ -2746,7 +2898,9 @@ fn m_queue(e: &Value) -> Result<Vec<Value>, String> {
             "fillStyle": "hachure", "sharp": true, "weight": 1.0, "size": 15.0
         });
         if let Some(txt) = str_at(it, "text") {
-            cell.as_object_mut().unwrap().insert("text".into(), json!(txt));
+            cell.as_object_mut()
+                .unwrap()
+                .insert("text".into(), json!(txt));
         }
         out.push(cell);
     }
@@ -2769,9 +2923,12 @@ fn m_person(e: &Value) -> Result<Vec<Value>, String> {
     let w = h * 0.5;
     let r = h * 0.2;
     let cx = x + w / 2.0;
-    let mut head = json!({ "t": "ellipse", "x": cx - r, "y": y, "w": 2.0 * r, "h": 2.0 * r, "color": c });
+    let mut head =
+        json!({ "t": "ellipse", "x": cx - r, "y": y, "w": 2.0 * r, "h": 2.0 * r, "color": c });
     if let Some(f) = str_at(e, "fill") {
-        head.as_object_mut().unwrap().insert("fill".into(), json!(f));
+        head.as_object_mut()
+            .unwrap()
+            .insert("fill".into(), json!(f));
     }
     let mut out = vec![
         head,
@@ -2798,9 +2955,19 @@ fn m_cloud(e: &Value) -> Result<Vec<Value>, String> {
     let h = req_f64(e, "h", "cloud")?;
     let c = str_at(e, "color").unwrap_or("ink");
     let pts: Vec<[f64; 2]> = [
-        (0.18, 0.82), (0.05, 0.62), (0.12, 0.38), (0.28, 0.32), (0.36, 0.12),
-        (0.56, 0.08), (0.68, 0.26), (0.86, 0.28), (0.96, 0.50), (0.88, 0.76),
-        (0.70, 0.84), (0.50, 0.92), (0.30, 0.88),
+        (0.18, 0.82),
+        (0.05, 0.62),
+        (0.12, 0.38),
+        (0.28, 0.32),
+        (0.36, 0.12),
+        (0.56, 0.08),
+        (0.68, 0.26),
+        (0.86, 0.28),
+        (0.96, 0.50),
+        (0.88, 0.76),
+        (0.70, 0.84),
+        (0.50, 0.92),
+        (0.30, 0.88),
     ]
     .iter()
     .map(|&(px, py)| [x + px * w, y + py * h])
@@ -2935,41 +3102,47 @@ fn m_group(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Stri
                         && let (Some(px), Some(py)) = (
                             arr.first().and_then(Value::as_f64),
                             arr.get(1).and_then(Value::as_f64),
-                        ) {
-                            arr[0] = json!(px + dx);
-                            arr[1] = json!(py + dy);
-                        }
+                        )
+                    {
+                        arr[0] = json!(px + dx);
+                        arr[1] = json!(py + dy);
+                    }
                 }
             }
             if obj.get("t").and_then(Value::as_str) == Some("raw")
-                && let Some(raw_els) = obj.get_mut("elements").and_then(Value::as_array_mut) {
-                    for r in raw_els.iter_mut() {
-                        if let Some(ro) = r.as_object_mut() {
-                            let rx = ro.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                            let ry = ro.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                            ro.insert("x".into(), json!(rx + dx));
-                            ro.insert("y".into(), json!(ry + dy));
-                            if dim
-                                && let Some(sc) = ro.get("strokeColor").and_then(Value::as_str)
-                                    && sc != "transparent" {
-                                        ro.insert("strokeColor".into(), json!(token_light("muted").unwrap()));
-                                    }
+                && let Some(raw_els) = obj.get_mut("elements").and_then(Value::as_array_mut)
+            {
+                for r in raw_els.iter_mut() {
+                    if let Some(ro) = r.as_object_mut() {
+                        let rx = ro.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                        let ry = ro.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                        ro.insert("x".into(), json!(rx + dx));
+                        ro.insert("y".into(), json!(ry + dy));
+                        if dim
+                            && let Some(sc) = ro.get("strokeColor").and_then(Value::as_str)
+                            && sc != "transparent"
+                        {
+                            ro.insert("strokeColor".into(), json!(token_light("muted").unwrap()));
                         }
                     }
                 }
+            }
             if dim {
                 obj.insert("color".into(), json!("muted"));
                 if let Some(f) = obj.get("fill").and_then(Value::as_str)
-                    && !f.is_empty() && f != "code" {
-                        obj.insert("fill".into(), json!("soft"));
-                    }
+                    && !f.is_empty()
+                    && f != "code"
+                {
+                    obj.insert("fill".into(), json!("soft"));
+                }
             }
             if let Some(pre) = prefix {
                 for k in ["id", "from", "to"] {
                     if let Some(s) = obj.get(k).and_then(Value::as_str).map(str::to_owned)
-                        && !s.is_empty() {
-                            obj.insert(k.into(), json!(format!("{pre}{s}")));
-                        }
+                        && !s.is_empty()
+                    {
+                        obj.insert(k.into(), json!(format!("{pre}{s}")));
+                    }
                 }
             }
         }
@@ -3002,11 +3175,25 @@ fn m_row_col(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, St
         let obj = kc.as_object_mut().unwrap();
         if col {
             obj.insert("y".into(), json!(chay));
-            obj.insert("x".into(), json!(if align_center { ex + (lon - kw) / 2.0 } else { ex }));
+            obj.insert(
+                "x".into(),
+                json!(if align_center {
+                    ex + (lon - kw) / 2.0
+                } else {
+                    ex
+                }),
+            );
             chay += kh + gap;
         } else {
             obj.insert("x".into(), json!(chay));
-            obj.insert("y".into(), json!(if align_center { ey + (lon - kh) / 2.0 } else { ey }));
+            obj.insert(
+                "y".into(),
+                json!(if align_center {
+                    ey + (lon - kh) / 2.0
+                } else {
+                    ey
+                }),
+            );
             chay += kw + gap;
         }
         positioned.push(kc);
@@ -3015,7 +3202,10 @@ fn m_row_col(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, St
 }
 
 fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, String> {
-    let name = str_at(e, "name").ok_or("icon: missing 'name'")?.trim().to_lowercase();
+    let name = str_at(e, "name")
+        .ok_or("icon: missing 'name'")?
+        .trim()
+        .to_lowercase();
     let ic = icons
         .get(&name)
         .ok_or_else(|| format!("icon '{name}' not found in icon library"))?;
@@ -3104,13 +3294,26 @@ fn m_icon(e: &Value, icons: &HashMap<String, Value>) -> Result<Vec<Value>, Strin
             if let Some(fs) = obj.get("fontSize").and_then(Value::as_f64) {
                 obj.insert("fontSize".into(), json!((fs * s).max(10.0)));
             }
-            if obj.get("strokeColor").and_then(Value::as_str).map(|sc| sc.to_lowercase()) != Some("transparent".into()) {
+            if obj
+                .get("strokeColor")
+                .and_then(Value::as_str)
+                .map(|sc| sc.to_lowercase())
+                != Some("transparent".into())
+            {
                 obj.insert("strokeColor".into(), json!(stroke_hex));
             }
-            if obj.get("backgroundColor").and_then(Value::as_str).map(|bg| bg.to_lowercase()) != Some("transparent".into()) {
+            if obj
+                .get("backgroundColor")
+                .and_then(Value::as_str)
+                .map(|bg| bg.to_lowercase())
+                != Some("transparent".into())
+            {
                 obj.insert("backgroundColor".into(), json!(fill_hex));
             }
-            let sw = obj.get("strokeWidth").and_then(Value::as_f64).unwrap_or(2.0);
+            let sw = obj
+                .get("strokeWidth")
+                .and_then(Value::as_f64)
+                .unwrap_or(2.0);
             obj.insert("strokeWidth".into(), json!((sw * s.sqrt()).clamp(1.0, 2.0)));
             obj.insert("roughness".into(), json!(1));
             obj.insert("opacity".into(), json!(100));
@@ -3147,7 +3350,7 @@ struct SceneEl {
     height: f64,
     stroke_color: String,
     background_color: String,
-    fill_style: String,   // solid | hachure | cross-hatch
+    fill_style: String, // solid | hachure | cross-hatch
     stroke_width: f64,
     stroke_style: String, // solid | dashed | dotted
     roughness: f64,
@@ -3337,7 +3540,9 @@ fn compile_scene(
                         width: f64_at(r, "width", 0.0),
                         height: f64_at(r, "height", 0.0),
                         stroke_color: str_at(r, "strokeColor").unwrap_or(ink_hex).to_owned(),
-                        background_color: str_at(r, "backgroundColor").unwrap_or("transparent").to_owned(),
+                        background_color: str_at(r, "backgroundColor")
+                            .unwrap_or("transparent")
+                            .to_owned(),
                         fill_style: str_at(r, "fillStyle").unwrap_or("solid").to_owned(),
                         stroke_width: f64_at(r, "strokeWidth", 2.0),
                         stroke_style: str_at(r, "strokeStyle").unwrap_or("solid").to_owned(),
@@ -3372,7 +3577,11 @@ fn compile_scene(
         let color_tok = str_at(e, "color").unwrap_or("ink");
         let c = resolve_color(color_tok)?;
         let ghost = bool_at(e, "ghost", false);
-        let stroke_color = if ghost { "transparent".to_owned() } else { c.clone() };
+        let stroke_color = if ghost {
+            "transparent".to_owned()
+        } else {
+            c.clone()
+        };
         let stroke_width = f64_at(e, "weight", 2.0);
         let roughness = f64_at(e, "rough", 1.0);
         let opacity = f64_at(e, "opacity", 100.0);
@@ -3425,42 +3634,46 @@ fn compile_scene(
             };
 
             // _hachure_ro port: visible hachure on soft / narrow shapes
-            if matches!(fill_style.as_str(), "hachure" | "cross-hatch") && !ghost
-                && let Some(ft) = fill_tok {
-                    if ft == "soft" {
-                        bg = line_hex.to_owned();
-                    } else if w.min(h) < HACH_HEP && label_txt.is_none()
-                        && let Some(sat) = token_light(ft) {
-                            scene.push(SceneEl {
-                                id: format!("{id}~hach"),
-                                el_type: el_type.clone(),
-                                x,
-                                y,
-                                width: w,
-                                height: h,
-                                stroke_color: "transparent".into(),
-                                background_color: sat.to_owned(),
-                                fill_style: fill_style.clone(),
-                                stroke_width: 1.5,
-                                stroke_style: stroke_style.clone(),
-                                roughness,
-                                opacity: 55.0,
-                                roundness,
-                                points: Vec::new(),
-                                closed: false,
-                                start_arrowhead: None,
-                                end_arrowhead: None,
-                                text: None,
-                                font_size: 20.0,
-                                mono: false,
-                                text_align: "center".into(),
-                                vertical_align: "middle".into(),
-                                container_id: None,
-                                seed: 1000 + scene.len() as u32 * 37,
-                            });
-                            bg = "transparent".into();
-                        }
+            if matches!(fill_style.as_str(), "hachure" | "cross-hatch")
+                && !ghost
+                && let Some(ft) = fill_tok
+            {
+                if ft == "soft" {
+                    bg = line_hex.to_owned();
+                } else if w.min(h) < HACH_HEP
+                    && label_txt.is_none()
+                    && let Some(sat) = token_light(ft)
+                {
+                    scene.push(SceneEl {
+                        id: format!("{id}~hach"),
+                        el_type: el_type.clone(),
+                        x,
+                        y,
+                        width: w,
+                        height: h,
+                        stroke_color: "transparent".into(),
+                        background_color: sat.to_owned(),
+                        fill_style: fill_style.clone(),
+                        stroke_width: 1.5,
+                        stroke_style: stroke_style.clone(),
+                        roughness,
+                        opacity: 55.0,
+                        roundness,
+                        points: Vec::new(),
+                        closed: false,
+                        start_arrowhead: None,
+                        end_arrowhead: None,
+                        text: None,
+                        font_size: 20.0,
+                        mono: false,
+                        text_align: "center".into(),
+                        vertical_align: "middle".into(),
+                        container_id: None,
+                        seed: 1000 + scene.len() as u32 * 37,
+                    });
+                    bg = "transparent".into();
                 }
+            }
 
             scene.push(SceneEl {
                 id: id.clone(),
@@ -3559,7 +3772,8 @@ fn compile_scene(
             let head_count = usize::from(head_str != "none") + usize::from(tail_str != "none");
 
             let mut force_sharp = bool_at(e, "sharp", false);
-            let pts: Vec<(f64, f64)> = if let Some(arr) = e.get("points").and_then(Value::as_array) {
+            let pts: Vec<(f64, f64)> = if let Some(arr) = e.get("points").and_then(Value::as_array)
+            {
                 let p: Vec<(f64, f64)> = arr
                     .iter()
                     .filter_map(|pt| {
@@ -3577,7 +3791,8 @@ fn compile_scene(
                 }
                 p
             } else {
-                let from_id = str_at(e, "from").ok_or_else(|| format!("arrow {i}: missing 'from'"))?;
+                let from_id =
+                    str_at(e, "from").ok_or_else(|| format!("arrow {i}: missing 'from'"))?;
                 let to_id = str_at(e, "to").ok_or_else(|| format!("arrow {i}: missing 'to'"))?;
                 let a = hinh
                     .get(from_id)
@@ -3648,7 +3863,11 @@ fn compile_scene(
                         if bend.abs() > 1e-6 {
                             let l = (q.0 - p.0).hypot(q.1 - p.1).max(1.0);
                             let (nx, ny) = (-(q.1 - p.1) / l, (q.0 - p.0) / l);
-                            vec![p, ((p.0 + q.0) / 2.0 + nx * bend, (p.1 + q.1) / 2.0 + ny * bend), q]
+                            vec![
+                                p,
+                                ((p.0 + q.0) / 2.0 + nx * bend, (p.1 + q.1) / 2.0 + ny * bend),
+                                q,
+                            ]
                         } else {
                             vec![p, q]
                         }
@@ -3667,27 +3886,28 @@ fn compile_scene(
                 continue;
             }
             if t == "arrow"
-                && let Some(aid) = str_at(e, "id") {
-                    let (mx, my) = if pts.len() > 2 {
-                        pts[pts.len() / 2]
-                    } else {
-                        ((pts[0].0 + pts[1].0) / 2.0, (pts[0].1 + pts[1].1) / 2.0)
-                    };
-                    hinh.insert(
-                        aid.to_owned(),
-                        AnchorInfo {
-                            id: aid.to_owned(),
-                            t: "anchor".into(),
-                            shape: "box".into(),
-                            x: mx - 8.0,
-                            y: my - 8.0,
-                            w: 16.0,
-                            h: 16.0,
-                            ghost: true,
-                            under: false,
-                        },
-                    );
-                }
+                && let Some(aid) = str_at(e, "id")
+            {
+                let (mx, my) = if pts.len() > 2 {
+                    pts[pts.len() / 2]
+                } else {
+                    ((pts[0].0 + pts[1].0) / 2.0, (pts[0].1 + pts[1].1) / 2.0)
+                };
+                hinh.insert(
+                    aid.to_owned(),
+                    AnchorInfo {
+                        id: aid.to_owned(),
+                        t: "anchor".into(),
+                        shape: "box".into(),
+                        x: mx - 8.0,
+                        y: my - 8.0,
+                        w: 16.0,
+                        h: 16.0,
+                        ghost: true,
+                        under: false,
+                    },
+                );
+            }
 
             let (x0, y0) = pts[0];
             let mut rel: Vec<(f64, f64)> = pts.iter().map(|&(px, py)| (px - x0, py - y0)).collect();
@@ -3719,7 +3939,8 @@ fn compile_scene(
             };
 
             // Solid ER end segments on dashed/dotted arrows
-            let is_er_end = |s: &str| matches!(s, "one" | "many" | "one-many" | "zero-one" | "zero-many");
+            let is_er_end =
+                |s: &str| matches!(s, "one" | "many" | "one-many" | "zero-one" | "zero-many");
             let mut extra_er: Vec<SceneEl> = Vec::new();
             if t == "arrow" && stroke_style != "solid" {
                 for (is_head, end_name, tip, prev) in [
@@ -3729,7 +3950,10 @@ fn compile_scene(
                     if is_er_end(end_name) {
                         let l = (tip.0 - prev.0).hypot(tip.1 - prev.1).max(1.0);
                         let s = l.min(40.0);
-                        let p = (tip.0 + (prev.0 - tip.0) / l * s, tip.1 + (prev.1 - tip.1) / l * s);
+                        let p = (
+                            tip.0 + (prev.0 - tip.0) / l * s,
+                            tip.1 + (prev.1 - tip.1) / l * s,
+                        );
                         let (a0, a1) = if is_head { (p, tip) } else { (tip, p) };
                         let resolved = resolve_head(end_name)?.map(str::to_owned);
                         if is_head {
@@ -3814,7 +4038,8 @@ fn compile_scene(
                 ] {
                     if end_name == "zero-one" || end_name == "zero-many" {
                         let l = (tip.0 - prev.0).hypot(tip.1 - prev.1).max(1.0);
-                        let d = (l * 0.5).min(20.0) + if end_name == "zero-one" { 14.0 } else { 10.0 };
+                        let d =
+                            (l * 0.5).min(20.0) + if end_name == "zero-one" { 14.0 } else { 10.0 };
                         let cx = tip.0 + (prev.0 - tip.0) / l * d;
                         let cy = tip.1 + (prev.1 - tip.1) / l * d;
                         scene.push(SceneEl {
@@ -3850,124 +4075,131 @@ fn compile_scene(
 
             // Arrow label (bound or detached)
             if t == "arrow"
-                && let Some(txt) = str_at(e, "text").filter(|s| !s.is_empty()) {
-                    let tu_do = e.get("labelAt").is_some()
-                        || e.get("labelDx").is_some()
-                        || e.get("labelDy").is_some();
-                    let sz = f64_at(e, "size", 16.0);
-                    let tw = rong_chu(txt, sz);
-                    let th = cao_chu(txt, sz);
+                && let Some(txt) = str_at(e, "text").filter(|s| !s.is_empty())
+            {
+                let tu_do = e.get("labelAt").is_some()
+                    || e.get("labelDx").is_some()
+                    || e.get("labelDy").is_some();
+                let sz = f64_at(e, "size", 16.0);
+                let tw = rong_chu(txt, sz);
+                let th = cao_chu(txt, sz);
 
-                    type Seg2D = ((f64, f64), (f64, f64), f64);
-                    let segs: Vec<Seg2D> = pts
-                        .windows(2)
-                        .map(|w| (w[0], w[1], (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)))
-                        .collect();
-                    let tong: f64 = segs.iter().map(|s| s.2).sum::<f64>().max(1.0);
-                    let at = f64_at(e, "labelAt", 0.5);
-                    let mut con = if at <= 1.0 { at * tong } else { at.min(tong) };
-                    let (mut lx, mut ly, mut ngang) = (pts[0].0, pts[0].1, true);
-                    for (seg_idx, &(p0, p1, l)) in segs.iter().enumerate() {
-                        if con <= l || seg_idx + 1 == segs.len() {
-                            let f = if l > 1e-6 { (con / l).clamp(0.0, 1.0) } else { 0.5 };
-                            lx = p0.0 + (p1.0 - p0.0) * f;
-                            ly = p0.1 + (p1.1 - p0.1) * f;
-                            ngang = (p1.0 - p0.0).abs() >= (p1.1 - p0.1).abs();
-                            // If a detached label lands on a horizontal segment right next to a vertical corner,
-                            // shift it past the corner so the vertical stub never crosses through the text.
-                            if tu_do && ngang && seg_idx > 0 && l > tw + 16.0 {
-                                let min_from_corner = tw / 2.0 + 10.0;
-                                if con < min_from_corner {
-                                    let dir = if p1.0 >= p0.0 { 1.0 } else { -1.0 };
-                                    lx = p0.0 + dir * min_from_corner.min(l / 2.0);
-                                }
-                            }
-                            break;
-                        }
-                        con -= l;
-                    }
-
-                    let short_vertical = !tu_do && !ngang && tong < th + 28.0;
-                    if tu_do || short_vertical {
-                        let dx = e.get("labelDx").and_then(Value::as_f64).unwrap_or(if ngang {
-                            0.0
+                type Seg2D = ((f64, f64), (f64, f64), f64);
+                let segs: Vec<Seg2D> = pts
+                    .windows(2)
+                    .map(|w| (w[0], w[1], (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)))
+                    .collect();
+                let tong: f64 = segs.iter().map(|s| s.2).sum::<f64>().max(1.0);
+                let at = f64_at(e, "labelAt", 0.5);
+                let mut con = if at <= 1.0 { at * tong } else { at.min(tong) };
+                let (mut lx, mut ly, mut ngang) = (pts[0].0, pts[0].1, true);
+                for (seg_idx, &(p0, p1, l)) in segs.iter().enumerate() {
+                    if con <= l || seg_idx + 1 == segs.len() {
+                        let f = if l > 1e-6 {
+                            (con / l).clamp(0.0, 1.0)
                         } else {
-                            tw / 2.0 + 10.0
-                        });
-                        let dy = e.get("labelDy").and_then(Value::as_f64).unwrap_or(if ngang {
+                            0.5
+                        };
+                        lx = p0.0 + (p1.0 - p0.0) * f;
+                        ly = p0.1 + (p1.1 - p0.1) * f;
+                        ngang = (p1.0 - p0.0).abs() >= (p1.1 - p0.1).abs();
+                        // If a detached label lands on a horizontal segment right next to a vertical corner,
+                        // shift it past the corner so the vertical stub never crosses through the text.
+                        if tu_do && ngang && seg_idx > 0 && l > tw + 16.0 {
+                            let min_from_corner = tw / 2.0 + 10.0;
+                            if con < min_from_corner {
+                                let dir = if p1.0 >= p0.0 { 1.0 } else { -1.0 };
+                                lx = p0.0 + dir * min_from_corner.min(l / 2.0);
+                            }
+                        }
+                        break;
+                    }
+                    con -= l;
+                }
+
+                let short_vertical = !tu_do && !ngang && tong < th + 28.0;
+                if tu_do || short_vertical {
+                    let dx = e
+                        .get("labelDx")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(if ngang { 0.0 } else { tw / 2.0 + 10.0 });
+                    let dy = e
+                        .get("labelDy")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(if ngang {
                             -(th / 2.0 + 3.0)
                         } else if short_vertical {
                             -4.0
                         } else {
                             0.0
                         });
-                        scene.push(SceneEl {
-                            id: format!("_lab{i}"),
-                            el_type: "text".into(),
-                            x: lx + dx - tw / 2.0,
-                            y: ly + dy - th / 2.0,
-                            width: tw,
-                            height: th,
-                            stroke_color: safe_text_color(&c),
-                            background_color: "transparent".into(),
-                            fill_style: "solid".into(),
-                            stroke_width: 1.0,
-                            stroke_style: "solid".into(),
-                            roughness: 0.0,
-                            opacity,
-                            roundness: None,
-                            points: Vec::new(),
-                            closed: false,
-                            start_arrowhead: None,
-                            end_arrowhead: None,
-                            text: Some(txt.to_owned()),
-                            font_size: sz,
-                            mono: false,
-                            text_align: "center".into(),
-                            vertical_align: "middle".into(),
-                            container_id: None,
-                            seed: 1000 + scene.len() as u32 * 37,
-                        });
+                    scene.push(SceneEl {
+                        id: format!("_lab{i}"),
+                        el_type: "text".into(),
+                        x: lx + dx - tw / 2.0,
+                        y: ly + dy - th / 2.0,
+                        width: tw,
+                        height: th,
+                        stroke_color: safe_text_color(&c),
+                        background_color: "transparent".into(),
+                        fill_style: "solid".into(),
+                        stroke_width: 1.0,
+                        stroke_style: "solid".into(),
+                        roughness: 0.0,
+                        opacity,
+                        roundness: None,
+                        points: Vec::new(),
+                        closed: false,
+                        start_arrowhead: None,
+                        end_arrowhead: None,
+                        text: Some(txt.to_owned()),
+                        font_size: sz,
+                        mono: false,
+                        text_align: "center".into(),
+                        vertical_align: "middle".into(),
+                        container_id: None,
+                        seed: 1000 + scene.len() as u32 * 37,
+                    });
+                } else {
+                    // Bound arrow label centered at path midpoint
+                    let (mx, my) = if smooth && pts.len() == 3 {
+                        // Quadratic Bezier midpoint at t=0.5: 0.25*p0 + 0.5*p1 + 0.25*p2
+                        (
+                            0.25 * pts[0].0 + 0.5 * pts[1].0 + 0.25 * pts[2].0,
+                            0.25 * pts[0].1 + 0.5 * pts[1].1 + 0.25 * pts[2].1,
+                        )
                     } else {
-                        // Bound arrow label centered at path midpoint
-                        let (mx, my) = if smooth && pts.len() == 3 {
-                            // Quadratic Bezier midpoint at t=0.5: 0.25*p0 + 0.5*p1 + 0.25*p2
-                            (
-                                0.25 * pts[0].0 + 0.5 * pts[1].0 + 0.25 * pts[2].0,
-                                0.25 * pts[0].1 + 0.5 * pts[1].1 + 0.25 * pts[2].1,
-                            )
-                        } else {
-                            (lx, ly)
-                        };
-                        scene.push(SceneEl {
-                            id: format!("{arrow_id}~lab"),
-                            el_type: "text".into(),
-                            x: mx - tw / 2.0,
-                            y: my - th / 2.0,
-                            width: tw,
-                            height: th,
-                            stroke_color: safe_text_color(&c),
-                            background_color: "transparent".into(),
-                            fill_style: "solid".into(),
-                            stroke_width: 1.0,
-                            stroke_style: "solid".into(),
-                            roughness: 0.0,
-                            opacity,
-                            roundness: None,
-                            points: Vec::new(),
-                            closed: false,
-                            start_arrowhead: None,
-                            end_arrowhead: None,
-                            text: Some(txt.to_owned()),
-                            font_size: sz,
-                            mono: false,
-                            text_align: "center".into(),
-                            vertical_align: "middle".into(),
-                            container_id: Some(arrow_id),
-                            seed: 1000 + scene.len() as u32 * 37,
-                        });
-                    }
+                        (lx, ly)
+                    };
+                    scene.push(SceneEl {
+                        id: format!("{arrow_id}~lab"),
+                        el_type: "text".into(),
+                        x: mx - tw / 2.0,
+                        y: my - th / 2.0,
+                        width: tw,
+                        height: th,
+                        stroke_color: safe_text_color(&c),
+                        background_color: "transparent".into(),
+                        fill_style: "solid".into(),
+                        stroke_width: 1.0,
+                        stroke_style: "solid".into(),
+                        roughness: 0.0,
+                        opacity,
+                        roundness: None,
+                        points: Vec::new(),
+                        closed: false,
+                        start_arrowhead: None,
+                        end_arrowhead: None,
+                        text: Some(txt.to_owned()),
+                        font_size: sz,
+                        mono: false,
+                        text_align: "center".into(),
+                        vertical_align: "middle".into(),
+                        container_id: Some(arrow_id),
+                        seed: 1000 + scene.len() as u32 * 37,
+                    });
                 }
+            }
         } else if t == "text" {
             let x = req_f64(e, "x", "text")?;
             let y = req_f64(e, "y", "text")?;
@@ -4025,7 +4257,15 @@ fn compile_scene(
 
 // Geometric Linter (port of `soat()` in ve.py)
 
-fn seg_intersects_rect_inset(p: (f64, f64), q: (f64, f64), x: f64, y: f64, w: f64, h: f64, co: f64) -> bool {
+fn seg_intersects_rect_inset(
+    p: (f64, f64),
+    q: (f64, f64),
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    co: f64,
+) -> bool {
     let (x0, y0, x1, y1) = (x + co, y + co, x + w - co, y + h - co);
     if x1 <= x0 || y1 <= y0 {
         return false;
@@ -4072,23 +4312,23 @@ fn lint_scene(
     for e in scene {
         if e.el_type == "text"
             && let Some(cid) = e.container_id.as_deref()
-                && let Some(c) = by.get(cid)
-                    && matches!(c.el_type.as_str(), "rectangle" | "ellipse" | "diamond")
-                        && c.stroke_color != "transparent"
-                    {
-                        let he = match c.el_type.as_str() {
-                            "ellipse" => 0.78,
-                            "diamond" => 0.58,
-                            _ => 1.02,
-                        };
-                        if e.width > c.width * he + 4.0 || e.height > c.height * he + 4.0 {
-                            let preview: String = e.text.as_deref().unwrap_or("").chars().take(28).collect();
-                            errors.push(format!(
-                                "text \"{preview}\" overflows shape '{}': enlarge w/h",
-                                c.id
-                            ));
-                        }
-                    }
+            && let Some(c) = by.get(cid)
+            && matches!(c.el_type.as_str(), "rectangle" | "ellipse" | "diamond")
+            && c.stroke_color != "transparent"
+        {
+            let he = match c.el_type.as_str() {
+                "ellipse" => 0.78,
+                "diamond" => 0.58,
+                _ => 1.02,
+            };
+            if e.width > c.width * he + 4.0 || e.height > c.height * he + 4.0 {
+                let preview: String = e.text.as_deref().unwrap_or("").chars().take(28).collect();
+                errors.push(format!(
+                    "text \"{preview}\" overflows shape '{}': enlarge w/h",
+                    c.id
+                ));
+            }
+        }
     }
 
     // 2. Arrow crosses non-endpoint shape & short arrow check
@@ -4127,7 +4367,8 @@ fn lint_scene(
             });
 
         for h in &than {
-            if ar.from.as_deref() == Some(h.id.as_str()) || ar.to.as_deref() == Some(h.id.as_str()) {
+            if ar.from.as_deref() == Some(h.id.as_str()) || ar.to.as_deref() == Some(h.id.as_str())
+            {
                 continue;
             }
             let encloses = |o: (f64, f64, f64, f64)| {
@@ -4349,10 +4590,21 @@ fn lint_scene(
 
     // 3b. Free label touches the bar or crow's foot of an ER end
     let mut reported_er: HashSet<&str> = HashSet::new();
-    for ar in scene.iter().filter(|e| e.el_type == "arrow" && e.points.len() >= 2) {
-        let abs_p: Vec<(f64, f64)> = ar.points.iter().map(|&(dx, dy)| (ar.x + dx, ar.y + dy)).collect();
+    for ar in scene
+        .iter()
+        .filter(|e| e.el_type == "arrow" && e.points.len() >= 2)
+    {
+        let abs_p: Vec<(f64, f64)> = ar
+            .points
+            .iter()
+            .map(|&(dx, dy)| (ar.x + dx, ar.y + dy))
+            .collect();
         for (head, tip, prev) in [
-            (ar.end_arrowhead.as_deref(), *abs_p.last().unwrap(), abs_p[abs_p.len() - 2]),
+            (
+                ar.end_arrowhead.as_deref(),
+                *abs_p.last().unwrap(),
+                abs_p[abs_p.len() - 2],
+            ),
             (ar.start_arrowhead.as_deref(), abs_p[0], abs_p[1]),
         ] {
             if !head.unwrap_or("").starts_with("crowfoot") {
@@ -4361,8 +4613,18 @@ fn lint_scene(
             let l = (prev.0 - tip.0).hypot(prev.1 - tip.1).max(1.0);
             let (ux, uy) = ((prev.0 - tip.0) / l, (prev.1 - tip.1) / l);
             let q = (tip.0 + ux * l.min(24.0), tip.1 + uy * l.min(24.0));
-            let xs = [tip.0 - uy * 8.0, tip.0 + uy * 8.0, q.0 - uy * 8.0, q.0 + uy * 8.0];
-            let ys = [tip.1 + ux * 8.0, tip.1 - ux * 8.0, q.1 + ux * 8.0, q.1 - ux * 8.0];
+            let xs = [
+                tip.0 - uy * 8.0,
+                tip.0 + uy * 8.0,
+                q.0 - uy * 8.0,
+                q.0 + uy * 8.0,
+            ];
+            let ys = [
+                tip.1 + ux * 8.0,
+                tip.1 - ux * 8.0,
+                q.1 + ux * 8.0,
+                q.1 - ux * 8.0,
+            ];
             let min_x = xs.into_iter().fold(f64::INFINITY, f64::min) - 1.0;
             let max_x = xs.into_iter().fold(f64::NEG_INFINITY, f64::max) + 1.0;
             let min_y = ys.into_iter().fold(f64::INFINITY, f64::min) - 1.0;
@@ -4394,8 +4656,16 @@ fn lint_scene(
         .filter(|e| e.el_type == "text" && e.id.contains("~lab~"))
     {
         for life in &lifelines {
-            let min_y = life.points.iter().map(|p| life.y + p.1).fold(f64::INFINITY, f64::min);
-            let max_y = life.points.iter().map(|p| life.y + p.1).fold(f64::NEG_INFINITY, f64::max);
+            let min_y = life
+                .points
+                .iter()
+                .map(|p| life.y + p.1)
+                .fold(f64::INFINITY, f64::min);
+            let max_y = life
+                .points
+                .iter()
+                .map(|p| life.y + p.1)
+                .fold(f64::NEG_INFINITY, f64::max);
             if t.x < life.x && life.x < t.x + t.width && min_y < t.y + t.height && t.y < max_y {
                 let actor = life.id.split("~life~").nth(1).unwrap_or("");
                 reminders.push(format!(
@@ -4407,8 +4677,15 @@ fn lint_scene(
     }
 
     // 3d. Arrow stroke runs through free text
-    for ar in scene.iter().filter(|e| e.el_type == "arrow" && e.points.len() >= 2) {
-        let abs_p: Vec<(f64, f64)> = ar.points.iter().map(|&(dx, dy)| (ar.x + dx, ar.y + dy)).collect();
+    for ar in scene
+        .iter()
+        .filter(|e| e.el_type == "arrow" && e.points.len() >= 2)
+    {
+        let abs_p: Vec<(f64, f64)> = ar
+            .points
+            .iter()
+            .map(|&(dx, dy)| (ar.x + dx, ar.y + dy))
+            .collect();
         for f in &free {
             if abs_p
                 .windows(2)
@@ -4437,7 +4714,10 @@ fn lint_scene(
         }
     }
     if accents.len() > 3 {
-        reminders.push(format!("{} accent colors used (recommend <= 3)", accents.len()));
+        reminders.push(format!(
+            "{} accent colors used (recommend <= 3)",
+            accents.len()
+        ));
     }
 
     // 5. Figure is only rounded boxes joined by arrows
@@ -4449,9 +4729,9 @@ fn lint_scene(
     let only_basic = types
         .iter()
         .all(|&t| matches!(t, "rectangle" | "arrow" | "text"));
-    let has_variety = scene.iter().any(|e| {
-        e.stroke_style == "dashed" || (e.el_type == "rectangle" && e.roundness.is_none())
-    });
+    let has_variety = scene
+        .iter()
+        .any(|e| e.stroke_style == "dashed" || (e.el_type == "rectangle" && e.roundness.is_none()));
     if only_basic && non_code_rects >= 4 && types.contains("arrow") && !has_variety {
         reminders.push("figure is only rounded boxes joined by arrows".into());
     }
@@ -4509,17 +4789,39 @@ fn escape_xml(raw: &str) -> String {
     out
 }
 
-fn push_rough_line(out: &mut String, x1: f64, y1: f64, x2: f64, y2: f64, roughness: f64, rng: &mut Rng) {
+fn push_rough_line(
+    out: &mut String,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    roughness: f64,
+    rng: &mut Rng,
+) {
     let len = (x2 - x1).hypot(y2 - y1);
     if len < 0.4 {
         return;
     }
     if roughness <= 0.05 {
-        let _ = write!(out, "M {} {} L {} {} ", fmt_n(x1), fmt_n(y1), fmt_n(x2), fmt_n(y2));
+        let _ = write!(
+            out,
+            "M {} {} L {} {} ",
+            fmt_n(x1),
+            fmt_n(y1),
+            fmt_n(x2),
+            fmt_n(y2)
+        );
         return;
     }
-    let max_off = (roughness * if len < 200.0 { 1.35 } else if len > 500.0 { 0.65 } else { 1.0 })
-        .min(len / 11.0);
+    let max_off = (roughness
+        * if len < 200.0 {
+            1.35
+        } else if len > 500.0 {
+            0.65
+        } else {
+            1.0
+        })
+    .min(len / 11.0);
     let div = 0.22 + rng.next_f64() * 0.22;
     let ux = (x2 - x1) / len;
     let uy = (y2 - y1) / len;
@@ -4555,7 +4857,9 @@ fn rough_smooth_curve(pts: &[(f64, f64)], closed: bool, roughness: f64, rng: &mu
     for pass in 0..passes {
         let j = roughness * if pass == 0 { 0.7 } else { 0.45 };
         if pts.len() == 2 {
-            push_rough_line(&mut out, pts[0].0, pts[0].1, pts[1].0, pts[1].1, roughness, rng);
+            push_rough_line(
+                &mut out, pts[0].0, pts[0].1, pts[1].0, pts[1].1, roughness, rng,
+            );
             break;
         }
         if pts.len() == 3 && !closed {
@@ -4579,10 +4883,20 @@ fn rough_smooth_curve(pts: &[(f64, f64)], closed: bool, roughness: f64, rng: &mu
             fmt_n(pts[0].1 + rng.offset(j))
         );
         for i in 0..n - 1 {
-            let p0 = pts[if i == 0 { if closed { n - 2 } else { 0 } } else { i - 1 }];
+            let p0 = pts[if i == 0 {
+                if closed { n - 2 } else { 0 }
+            } else {
+                i - 1
+            }];
             let p1 = pts[i];
             let p2 = pts[i + 1];
-            let p3 = pts[if i + 2 < n { i + 2 } else if closed { 1 } else { n - 1 }];
+            let p3 = pts[if i + 2 < n {
+                i + 2
+            } else if closed {
+                1
+            } else {
+                n - 1
+            }];
             let cp1x = p1.0 + (p2.0 - p0.0) / 6.0 + rng.offset(j);
             let cp1y = p1.1 + (p2.1 - p0.1) / 6.0 + rng.offset(j);
             let cp2x = p2.0 - (p3.0 - p1.0) / 6.0 + rng.offset(j);
@@ -4607,27 +4921,56 @@ fn rounded_rect_path(x: f64, y: f64, w: f64, h: f64, r: f64) -> String {
     if rad < 0.5 {
         return format!(
             "M {} {} L {} {} L {} {} L {} {} Z",
-            fmt_n(x), fmt_n(y),
-            fmt_n(x + w), fmt_n(y),
-            fmt_n(x + w), fmt_n(y + h),
-            fmt_n(x), fmt_n(y + h),
+            fmt_n(x),
+            fmt_n(y),
+            fmt_n(x + w),
+            fmt_n(y),
+            fmt_n(x + w),
+            fmt_n(y + h),
+            fmt_n(x),
+            fmt_n(y + h),
         );
     }
     format!(
         "M {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} Z",
-        fmt_n(x + rad), fmt_n(y),
-        fmt_n(x + w - rad), fmt_n(y),
-        fmt_n(x + w), fmt_n(y), fmt_n(x + w), fmt_n(y + rad),
-        fmt_n(x + w), fmt_n(y + h - rad),
-        fmt_n(x + w), fmt_n(y + h), fmt_n(x + w - rad), fmt_n(y + h),
-        fmt_n(x + rad), fmt_n(y + h),
-        fmt_n(x), fmt_n(y + h), fmt_n(x), fmt_n(y + h - rad),
-        fmt_n(x), fmt_n(y + rad),
-        fmt_n(x), fmt_n(y), fmt_n(x + rad), fmt_n(y),
+        fmt_n(x + rad),
+        fmt_n(y),
+        fmt_n(x + w - rad),
+        fmt_n(y),
+        fmt_n(x + w),
+        fmt_n(y),
+        fmt_n(x + w),
+        fmt_n(y + rad),
+        fmt_n(x + w),
+        fmt_n(y + h - rad),
+        fmt_n(x + w),
+        fmt_n(y + h),
+        fmt_n(x + w - rad),
+        fmt_n(y + h),
+        fmt_n(x + rad),
+        fmt_n(y + h),
+        fmt_n(x),
+        fmt_n(y + h),
+        fmt_n(x),
+        fmt_n(y + h - rad),
+        fmt_n(x),
+        fmt_n(y + rad),
+        fmt_n(x),
+        fmt_n(y),
+        fmt_n(x + rad),
+        fmt_n(y),
     )
 }
 
-fn rough_rect_stroke(x: f64, y: f64, w: f64, h: f64, r: f64, roughness: f64, rng: &mut Rng) -> String {
+fn rough_rect_stroke(
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    r: f64,
+    roughness: f64,
+    rng: &mut Rng,
+) -> String {
     let rad = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let mut out = String::new();
     push_rough_line(&mut out, x + rad, y, x + w - rad, y, roughness, rng);
@@ -4661,7 +5004,14 @@ fn rough_rect_stroke(x: f64, y: f64, w: f64, h: f64, r: f64, roughness: f64, rng
     out
 }
 
-fn rough_ellipse_stroke(cx: f64, cy: f64, rx: f64, ry: f64, roughness: f64, rng: &mut Rng) -> String {
+fn rough_ellipse_stroke(
+    cx: f64,
+    cy: f64,
+    rx: f64,
+    ry: f64,
+    roughness: f64,
+    rng: &mut Rng,
+) -> String {
     let steps = 28;
     let passes = if roughness <= 0.05 { 1 } else { 2 };
     let mut out = String::new();
@@ -4670,7 +5020,10 @@ fn rough_ellipse_stroke(cx: f64, cy: f64, rx: f64, ry: f64, roughness: f64, rng:
         let pts: Vec<(f64, f64)> = (0..=steps)
             .map(|i| {
                 let a = 2.0 * PI * i as f64 / steps as f64;
-                (cx + rx * a.cos() + rng.offset(j), cy + ry * a.sin() + rng.offset(j))
+                (
+                    cx + rx * a.cos() + rng.offset(j),
+                    cy + ry * a.sin() + rng.offset(j),
+                )
             })
             .collect();
         out.push_str(&rough_smooth_curve(&pts, true, 0.0, rng));
@@ -4760,8 +5113,14 @@ fn push_arrowhead(
         "arrow" => {
             let len = 13.0;
             let spread = PI / 6.0;
-            let w1 = (to.0 - len * (ang - spread).cos(), to.1 - len * (ang - spread).sin());
-            let w2 = (to.0 - len * (ang + spread).cos(), to.1 - len * (ang + spread).sin());
+            let w1 = (
+                to.0 - len * (ang - spread).cos(),
+                to.1 - len * (ang - spread).sin(),
+            );
+            let w2 = (
+                to.0 - len * (ang + spread).cos(),
+                to.1 - len * (ang + spread).sin(),
+            );
             let mut d = String::new();
             push_rough_line(&mut d, w1.0, w1.1, to.0, to.1, 0.6, rng);
             push_rough_line(&mut d, w2.0, w2.1, to.0, to.1, 0.6, rng);
@@ -4776,11 +5135,21 @@ fn push_arrowhead(
             let half = 6.5;
             let b1 = (to.0 - ux * len + px * half, to.1 - uy * len + py * half);
             let b2 = (to.0 - ux * len - px * half, to.1 - uy * len - py * half);
-            let fill = if kind == "triangle" { color } else { paper_color };
+            let fill = if kind == "triangle" {
+                color
+            } else {
+                paper_color
+            };
             let _ = write!(
                 out,
                 "<polygon points=\"{},{} {},{} {},{}\" fill=\"{fill}\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linejoin=\"round\"/>",
-                fmt_n(to.0), fmt_n(to.1), fmt_n(b1.0), fmt_n(b1.1), fmt_n(b2.0), fmt_n(b2.1), fmt_n(stroke_w)
+                fmt_n(to.0),
+                fmt_n(to.1),
+                fmt_n(b1.0),
+                fmt_n(b1.1),
+                fmt_n(b2.0),
+                fmt_n(b2.1),
+                fmt_n(stroke_w)
             );
         }
         "diamond" | "diamond_outline" => {
@@ -4790,12 +5159,23 @@ fn push_arrowhead(
             let back = (to.0 - ux * len, to.1 - uy * len);
             let s1 = (mid.0 + px * half, mid.1 + py * half);
             let s2 = (mid.0 - px * half, mid.1 - py * half);
-            let fill = if kind == "diamond" { color } else { paper_color };
+            let fill = if kind == "diamond" {
+                color
+            } else {
+                paper_color
+            };
             let _ = write!(
                 out,
                 "<polygon points=\"{},{} {},{} {},{} {},{}\" fill=\"{fill}\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linejoin=\"round\"/>",
-                fmt_n(to.0), fmt_n(to.1), fmt_n(s1.0), fmt_n(s1.1),
-                fmt_n(back.0), fmt_n(back.1), fmt_n(s2.0), fmt_n(s2.1), fmt_n(stroke_w)
+                fmt_n(to.0),
+                fmt_n(to.1),
+                fmt_n(s1.0),
+                fmt_n(s1.1),
+                fmt_n(back.0),
+                fmt_n(back.1),
+                fmt_n(s2.0),
+                fmt_n(s2.1),
+                fmt_n(stroke_w)
             );
         }
         "circle" | "circle_outline" => {
@@ -4806,7 +5186,9 @@ fn push_arrowhead(
             let _ = write!(
                 out,
                 "<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"{fill}\" stroke=\"{color}\" stroke-width=\"{}\"/>",
-                fmt_n(cx), fmt_n(cy), fmt_n(stroke_w)
+                fmt_n(cx),
+                fmt_n(cy),
+                fmt_n(stroke_w)
             );
         }
         "bar" => {
@@ -4898,7 +5280,12 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
         {
             arrow_label_rect.insert(
                 cid,
-                (e.x + ox - 5.0, e.y + oy - 2.0, e.width + 10.0, e.height + 4.0),
+                (
+                    e.x + ox - 5.0,
+                    e.y + oy - 2.0,
+                    e.width + 10.0,
+                    e.height + 4.0,
+                ),
             );
         }
     }
@@ -4946,7 +5333,10 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 let fill_path = rounded_rect_path(x, y, e.width, e.height, rad);
                 if bg != "transparent" {
                     if e.fill_style == "solid" {
-                        let _ = write!(body, "<path d=\"{fill_path}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>");
+                        let _ = write!(
+                            body,
+                            "<path d=\"{fill_path}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>"
+                        );
                     } else {
                         let clip_id = format!("hc{idx}");
                         let clip_svg = format!("<path d=\"{fill_path}\"/>");
@@ -4985,13 +5375,19 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                         let _ = write!(
                             body,
                             "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>",
-                            fmt_n(cx), fmt_n(cy), fmt_n(rx), fmt_n(ry)
+                            fmt_n(cx),
+                            fmt_n(cy),
+                            fmt_n(rx),
+                            fmt_n(ry)
                         );
                     } else {
                         let clip_id = format!("hc{idx}");
                         let clip_svg = format!(
                             "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"/>",
-                            fmt_n(cx), fmt_n(cy), fmt_n(rx), fmt_n(ry)
+                            fmt_n(cx),
+                            fmt_n(cy),
+                            fmt_n(rx),
+                            fmt_n(ry)
                         );
                         push_hachure_fill(
                             &mut defs,
@@ -5024,14 +5420,21 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 let pts = [(cx, y), (x + e.width, cy), (cx, y + e.height), (x, cy)];
                 let poly = format!(
                     "{},{} {},{} {},{} {},{}",
-                    fmt_n(pts[0].0), fmt_n(pts[0].1),
-                    fmt_n(pts[1].0), fmt_n(pts[1].1),
-                    fmt_n(pts[2].0), fmt_n(pts[2].1),
-                    fmt_n(pts[3].0), fmt_n(pts[3].1),
+                    fmt_n(pts[0].0),
+                    fmt_n(pts[0].1),
+                    fmt_n(pts[1].0),
+                    fmt_n(pts[1].1),
+                    fmt_n(pts[2].0),
+                    fmt_n(pts[2].1),
+                    fmt_n(pts[3].0),
+                    fmt_n(pts[3].1),
                 );
                 if bg != "transparent" {
                     if e.fill_style == "solid" {
-                        let _ = write!(body, "<polygon points=\"{poly}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>");
+                        let _ = write!(
+                            body,
+                            "<polygon points=\"{poly}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>"
+                        );
                     } else {
                         let clip_id = format!("hc{idx}");
                         let clip_svg = format!("<polygon points=\"{poly}\"/>");
@@ -5066,7 +5469,8 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 }
             }
             "line" | "arrow" => {
-                let abs_pts: Vec<(f64, f64)> = e.points.iter().map(|&(dx, dy)| (x + dx, y + dy)).collect();
+                let abs_pts: Vec<(f64, f64)> =
+                    e.points.iter().map(|&(dx, dy)| (x + dx, y + dy)).collect();
                 if abs_pts.len() < 2 {
                     continue;
                 }
@@ -5082,9 +5486,17 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                         p
                     };
                     if e.fill_style == "solid" {
-                        let _ = write!(body, "<path d=\"{fill_d}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>");
+                        let _ = write!(
+                            body,
+                            "<path d=\"{fill_d}\" fill=\"{bg}\" stroke=\"none\"{op_attr}/>"
+                        );
                     } else {
-                        let (mut bx0, mut by0, mut bx1, mut by1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+                        let (mut bx0, mut by0, mut bx1, mut by1) = (
+                            f64::INFINITY,
+                            f64::INFINITY,
+                            f64::NEG_INFINITY,
+                            f64::NEG_INFINITY,
+                        );
                         for &(px, py) in &abs_pts {
                             bx0 = bx0.min(px);
                             by0 = by0.min(py);
@@ -5110,13 +5522,20 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                     }
                 }
 
-                let mask_attr = if let Some(&(lx, ly, lw, lh)) = arrow_label_rect.get(e.id.as_str()) {
+                let mask_attr = if let Some(&(lx, ly, lw, lh)) = arrow_label_rect.get(e.id.as_str())
+                {
                     let mid = format!("mk{idx}");
                     let _ = write!(
                         defs,
                         "<mask id=\"{mid}\"><path d=\"M0 0h{}v{}h-{}Z\" fill=\"#ffffff\"/><path d=\"M{} {}h{}v{}h-{}Z\" fill=\"#000000\"/></mask>",
-                        fmt_n(width), fmt_n(height), fmt_n(width),
-                        fmt_n(lx), fmt_n(ly), fmt_n(lw), fmt_n(lh), fmt_n(lw),
+                        fmt_n(width),
+                        fmt_n(height),
+                        fmt_n(width),
+                        fmt_n(lx),
+                        fmt_n(ly),
+                        fmt_n(lw),
+                        fmt_n(lh),
+                        fmt_n(lw),
                     );
                     format!(" mask=\"url(#{mid})\"")
                 } else {
@@ -5128,7 +5547,15 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
                 } else {
                     let mut d = String::new();
                     for w in abs_pts.windows(2) {
-                        push_rough_line(&mut d, w[0].0, w[0].1, w[1].0, w[1].1, e.roughness, &mut rng);
+                        push_rough_line(
+                            &mut d,
+                            w[0].0,
+                            w[0].1,
+                            w[1].0,
+                            w[1].1,
+                            e.roughness,
+                            &mut rng,
+                        );
                     }
                     d
                 };
@@ -5216,7 +5643,10 @@ fn render_scene_svg(scene: &[SceneEl], theme: ThemeMode) -> (f64, f64, String) {
     let _ = write!(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"{}\" height=\"{}\" class=\"dg\">",
-        fmt_n(width), fmt_n(height), fmt_n(width), fmt_n(height),
+        fmt_n(width),
+        fmt_n(height),
+        fmt_n(width),
+        fmt_n(height),
     );
     if !defs.is_empty() {
         let _ = write!(svg, "<defs>{defs}</defs>");
@@ -5303,6 +5733,152 @@ pub fn audit_strategy_and_source(
     };
     let mut issues = Vec::new();
     let strat = strategy.map(str::trim).unwrap_or("");
+
+    // Semantic accent colors need a visible key so color continues to carry one meaning.
+    let mut accents = HashSet::new();
+    let mut legend_accents = HashSet::new();
+    let mut dashed_accents = HashSet::new();
+    let mut legend_dashed = HashSet::new();
+    let mut has_legend = false;
+    fn inspect_visual_spec(
+        value: &Value,
+        accents: &mut HashSet<String>,
+        legend_accents: &mut HashSet<String>,
+        dashed_accents: &mut HashSet<String>,
+        legend_dashed: &mut HashSet<String>,
+        has_legend: &mut bool,
+        in_legend: bool,
+    ) {
+        match value {
+            Value::Object(object) => {
+                let is_legend = str_at(value, "t") == Some("legend");
+                if is_legend {
+                    *has_legend = true;
+                }
+                for key in ["color", "fill"] {
+                    if let Some(color) = object.get(key).and_then(Value::as_str)
+                        && matches!(
+                            color,
+                            "l3" | "l4" | "l6" | "l7" | "err" | "warn" | "node" | "heap" | "hot"
+                        )
+                    {
+                        if in_legend || is_legend {
+                            legend_accents.insert(color.to_owned());
+                            if bool_at(value, "dashed", false) {
+                                legend_dashed.insert(color.to_owned());
+                            }
+                        } else {
+                            accents.insert(color.to_owned());
+                            if bool_at(value, "dashed", false) {
+                                dashed_accents.insert(color.to_owned());
+                            }
+                        }
+                    }
+                }
+                for child in object.values() {
+                    inspect_visual_spec(
+                        child,
+                        accents,
+                        legend_accents,
+                        dashed_accents,
+                        legend_dashed,
+                        has_legend,
+                        in_legend || is_legend,
+                    );
+                }
+            }
+            Value::Array(items) => {
+                for child in items {
+                    inspect_visual_spec(
+                        child,
+                        accents,
+                        legend_accents,
+                        dashed_accents,
+                        legend_dashed,
+                        has_legend,
+                        in_legend,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    inspect_visual_spec(
+        &Value::Array(spec_els.to_vec()),
+        &mut accents,
+        &mut legend_accents,
+        &mut dashed_accents,
+        &mut legend_dashed,
+        &mut has_legend,
+        false,
+    );
+    if (accents.len() >= 2 || !dashed_accents.is_empty()) && !has_legend {
+        let mut names: Vec<_> = accents.into_iter().collect();
+        names.sort();
+        issues.push(format!(
+            "Sơ đồ dùng nhiều màu mang ý nghĩa ({}) nhưng thiếu `legend` nhìn thấy được. Thêm chú giải tiếng Việt khớp màu và kiểu nét.",
+            names.join(", ")
+        ));
+    } else if has_legend {
+        let mut missing: Vec<_> = accents.difference(&legend_accents).cloned().collect();
+        missing.sort();
+        if !missing.is_empty() {
+            issues.push(format!(
+                "`legend` chưa giải nghĩa đủ các màu đang dùng ({}). Bổ sung mục chú giải tương ứng với đúng màu và kiểu nét.",
+                missing.join(", ")
+            ));
+        }
+        let mut missing_dashed: Vec<_> =
+            dashed_accents.difference(&legend_dashed).cloned().collect();
+        missing_dashed.sort();
+        if !missing_dashed.is_empty() {
+            issues.push(format!(
+                "`legend` chưa giải nghĩa kiểu nét đứt cho màu ({}) đang dùng. Thêm mẫu nét đứt và nhãn tương ứng.",
+                missing_dashed.join(", ")
+            ));
+        }
+    }
+
+    // Named cloud-provider services should use an available library icon when one exists.
+    fn contains_icon(value: &Value) -> bool {
+        match value {
+            Value::Object(object) => {
+                str_at(value, "t") == Some("icon") || object.values().any(contains_icon)
+            }
+            Value::Array(items) => items.iter().any(contains_icon),
+            _ => false,
+        }
+    }
+    let has_icon = contains_icon(&Value::Array(spec_els.to_vec()));
+    if !has_icon {
+        let source_key: String = source_text
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        let mut matched: Vec<_> = icons
+            .keys()
+            .filter(|name| {
+                let normalized: String = name
+                    .chars()
+                    .filter(|ch| ch.is_ascii_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect();
+                normalized.len() >= 7
+                    && ["aws", "azure", "gcp"]
+                        .iter()
+                        .any(|provider| normalized.starts_with(provider))
+                    && source_key.contains(&normalized)
+            })
+            .cloned()
+            .collect();
+        matched.sort();
+        if let Some(name) = matched.first() {
+            issues.push(format!(
+                "Nguồn nhắc dịch vụ đám mây có icon dựng sẵn `{name}` nhưng sơ đồ chưa dùng icon. Hãy dùng icon đúng đối tượng nếu nó giúp nhận diện rõ hơn."
+            ));
+        }
+    }
 
     // 1. Relation labels required for concept-map / causal-loop / knowledge-summary / life-problem
     if matches!(
@@ -5393,8 +5969,14 @@ fn scene_to_excalidraw_json(scene: &[SceneEl]) -> String {
             obj.insert("width".into(), json!(e.width));
             obj.insert("height".into(), json!(e.height));
             obj.insert("angle".into(), json!(0));
-            obj.insert("strokeColor".into(), json!(e.stroke_color.replace(CANH_CHU, PRE_FG_LIGHT)));
-            obj.insert("backgroundColor".into(), json!(e.background_color.replace(CANH_NEN, PRE_BG_LIGHT)));
+            obj.insert(
+                "strokeColor".into(),
+                json!(e.stroke_color.replace(CANH_CHU, PRE_FG_LIGHT)),
+            );
+            obj.insert(
+                "backgroundColor".into(),
+                json!(e.background_color.replace(CANH_NEN, PRE_BG_LIGHT)),
+            );
             obj.insert("fillStyle".into(), json!(e.fill_style));
             obj.insert("strokeWidth".into(), json!(e.stroke_width));
             obj.insert("strokeStyle".into(), json!(e.stroke_style));
@@ -5402,10 +5984,13 @@ fn scene_to_excalidraw_json(scene: &[SceneEl]) -> String {
             obj.insert("opacity".into(), json!(e.opacity));
             obj.insert("groupIds".into(), json!([]));
             obj.insert("frameId".into(), Value::Null);
-            obj.insert("roundness".into(), match e.roundness {
-                Some(rt) => json!({ "type": rt }),
-                None => Value::Null,
-            });
+            obj.insert(
+                "roundness".into(),
+                match e.roundness {
+                    Some(rt) => json!({ "type": rt }),
+                    None => Value::Null,
+                },
+            );
             obj.insert("seed".into(), json!(e.seed));
             obj.insert("version".into(), json!(1));
             obj.insert("versionNonce".into(), json!(1));
@@ -5516,7 +6101,15 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
                 .filter(|base| owner_ids.contains(*base))
         });
         if let Some(oid) = owner {
-            bound_labels.insert(oid, (txt, e.font_size, e.stroke_color.as_str(), e.text_align.as_str()));
+            bound_labels.insert(
+                oid,
+                (
+                    txt,
+                    e.font_size,
+                    e.stroke_color.as_str(),
+                    e.text_align.as_str(),
+                ),
+            );
             if !e.id.is_empty() {
                 bound_text_ids.insert(e.id.as_str());
             }
@@ -5530,7 +6123,8 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
     let mut cell_id = 2usize;
     for e in scene {
         if e.el_type == "text"
-            && (e.container_id.is_some() || (!e.id.is_empty() && bound_text_ids.contains(e.id.as_str())))
+            && (e.container_id.is_some()
+                || (!e.id.is_empty() && bound_text_ids.contains(e.id.as_str())))
         {
             continue;
         }
@@ -5568,7 +6162,11 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
                     .copied()
                     .unwrap_or(("", 15.0, e.stroke_color.as_str(), "center"));
                 let fcolor = drawio_color(fcolor_raw, false);
-                let font_color = if fcolor == "none" { "#141C26" } else { fcolor.as_str() };
+                let font_color = if fcolor == "none" {
+                    "#141C26"
+                } else {
+                    fcolor.as_str()
+                };
                 let is_pool_outline = stroke == "#8C98A9" && fill == "none" && label.is_empty();
                 let sw = if is_pool_outline {
                     2
@@ -5593,7 +6191,11 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
                 if txt.is_empty() {
                     continue;
                 }
-                let font_color = if stroke == "none" { "#141C26" } else { stroke.as_str() };
+                let font_color = if stroke == "none" {
+                    "#141C26"
+                } else {
+                    stroke.as_str()
+                };
                 let style = format!(
                     "text;html=0;strokeColor=none;fillColor=none;align={};verticalAlign=middle;whiteSpace=wrap;{opacity}fontColor={font_color};fontSize={};",
                     e.text_align,
@@ -5629,14 +6231,22 @@ fn scene_to_drawio_xml(scene: &[SceneEl]) -> String {
                     .copied()
                     .unwrap_or(("", 14.0, e.stroke_color.as_str(), "center"));
                 let fcolor = drawio_color(fcolor_raw, false);
-                let font_color = if fcolor == "none" { "#141C26" } else { fcolor.as_str() };
+                let font_color = if fcolor == "none" {
+                    "#141C26"
+                } else {
+                    fcolor.as_str()
+                };
                 let is_divider = e.el_type == "line" && stroke == "#8C98A9";
                 let sw = if is_divider {
                     2
                 } else {
                     e.stroke_width.round().max(1.0) as i32
                 };
-                let rounded = if e.el_type == "line" && !e.closed { 0 } else { 1 };
+                let rounded = if e.el_type == "line" && !e.closed {
+                    0
+                } else {
+                    1
+                };
                 let label_style = if label.is_empty() {
                     String::new()
                 } else {
@@ -5799,8 +6409,12 @@ pub fn spec_bounds(
     Ok(scene_bounds(&compiled.scene))
 }
 
-pub fn render_spec_json(spec_json: &str, icons: &HashMap<String, Value>) -> Result<VeOutput, String> {
-    let spec: Value = serde_json::from_str(spec_json).map_err(|e| format!("invalid spec JSON: {e}"))?;
+pub fn render_spec_json(
+    spec_json: &str,
+    icons: &HashMap<String, Value>,
+) -> Result<VeOutput, String> {
+    let spec: Value =
+        serde_json::from_str(spec_json).map_err(|e| format!("invalid spec JSON: {e}"))?;
     let els = spec
         .get("elements")
         .and_then(Value::as_array)
@@ -5877,9 +6491,11 @@ mod tests {
             { "t": "code", "id": "c", "x": 180, "y": 0, "text": "GET /ok" }
         ]);
         let els = spec.as_array().unwrap();
-        let light = render_spec_elements_with_theme(els, builtin_icons(), ThemeMode::Light).unwrap();
+        let light =
+            render_spec_elements_with_theme(els, builtin_icons(), ThemeMode::Light).unwrap();
         let dark = render_spec_elements_with_theme(els, builtin_icons(), ThemeMode::Dark).unwrap();
-        let tokens = render_spec_elements_with_theme(els, builtin_icons(), ThemeMode::CssTokens).unwrap();
+        let tokens =
+            render_spec_elements_with_theme(els, builtin_icons(), ThemeMode::CssTokens).unwrap();
 
         assert!(light.svg.contains("#1E5AE8"));
         assert!(dark.svg.contains("#5B8DFF"));
@@ -5980,9 +6596,19 @@ mod tests {
         let n1_x = n1["x"].as_f64().unwrap();
         let n1_w = n1["w"].as_f64().unwrap();
         let n1_text = n1["text"].as_str().unwrap();
-        assert!(n1_text.contains('\n'), "expected long label to wrap onto multiple lines: {n1_text}");
-        assert!(n1_x >= 0.0, "box left edge {n1_x} must not overflow left of lane 0");
-        assert!(n1_x + n1_w <= 200.0, "box right edge {} must stay inside lane 0 width 200", n1_x + n1_w);
+        assert!(
+            n1_text.contains('\n'),
+            "expected long label to wrap onto multiple lines: {n1_text}"
+        );
+        assert!(
+            n1_x >= 0.0,
+            "box left edge {n1_x} must not overflow left of lane 0"
+        );
+        assert!(
+            n1_x + n1_w <= 200.0,
+            "box right edge {} must stay inside lane 0 width 200",
+            n1_x + n1_w
+        );
     }
 
     #[test]

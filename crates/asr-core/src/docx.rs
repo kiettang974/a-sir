@@ -124,7 +124,13 @@ fn text_runs(text: &str, bold: bool, color: Option<&str>) -> String {
     out
 }
 
-fn default_cell(text: &str, width_dxa: u32, fill: Option<&str>, bold: bool, color: Option<&str>) -> String {
+fn default_cell(
+    text: &str,
+    width_dxa: u32,
+    fill: Option<&str>,
+    bold: bool,
+    color: Option<&str>,
+) -> String {
     let shd = fill.map_or(String::new(), |f| {
         format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{f}"/>"#)
     });
@@ -139,14 +145,42 @@ fn build_default_table(rows: &[MeetingRow]) -> String {
         r#"<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:left w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:right w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/></w:tblBorders><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="660"/><w:gridCol w:w="2300"/><w:gridCol w:w="4100"/><w:gridCol w:w="2300"/></w:tblGrid>"#,
     );
     tbl.push_str("<w:tr><w:trPr><w:tblHeader/></w:trPr>");
-    tbl.push_str(&default_cell("#", 660, Some("2F5D46"), true, Some("FFFFFF")));
-    tbl.push_str(&default_cell("Hạng mục", 2300, Some("2F5D46"), true, Some("FFFFFF")));
-    tbl.push_str(&default_cell("Nội dung thống nhất", 4100, Some("2F5D46"), true, Some("FFFFFF")));
-    tbl.push_str(&default_cell("Ghi chú", 2300, Some("2F5D46"), true, Some("FFFFFF")));
+    tbl.push_str(&default_cell(
+        "#",
+        660,
+        Some("2F5D46"),
+        true,
+        Some("FFFFFF"),
+    ));
+    tbl.push_str(&default_cell(
+        "Hạng mục",
+        2300,
+        Some("2F5D46"),
+        true,
+        Some("FFFFFF"),
+    ));
+    tbl.push_str(&default_cell(
+        "Nội dung thống nhất",
+        4100,
+        Some("2F5D46"),
+        true,
+        Some("FFFFFF"),
+    ));
+    tbl.push_str(&default_cell(
+        "Ghi chú",
+        2300,
+        Some("2F5D46"),
+        true,
+        Some("FFFFFF"),
+    ));
     tbl.push_str("</w:tr>");
 
     for (i, row) in rows.iter().enumerate() {
-        let fill = if i % 2 == 1 { Some("F3F5F7") } else { Some("FFFFFF") };
+        let fill = if i % 2 == 1 {
+            Some("F3F5F7")
+        } else {
+            Some("FFFFFF")
+        };
         tbl.push_str("<w:tr>");
         tbl.push_str(&default_cell(&(i + 1).to_string(), 660, fill, false, None));
         tbl.push_str(&default_cell(&row.title, 2300, fill, false, None));
@@ -166,13 +200,22 @@ fn render_default_docx(
 ) -> Result<Vec<u8>, String> {
     let mut body = String::new();
     if !title.trim().is_empty() {
-        body.push_str(&format!("<w:p>{}</w:p>", text_runs(title.trim(), true, None)));
+        body.push_str(&format!(
+            "<w:p>{}</w:p>",
+            text_runs(title.trim(), true, None)
+        ));
     }
     if !greeting.trim().is_empty() {
-        body.push_str(&format!("<w:p>{}</w:p>", text_runs(greeting.trim(), false, None)));
+        body.push_str(&format!(
+            "<w:p>{}</w:p>",
+            text_runs(greeting.trim(), false, None)
+        ));
     }
     if !intro.trim().is_empty() {
-        body.push_str(&format!("<w:p>{}</w:p>", text_runs(intro.trim(), false, None)));
+        body.push_str(&format!(
+            "<w:p>{}</w:p>",
+            text_runs(intro.trim(), false, None)
+        ));
     }
     body.push_str(&build_default_table(rows));
     body.push_str(
@@ -232,7 +275,11 @@ fn patch_document_xml(doc_xml: &str, rows: &[MeetingRow]) -> String {
             let col_count = headers.len().max(1);
             let mut new_rows = String::new();
             for (i, row) in rows.iter().enumerate() {
-                let fill = if i % 2 == 1 { Some("F3F5F7") } else { Some("FFFFFF") };
+                let fill = if i % 2 == 1 {
+                    Some("F3F5F7")
+                } else {
+                    Some("FFFFFF")
+                };
                 let values: Vec<String> = if headers.iter().any(|h| !h.is_empty()) {
                     headers
                         .iter()
@@ -250,7 +297,10 @@ fn patch_document_xml(doc_xml: &str, rows: &[MeetingRow]) -> String {
                 } else if col_count == 3 {
                     vec![row.title.clone(), row.agreed.clone(), row.note.clone()]
                 } else if col_count == 2 {
-                    vec![row.title.clone(), format!("{}\n{}", row.agreed, row.note).trim().to_owned()]
+                    vec![
+                        row.title.clone(),
+                        format!("{}\n{}", row.agreed, row.note).trim().to_owned(),
+                    ]
                 } else {
                     vec![format!("{}: {}", row.title, row.agreed)]
                 };
@@ -310,12 +360,24 @@ mod tests {
             note: "Anh Nam phụ trách".into(),
             fields: std::collections::BTreeMap::new(),
         }];
-        export(None, "Họp kế toán", "Dear team,", "Gửi biên bản.", &rows, &out).unwrap();
+        export(
+            None,
+            "Họp kế toán",
+            "Dear team,",
+            "Gửi biên bản.",
+            &rows,
+            &out,
+        )
+        .unwrap();
         let bytes = std::fs::read(&out).unwrap();
         validate_template(&bytes).unwrap();
         let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
         let mut xml = String::new();
-        archive.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
         assert!(xml.contains("Họp kế toán"));
         assert!(xml.contains("Chốt lịch"));
         assert!(xml.contains("<w:br/>"));
@@ -347,8 +409,15 @@ mod tests {
         let bytes = std::fs::read(&out).unwrap();
         let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
         let mut xml = String::new();
-        archive.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
-        assert!(xml.contains("BIEN BAN CONG TY"), "template heading preserved");
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        assert!(
+            xml.contains("BIEN BAN CONG TY"),
+            "template heading preserved"
+        );
         assert!(xml.contains("Mục 1"));
         assert!(xml.contains("Ghi chú 1"));
     }

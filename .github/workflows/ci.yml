@@ -1,4 +1,4 @@
-name: CI (dev / PR checks)
+name: CI (Rust native)
 
 on:
   push:
@@ -16,31 +16,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
-
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
-      - name: UI lint, typecheck & build
-        working-directory: ui
-        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Format
+        run: cargo fmt --all -- --check
 
-      - name: Rust clippy & unit tests
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test -p asr-core
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Core tests
+        run: cargo test -p asr-core

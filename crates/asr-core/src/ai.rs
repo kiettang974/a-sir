@@ -96,7 +96,9 @@ pub enum AiError {
     Transient { status: u16, message: String },
     #[error("Nhà cung cấp từ chối yêu cầu (HTTP {status}): {message}")]
     Rejected { status: u16, message: String },
-    #[error("Câu trả lời của AI bị cắt giữa chừng do đạt giới hạn độ dài đầu ra (max_tokens). Hãy đổi model có giới hạn đầu ra lớn hơn hoặc tách bản ghi ngắn hơn.")]
+    #[error(
+        "Câu trả lời của AI bị cắt giữa chừng do đạt giới hạn độ dài đầu ra (max_tokens). Hãy đổi model có giới hạn đầu ra lớn hơn hoặc tách bản ghi ngắn hơn."
+    )]
     Truncated,
     #[error("AI từ chối xử lý nội dung này: {0}")]
     Refused(String),
@@ -194,7 +196,8 @@ impl HttpClient {
             Provider::Gemini => 8,
         };
         let (url, headers, body) = self.request("Reply OK", "ping", None, max_tokens);
-        self.send_once(&url, &headers, &body, PING_TIMEOUT).map(|_| ())
+        self.send_once(&url, &headers, &body, PING_TIMEOUT)
+            .map(|_| ())
     }
 
     /// Text models this key can use, as the provider lists them (Claude: newest first).
@@ -1010,9 +1013,7 @@ pub fn pick_replacement(saved: &str, models: &[String]) -> Option<String> {
     let saved_lower = saved.to_ascii_lowercase();
     let family = FAMILIES.iter().find(|&&f| saved_lower.contains(f)).copied();
     if let Some(fam) = family
-        && let Some(found) = models
-            .iter()
-            .find(|m| m.to_ascii_lowercase().contains(fam))
+        && let Some(found) = models.iter().find(|m| m.to_ascii_lowercase().contains(fam))
     {
         return Some(found.clone());
     }
@@ -1053,10 +1054,7 @@ pub fn is_modern_model(provider: Provider, id: &str) -> bool {
                 || s.starts_with("o4")
         }
         Provider::Gemini => {
-            if s.contains("gemini-1.")
-                || s == "gemini-pro"
-                || s == "gemini-ultra"
-            {
+            if s.contains("gemini-1.") || s == "gemini-pro" || s == "gemini-ultra" {
                 return false;
             }
             const SKIP: [&str; 10] = [
@@ -1089,7 +1087,11 @@ pub fn filter_modern_models(provider: Provider, models: Vec<String>) -> Vec<Stri
         .filter(|id| is_modern_model(provider, id))
         .cloned()
         .collect();
-    if filtered.is_empty() { models } else { filtered }
+    if filtered.is_empty() {
+        models
+    } else {
+        filtered
+    }
 }
 
 /// All three providers put the human-readable text at `error.message`.
@@ -1514,11 +1516,14 @@ mod tests {
 
     #[test]
     fn claude_long_transcript_enables_ephemeral_prompt_cache() {
-        let reply = json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "{}" }] });
+        let reply =
+            json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "{}" }] });
         let (url, seen) = serve(200, reply);
         let client = HttpClient::with_base_url(Provider::Claude, "claude-sonnet-5-5", "k", &url);
         let long_user = "nội dung cuộc họp dài ".repeat(200);
-        client.complete("quy tắc hệ thống", &long_user, &json!({})).unwrap();
+        client
+            .complete("quy tắc hệ thống", &long_user, &json!({}))
+            .unwrap();
         let req = seen.recv().unwrap();
         assert_eq!(req.body["system"][0]["cache_control"]["type"], "ephemeral");
         assert_eq!(
@@ -1627,8 +1632,11 @@ mod tests {
             (429, body.clone()),
             (429, body.clone()),
         ]);
-        let result = HttpClient::with_base_url(Provider::Gemini, "m", "k", &url_429)
-            .complete("s", "u", &json!({}));
+        let result = HttpClient::with_base_url(Provider::Gemini, "m", "k", &url_429).complete(
+            "s",
+            "u",
+            &json!({}),
+        );
         assert_eq!(result, Err(AiError::RateLimited("sai key".into())));
         let (result, _) = call(Provider::ChatGpt, "m", 400, body);
         assert_eq!(
@@ -1784,7 +1792,10 @@ mod tests {
         settings.save(&path).unwrap();
         let loaded = AiSettings::load(&path);
         assert_eq!(loaded.default_provider, Provider::Gemini);
-        assert_eq!(loaded.model(Provider::Claude), Provider::Claude.default_model());
+        assert_eq!(
+            loaded.model(Provider::Claude),
+            Provider::Claude.default_model()
+        );
         assert!(
             !fs::read_to_string(&path)
                 .unwrap()
@@ -1805,7 +1816,10 @@ mod tests {
         let loaded = AiSettings::load(&path);
         assert_eq!(loaded.default_provider, Provider::ChatGpt);
         assert_eq!(loaded.model(Provider::ChatGpt), "gpt-4.1");
-        assert_eq!(loaded.model(Provider::Gemini), Provider::Gemini.default_model());
+        assert_eq!(
+            loaded.model(Provider::Gemini),
+            Provider::Gemini.default_model()
+        );
         assert_eq!(loaded.summary_style, SummaryStyle::WorkEmail);
     }
 
@@ -1818,21 +1832,36 @@ mod tests {
             ..Default::default()
         };
         settings.save(&path).unwrap();
-        assert_eq!(AiSettings::load(&path).summary_style, SummaryStyle::HowToGuide);
+        assert_eq!(
+            AiSettings::load(&path).summary_style,
+            SummaryStyle::HowToGuide
+        );
     }
 
     #[test]
     fn modern_model_filtering_keeps_current_and_drops_legacy() {
         assert!(is_modern_model(Provider::Claude, "claude-sonnet-4-5"));
-        assert!(is_modern_model(Provider::Claude, "claude-haiku-4-5-20251001"));
-        assert!(is_modern_model(Provider::Claude, "claude-3-7-sonnet-latest"));
-        assert!(!is_modern_model(Provider::Claude, "claude-3-haiku-20240307"));
+        assert!(is_modern_model(
+            Provider::Claude,
+            "claude-haiku-4-5-20251001"
+        ));
+        assert!(is_modern_model(
+            Provider::Claude,
+            "claude-3-7-sonnet-latest"
+        ));
+        assert!(!is_modern_model(
+            Provider::Claude,
+            "claude-3-haiku-20240307"
+        ));
         assert!(!is_modern_model(Provider::Claude, "claude-2.1"));
 
         assert!(is_modern_model(Provider::ChatGpt, "gpt-4o"));
         assert!(is_modern_model(Provider::ChatGpt, "gpt-4.1-mini"));
         assert!(is_modern_model(Provider::ChatGpt, "o4-mini"));
-        assert!(!is_modern_model(Provider::ChatGpt, "gpt-4o-realtime-preview"));
+        assert!(!is_modern_model(
+            Provider::ChatGpt,
+            "gpt-4o-realtime-preview"
+        ));
         assert!(!is_modern_model(Provider::ChatGpt, "gpt-3.5-turbo"));
 
         assert!(is_modern_model(Provider::Gemini, "gemini-2.5-flash"));
@@ -1882,7 +1911,10 @@ mod tests {
             (503, json!({ "error": { "message": "high demand" } })),
             (503, json!({ "error": { "message": "high demand" } })),
             (503, json!({ "error": { "message": "high demand" } })),
-            (200, json!({ "candidates": [{ "content": { "parts": [{ "text": "OK" }] } }] })),
+            (
+                200,
+                json!({ "candidates": [{ "content": { "parts": [{ "text": "OK" }] } }] }),
+            ),
         ]);
         let client = HttpClient::with_base_url(Provider::Gemini, "gemini-3.8-flash", "k", &url);
         let text = client
@@ -1900,7 +1932,10 @@ mod tests {
     fn ping_fails_fast_without_retrying_503() {
         let (url, seen) = serve_many(vec![
             (503, json!({ "error": { "message": "high demand" } })),
-            (200, json!({ "candidates": [{ "content": { "parts": [{ "text": "OK" }] } }] })),
+            (
+                200,
+                json!({ "candidates": [{ "content": { "parts": [{ "text": "OK" }] } }] }),
+            ),
         ]);
         let client = HttpClient::with_base_url(Provider::Gemini, "gemini-3.8-flash", "k", &url);
         let err = client.ping().unwrap_err();
@@ -1916,7 +1951,10 @@ mod tests {
     fn unauthorized_401_never_retries() {
         let (url, seen) = serve_many(vec![
             (401, json!({ "error": { "message": "invalid api key" } })),
-            (200, json!({ "content": [{ "type": "text", "text": "OK" }] })),
+            (
+                200,
+                json!({ "content": [{ "type": "text", "text": "OK" }] }),
+            ),
         ]);
         let client = HttpClient::with_base_url(Provider::Claude, "claude-sonnet-5-5", "k", &url);
         let err = client.ping().unwrap_err();

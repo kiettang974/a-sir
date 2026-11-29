@@ -61,16 +61,23 @@ fn rate(dist: usize, ref_len: usize) -> f64 {
 
 fn count_phantoms(text: &str) -> usize {
     let lower = text.to_lowercase();
-    ["subscribe", "đăng ký kênh", "hãy đăng ký", "cảm ơn các bạn đã theo dõi"]
-        .iter()
-        .map(|p| lower.matches(p).count())
-        .sum()
+    [
+        "subscribe",
+        "đăng ký kênh",
+        "hãy đăng ký",
+        "cảm ơn các bạn đã theo dõi",
+    ]
+    .iter()
+    .map(|p| lower.matches(p).count())
+    .sum()
 }
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 6 {
-        eprintln!("Usage: bench <model> <vad> <wav> <reference.txt> <out.txt> [--beam N] [--no-vad] [--pad MS] [--ts]");
+        eprintln!(
+            "Usage: bench <model> <vad> <wav> <reference.txt> <out.txt> [--beam N] [--no-vad] [--pad MS] [--ts]"
+        );
         std::process::exit(1);
     }
     let flag = |name: &str| a.iter().position(|x| x == name);
@@ -103,15 +110,24 @@ fn main() {
     let ref_text = std::fs::read_to_string(&a[4]).unwrap();
     let ref_raw = raw_words(&ref_text);
     let hyp_raw = raw_words(&out);
-    let wer_raw = rate(strsim::generic_levenshtein(&ref_raw, &hyp_raw), ref_raw.len());
+    let wer_raw = rate(
+        strsim::generic_levenshtein(&ref_raw, &hyp_raw),
+        ref_raw.len(),
+    );
 
     let ref_norm = normalized_words(&ref_text);
     let hyp_norm = normalized_words(&out);
-    let wer_norm = rate(strsim::generic_levenshtein(&ref_norm, &hyp_norm), ref_norm.len());
+    let wer_norm = rate(
+        strsim::generic_levenshtein(&ref_norm, &hyp_norm),
+        ref_norm.len(),
+    );
 
     let ref_chars = normalized_chars(&ref_text);
     let hyp_chars = normalized_chars(&out);
-    let cer_norm = rate(strsim::generic_levenshtein(&ref_chars, &hyp_chars), ref_chars.len());
+    let cer_norm = rate(
+        strsim::generic_levenshtein(&ref_chars, &hyp_chars),
+        ref_chars.len(),
+    );
 
     let rtf = if audio_s > 0.0 { run_s / audio_s } else { 0.0 };
     let phantom = count_phantoms(&out);

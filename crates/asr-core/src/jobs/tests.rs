@@ -162,10 +162,13 @@ fn the_same_name_twice_never_overwrites() {
 #[test]
 fn a_title_names_the_transcript_and_cannot_escape_the_folder() {
     let rig = Rig::new();
-    let id = rig.runner.enqueue_titled(
-        rig.wav("20261109 141000-AB12.m4a.wav", 1),
-        Some("Meeting kế toán 09/11/2026".into()),
-    ).unwrap();
+    let id = rig
+        .runner
+        .enqueue_titled(
+            rig.wav("20261109 141000-AB12.m4a.wav", 1),
+            Some("Meeting kế toán 09/11/2026".into()),
+        )
+        .unwrap();
     let JobState::Done { txt, .. } = rig.wait_state(id, "done", is_done) else {
         unreachable!()
     };
@@ -176,7 +179,8 @@ fn a_title_names_the_transcript_and_cannot_escape_the_folder() {
 
     let id = rig
         .runner
-        .enqueue_titled(rig.wav("x.wav", 1), Some("../../.ẩn".into())).unwrap();
+        .enqueue_titled(rig.wav("x.wav", 1), Some("../../.ẩn".into()))
+        .unwrap();
     let JobState::Done { txt, .. } = rig.wait_state(id, "done", is_done) else {
         unreachable!()
     };
@@ -284,7 +288,10 @@ fn several_queued_jobs_share_one_loaded_engine() {
 #[test]
 fn a_failed_job_does_not_block_the_next_one() {
     let rig = Rig::new();
-    let missing = rig.runner.enqueue(rig.dir.path().join("không có.wav")).unwrap();
+    let missing = rig
+        .runner
+        .enqueue(rig.dir.path().join("không có.wav"))
+        .unwrap();
     let good = rig.runner.enqueue(rig.wav("b.wav", 1)).unwrap();
     rig.wait_state(missing, "failure", |s| matches!(s, JobState::Failed { .. }));
     rig.wait_state(good, "next job", is_done);
@@ -602,7 +609,13 @@ fn resuming_a_checkpointed_job_keeps_its_original_model_and_new_jobs_use_the_new
     let first_text = runner.transcript(first_id).unwrap().text().unwrap();
     assert!(first_text.contains("khúc turbo"));
     assert_eq!(
-        runner.jobs().into_iter().find(|j| j.id == second_id).unwrap().model.as_deref(),
+        runner
+            .jobs()
+            .into_iter()
+            .find(|j| j.id == second_id)
+            .unwrap()
+            .model
+            .as_deref(),
         Some("phowhisper-medium-q5_0")
     );
 }
@@ -690,6 +703,9 @@ fn groups_create_folders_and_move_finished_outputs() {
     };
     assert_eq!(txt2.parent(), Some(rig.dir.path().join("out").as_path()));
     assert!(txt2.exists());
-    assert_eq!(rig.runner.transcript(id).unwrap().diagram().unwrap(), Some(diagram));
+    assert_eq!(
+        rig.runner.transcript(id).unwrap().diagram().unwrap(),
+        Some(diagram)
+    );
     assert!(existing_note.exists());
 }

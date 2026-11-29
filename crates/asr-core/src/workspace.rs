@@ -194,8 +194,8 @@ impl Workspace {
         if ext != "md" && ext != "markdown" {
             return Err("chỉ hỗ trợ file Markdown (.md)".into());
         }
-        let content = fs::read_to_string(path)
-            .map_err(|e| format!("không đọc được file .md: {e}"))?;
+        let content =
+            fs::read_to_string(path).map_err(|e| format!("không đọc được file .md: {e}"))?;
         if content.trim().is_empty() {
             return Err("file .md đang trống".into());
         }
@@ -205,7 +205,12 @@ impl Workspace {
             .unwrap_or_else(|| "profile.md".into());
         let fallback_name = path
             .file_stem()
-            .map(|s| s.to_string_lossy().replace(['-', '_'], " ").trim().to_owned())
+            .map(|s| {
+                s.to_string_lossy()
+                    .replace(['-', '_'], " ")
+                    .trim()
+                    .to_owned()
+            })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Profile riêng".into());
         let fallback_desc = content
@@ -255,9 +260,7 @@ impl Workspace {
                 order.push(p);
             }
         }
-        let client = order
-            .into_iter()
-            .find_map(|p| self.client(p, None).ok())?;
+        let client = order.into_iter().find_map(|p| self.client(p, None).ok())?;
         let snippet: String = content.chars().take(3000).collect();
         let system = "Bạn đặt tên ngắn gọn tiếng Việt cho một profile hướng dẫn tóm tắt cuộc họp.\nTrả lời ĐÚNG 2 dòng, không giải thích thêm:\nNAME: <tên profile ngắn 2-5 từ>\nDESC: <mô tả 1 câu ngắn dưới 18 từ>";
         let reply = client.quick_text(system, &snippet, 120).ok()?;
@@ -277,7 +280,10 @@ impl Workspace {
                 }
             }
         }
-        Some((name?, desc.unwrap_or_else(|| "Profile tóm tắt riêng từ file Markdown.".into())))
+        Some((
+            name?,
+            desc.unwrap_or_else(|| "Profile tóm tắt riêng từ file Markdown.".into()),
+        ))
     }
 
     pub fn templates_enabled(&self) -> bool {
@@ -321,8 +327,8 @@ impl Workspace {
             .unwrap_or_else(|| format.storage_filename().to_owned());
         save_atomic(&self.template_path(format), &bytes)
             .map_err(|e| format!("không lưu được file mẫu: {e}"))?;
-        let meta = serde_json::to_vec(&TemplateMeta { name: name.clone() })
-            .map_err(|e| e.to_string())?;
+        let meta =
+            serde_json::to_vec(&TemplateMeta { name: name.clone() }).map_err(|e| e.to_string())?;
         save_atomic(&self.template_meta_path(format), &meta)
             .map_err(|e| format!("không lưu được thông tin file mẫu: {e}"))?;
         let _ = self.set_templates_enabled(true);
@@ -458,7 +464,10 @@ impl Workspace {
         }
         let mut cols = self.template_columns(TemplateFormat::Excel);
         for c in self.template_columns(TemplateFormat::Docx) {
-            if !cols.iter().any(|existing| existing.eq_ignore_ascii_case(&c)) {
+            if !cols
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&c))
+            {
                 cols.push(c);
             }
         }
@@ -480,9 +489,7 @@ impl Workspace {
         fallback_note: Option<&str>,
     ) -> AiError {
         let prefix = format!("[{} / {model}] ", provider.label());
-        let suffix = fallback_note
-            .map(|n| format!(" ({n})"))
-            .unwrap_or_default();
+        let suffix = fallback_note.map(|n| format!(" ({n})")).unwrap_or_default();
         match err {
             AiError::Unauthorized(m) => AiError::Unauthorized(format!("{prefix}{m}{suffix}")),
             AiError::RateLimited(m) => AiError::RateLimited(format!("{prefix}{m}{suffix}")),
@@ -994,7 +1001,10 @@ pub fn check_github_update(current_version: &str, repo: &str) -> Result<UpdateIn
         preferred_exts.iter().find_map(|ext| {
             assets.iter().find_map(|a| {
                 let name = a["name"].as_str()?;
-                if name.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase()) {
+                if name
+                    .to_ascii_lowercase()
+                    .ends_with(&ext.to_ascii_lowercase())
+                {
                     a["browser_download_url"].as_str().map(str::to_owned)
                 } else {
                     None
@@ -1179,10 +1189,15 @@ mod tests {
         let ws = Workspace::at(dir.path());
         let mut settings = ws.ai_settings();
         settings.models.insert(Provider::Gemini, "  ".into());
-        settings.models.insert(Provider::Claude, "claude-sonnet-5-5".into());
+        settings
+            .models
+            .insert(Provider::Claude, "claude-sonnet-5-5".into());
         ws.save_ai_settings(&settings).unwrap();
         let shown = ws.ai_settings();
-        assert_eq!(shown.models[&Provider::Gemini], Provider::Gemini.default_model());
+        assert_eq!(
+            shown.models[&Provider::Gemini],
+            Provider::Gemini.default_model()
+        );
         assert_eq!(shown.models[&Provider::Claude], "claude-sonnet-5-5");
     }
 
@@ -1190,13 +1205,22 @@ mod tests {
     fn no_key_means_no_client_and_no_summary() {
         let dir = tempfile::tempdir().unwrap();
         let ws = Workspace::at(dir.path());
-        assert_eq!(ws.client(Provider::Claude, None).err(), Some(AiError::MissingKey));
-        assert_eq!(ws.summarize(Provider::Claude, "x").err(), Some(AiError::MissingKey));
+        assert_eq!(
+            ws.client(Provider::Claude, None).err(),
+            Some(AiError::MissingKey)
+        );
+        assert_eq!(
+            ws.summarize(Provider::Claude, "x").err(),
+            Some(AiError::MissingKey)
+        );
         ws.set_key(Provider::Claude, "sk-ant-1234567890").unwrap();
         assert!(ws.client(Provider::Claude, None).is_ok());
         assert!(ws.key_hints().unwrap().contains_key(&Provider::Claude));
         ws.delete_key(Provider::Claude).unwrap();
-        assert_eq!(ws.client(Provider::Claude, None).err(), Some(AiError::MissingKey));
+        assert_eq!(
+            ws.client(Provider::Claude, None).err(),
+            Some(AiError::MissingKey)
+        );
     }
 
     #[test]
@@ -1206,11 +1230,19 @@ mod tests {
         ws.save_glossary(&[term("ERP", "cũ")]).unwrap();
         let on_screen = [term("ERP", "cũ"), term("LCN", "chưa lưu")];
         let csv = dir.path().join("t.csv");
-        fs::write(&csv, "Viết đúng,Hay bị nghe thành,Giải thích\nERP,mới,\nBravo,ba vô,\n").unwrap();
+        fs::write(
+            &csv,
+            "Viết đúng,Hay bị nghe thành,Giải thích\nERP,mới,\nBravo,ba vô,\n",
+        )
+        .unwrap();
         let merged = ws.import_glossary(&on_screen, &csv).unwrap();
         assert_eq!(
             merged,
-            vec![term("ERP", "mới"), term("LCN", "chưa lưu"), term("Bravo", "ba vô")]
+            vec![
+                term("ERP", "mới"),
+                term("LCN", "chưa lưu"),
+                term("Bravo", "ba vô")
+            ]
         );
         assert_eq!(ws.glossary(), merged, "saved too");
     }
@@ -1220,7 +1252,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ws = Workspace::at(dir.path());
         let csv = dir.path().join("out.csv");
-        ws.export_glossary(&[term("LCN", "el xi en")], &csv).unwrap();
+        ws.export_glossary(&[term("LCN", "el xi en")], &csv)
+            .unwrap();
         assert_eq!(
             glossary::from_csv(&fs::read_to_string(&csv).unwrap()).unwrap(),
             vec![term("LCN", "el xi en")]
@@ -1232,7 +1265,9 @@ mod tests {
     fn a_missing_csv_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let ws = Workspace::at(dir.path());
-        let error = ws.import_glossary(&[], &dir.path().join("không có.csv")).unwrap_err();
+        let error = ws
+            .import_glossary(&[], &dir.path().join("không có.csv"))
+            .unwrap_err();
         assert!(error.contains("không đọc được"));
     }
 
@@ -1243,7 +1278,10 @@ mod tests {
         assert_eq!(ws.asr_model(), models::DEFAULT_MODEL_ID);
         assert!(ws.set_asr_model("   ").is_err());
         ws.set_asr_model("phowhisper-medium-q5_0").unwrap();
-        assert_eq!(Workspace::at(dir.path()).asr_model(), "phowhisper-medium-q5_0");
+        assert_eq!(
+            Workspace::at(dir.path()).asr_model(),
+            "phowhisper-medium-q5_0"
+        );
     }
 
     #[test]
@@ -1256,7 +1294,10 @@ mod tests {
         let (fmt, name) = ws.import_template(&xlsx).unwrap();
         assert_eq!(fmt, TemplateFormat::Excel);
         assert_eq!(name, "custom.xlsx");
-        assert_eq!(ws.template_name(TemplateFormat::Excel).as_deref(), Some("custom.xlsx"));
+        assert_eq!(
+            ws.template_name(TemplateFormat::Excel).as_deref(),
+            Some("custom.xlsx")
+        );
         assert!(!ws.template_columns(TemplateFormat::Excel).is_empty());
 
         let docx_path = dir.path().join("custom.docx");
@@ -1264,12 +1305,18 @@ mod tests {
         let (fmt, name) = ws.import_template(&docx_path).unwrap();
         assert_eq!(fmt, TemplateFormat::Docx);
         assert_eq!(name, "custom.docx");
-        assert_eq!(ws.template_name(TemplateFormat::Docx).as_deref(), Some("custom.docx"));
+        assert_eq!(
+            ws.template_name(TemplateFormat::Docx).as_deref(),
+            Some("custom.docx")
+        );
         assert!(!ws.template_columns(TemplateFormat::Docx).is_empty());
 
         ws.reset_template(TemplateFormat::Excel).unwrap();
         assert_eq!(ws.template_name(TemplateFormat::Excel), None);
-        assert_eq!(ws.template_name(TemplateFormat::Docx).as_deref(), Some("custom.docx"));
+        assert_eq!(
+            ws.template_name(TemplateFormat::Docx).as_deref(),
+            Some("custom.docx")
+        );
 
         let bad = dir.path().join("notes.txt");
         fs::write(&bad, "hi").unwrap();
@@ -1299,20 +1346,28 @@ mod tests {
         assert_eq!(stats.diagrams.files, 1);
         assert_eq!(stats.transcripts.files, 3);
 
-        let r1 = ws.clear_storage(out.path(), CleanupTarget::Cache, &[2]).unwrap();
+        let r1 = ws
+            .clear_storage(out.path(), CleanupTarget::Cache, &[2])
+            .unwrap();
         assert_eq!(r1.removed_files, 1);
         assert!(data.path().join("work/2/audio_16k.pcm").exists());
 
-        let r2 = ws.clear_storage(out.path(), CleanupTarget::Cleaned, &[2]).unwrap();
+        let r2 = ws
+            .clear_storage(out.path(), CleanupTarget::Cleaned, &[2])
+            .unwrap();
         assert_eq!(r2.removed_files, 1);
         assert!(out.path().join("hop.txt").exists());
         assert!(out.path().join("hop_diagram.json").exists());
 
-        let r3 = ws.clear_storage(out.path(), CleanupTarget::Diagrams, &[2]).unwrap();
+        let r3 = ws
+            .clear_storage(out.path(), CleanupTarget::Diagrams, &[2])
+            .unwrap();
         assert_eq!(r3.removed_files, 1);
         assert!(out.path().join("hop.txt").exists());
 
-        let r4 = ws.clear_storage(out.path(), CleanupTarget::Transcripts, &[2]).unwrap();
+        let r4 = ws
+            .clear_storage(out.path(), CleanupTarget::Transcripts, &[2])
+            .unwrap();
         assert_eq!(r4.removed_files, 1);
         assert!(!out.path().join("hop.txt").exists());
         assert!(out.path().join("original.m4a").exists());

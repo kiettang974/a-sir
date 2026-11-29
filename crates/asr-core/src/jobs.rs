@@ -358,9 +358,7 @@ impl JobRunner {
         if !audio::is_supported(&source) {
             return Err(Rejected::Unsupported);
         }
-        let clean_group = group
-            .as_deref()
-            .and_then(|g| sanitize_group_name(g).ok());
+        let clean_group = group.as_deref().and_then(|g| sanitize_group_name(g).ok());
         if let Some(ref g) = clean_group {
             fs::create_dir_all(self.shared.paths.output.join(g)).ok();
         }
@@ -594,11 +592,17 @@ fn process(
         .and_then(|b| serde_json::from_slice::<Checkpoint>(&b).ok())
         .filter(|c| {
             c.fingerprint == fingerprint
-                && c.model.as_deref().unwrap_or(crate::models::DEFAULT_MODEL_ID) == job_model
+                && c.model
+                    .as_deref()
+                    .unwrap_or(crate::models::DEFAULT_MODEL_ID)
+                    == job_model
         });
 
     // Reuse cached 16 kHz PCM16 on resume so pausing/restarting skips re-decoding long files.
-    let pcm = match (saved_checkpoint.as_ref(), audio::Pcm16File::open_existing(&pcm_path)) {
+    let pcm = match (
+        saved_checkpoint.as_ref(),
+        audio::Pcm16File::open_existing(&pcm_path),
+    ) {
         (Some(cp), Some(existing))
             if cp.chunks.last().map(|&(_, end)| end) == Some(existing.len()) =>
         {
@@ -786,7 +790,11 @@ fn sanitize_group_name(raw: &str) -> Result<String, String> {
 }
 
 /// Moves a finished job's transcript and any sibling notes/exports into `target_dir`.
-fn move_done_outputs(txt: &Path, srt: &Path, target_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+fn move_done_outputs(
+    txt: &Path,
+    srt: &Path,
+    target_dir: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
     let old_stem = txt
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())

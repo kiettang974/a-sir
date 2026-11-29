@@ -130,6 +130,12 @@ impl Transcript {
         Ok(updated)
     }
 
+    /// Replaces the editable transcript while preserving the original source recording.
+    pub fn replace_text(&self, text: &str) -> Result<(), String> {
+        save_atomic(&self.txt, text.as_bytes())
+            .map_err(|e| format!("không lưu được {}: {e}", self.txt.display()))
+    }
+
     fn sidecar(&self, suffix: &str, extension: &str) -> PathBuf {
         suffixed_path(&self.txt, &format!("{suffix}.{extension}"))
     }
@@ -157,8 +163,11 @@ impl Transcript {
     }
 
     pub fn save_ai_clean_meta(&self, meta: &Value) -> Result<(), String> {
-        save_atomic(&self.sidecar("_ai_fixed", "json"), meta.to_string().as_bytes())
-            .map_err(|e| e.to_string())
+        save_atomic(
+            &self.sidecar("_ai_fixed", "json"),
+            meta.to_string().as_bytes(),
+        )
+        .map_err(|e| e.to_string())
     }
 
     pub fn load_ai_clean_meta(&self) -> Option<Value> {
@@ -295,7 +304,10 @@ mod tests {
 
     #[test]
     fn a_bracket_that_is_not_a_timestamp_stays_text() {
-        assert_eq!(split_line("[ghi chú] nội dung"), (None, "[ghi chú] nội dung"));
+        assert_eq!(
+            split_line("[ghi chú] nội dung"),
+            (None, "[ghi chú] nội dung")
+        );
     }
 
     #[test]
@@ -335,10 +347,15 @@ mod tests {
         assert!(t.text_for_summary().unwrap().contains("bản gốc"));
 
         t.write_cleaned().unwrap();
-        fs::write(dir.path().join("họp_fixed.txt"), "[00:00:00 --> 00:00:01] bản lọc máy\n").unwrap();
+        fs::write(
+            dir.path().join("họp_fixed.txt"),
+            "[00:00:00 --> 00:00:01] bản lọc máy\n",
+        )
+        .unwrap();
         assert!(t.text_for_summary().unwrap().contains("bản lọc máy"));
 
-        t.write_ai_cleaned("[00:00:00 --> 00:00:01] bản lọc AI\n").unwrap();
+        t.write_ai_cleaned("[00:00:00 --> 00:00:01] bản lọc AI\n")
+            .unwrap();
         assert!(t.text_for_summary().unwrap().contains("bản lọc AI"));
     }
 
@@ -369,9 +386,7 @@ mod tests {
             dir.path(),
             "[00:00:54 --> 00:01:14] Thuốc Paracetamol.\n[00:01:14 --> 00:01:30] Đặt hàng Long Châu.\n",
         );
-        let updated = t
-            .update_line(1, "Đặt hàng qua Long Châu Online.")
-            .unwrap();
+        let updated = t.update_line(1, "Đặt hàng qua Long Châu Online.").unwrap();
         assert_eq!(
             updated,
             "[00:00:54 --> 00:01:14] Thuốc Paracetamol.\n[00:01:14 --> 00:01:30] Đặt hàng qua Long Châu Online.\n"

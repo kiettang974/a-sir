@@ -90,8 +90,8 @@ pub(crate) fn apply_glossary_rules(text: &str, rules: &[(String, String)]) -> (S
         let mut out = String::with_capacity(current.len());
         let mut i = 0;
         while i < orig_chars.len() {
-            let fits = i + n_len <= lower_chars.len()
-                && lower_chars[i..i + n_len] == needle_chars[..];
+            let fits =
+                i + n_len <= lower_chars.len() && lower_chars[i..i + n_len] == needle_chars[..];
             let left_ok = i == 0 || !orig_chars[i - 1].is_alphanumeric();
             let right_ok =
                 fits && (i + n_len == orig_chars.len() || !orig_chars[i + n_len].is_alphanumeric());
@@ -392,84 +392,87 @@ pub fn propose_ai_clean(
 
     // Cap concurrent requests to limit load on the provider.
     for wave in chunk_starts.chunks(AI_CLEAN_MAX_CONCURRENT) {
-        let wave_results: Vec<Result<ChunkEdits, AiError>> =
-            std::thread::scope(|scope| {
-                let mut handles = Vec::with_capacity(wave.len());
-                for &chunk_start in wave {
-                    let chunk_end = (chunk_start + AI_CLEAN_CHUNK_LINES).min(active_indices.len());
-                    let chunk_slice = &active_indices[chunk_start..chunk_end];
+        let wave_results: Vec<Result<ChunkEdits, AiError>> = std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(wave.len());
+            for &chunk_start in wave {
+                let chunk_end = (chunk_start + AI_CLEAN_CHUNK_LINES).min(active_indices.len());
+                let chunk_slice = &active_indices[chunk_start..chunk_end];
 
-                    let mut user = format!("Danh sách thuật ngữ của dự án:\n{glossary_text}\n\n");
-                    if !context_notes.trim().is_empty() {
-                        user.push_str(&format!(
-                            "Ghi chú ngữ cảnh cuộc họp:\n{}\n\n",
-                            context_notes.trim()
-                        ));
-                    }
-                    if chunk_start > 0 {
-                        let ctx_from = chunk_start.saturating_sub(AI_CLEAN_CONTEXT_OVERLAP);
-                        user.push_str("Ngữ cảnh các dòng liền trước (CHỈ để tham khảo, KHÔNG trả vào `edits`):\n");
-                        for &idx in &active_indices[ctx_from..chunk_start] {
-                            user.push_str(&format!("{}| {}\n", idx + 1, parsed_lines[idx].3));
-                        }
-                        user.push('\n');
-                    }
-                    user.push_str("<transcript>\n");
-                    for &idx in chunk_slice {
+                let mut user = format!("Danh sách thuật ngữ của dự án:\n{glossary_text}\n\n");
+                if !context_notes.trim().is_empty() {
+                    user.push_str(&format!(
+                        "Ghi chú ngữ cảnh cuộc họp:\n{}\n\n",
+                        context_notes.trim()
+                    ));
+                }
+                if chunk_start > 0 {
+                    let ctx_from = chunk_start.saturating_sub(AI_CLEAN_CONTEXT_OVERLAP);
+                    user.push_str(
+                        "Ngữ cảnh các dòng liền trước (CHỈ để tham khảo, KHÔNG trả vào `edits`):\n",
+                    );
+                    for &idx in &active_indices[ctx_from..chunk_start] {
                         user.push_str(&format!("{}| {}\n", idx + 1, parsed_lines[idx].3));
                     }
-                    user.push_str("</transcript>");
-
-                    let valid_lines: std::collections::HashSet<usize> =
-                        chunk_slice.iter().map(|&idx| idx + 1).collect();
-                    let sys_ref = system.as_str();
-                    let schema_ref = &schema_val;
-                    let rules_ref = &rules;
-                    let parsed_ref = &parsed_lines;
-
-                    handles.push(scope.spawn(move || {
-                        let reply = if attachments.is_empty() {
-                            client.complete(sys_ref, &user, schema_ref)?
-                        } else {
-                            client.complete_with_attachments(sys_ref, &user, schema_ref, attachments)?
-                        };
-                        let trimmed = reply
-                            .trim()
-                            .trim_start_matches("```json")
-                            .trim_start_matches("```")
-                            .trim_end_matches("```")
-                            .trim();
-                        let parsed: RawCleanReply = serde_json::from_str(trimmed).map_err(|e| {
-                            AiError::Malformed(format!("kết quả làm sạch không đúng định dạng: {e}"))
-                        })?;
-                        let mut chunk_edits = Vec::new();
-                        for item in parsed.edits {
-                            if !valid_lines.contains(&item.line) {
-                                continue;
-                            }
-                            let corrected_raw = item.corrected.trim();
-                            if corrected_raw.is_empty() {
-                                continue;
-                            }
-                            let corrected = apply_glossary(corrected_raw, rules_ref);
-                            let precleaned = &parsed_ref[item.line - 1].3;
-                            if corrected == precleaned.trim() || !is_safe_clean_edit(precleaned, &corrected) {
-                                continue;
-                            }
-                            chunk_edits.push((item.line, corrected, item.reason.trim().to_owned()));
-                        }
-                        Ok(chunk_edits)
-                    }));
+                    user.push('\n');
                 }
-                handles
-                    .into_iter()
-                    .map(|h| {
-                        h.join().unwrap_or_else(|_| {
-                            Err(AiError::Malformed("luồng làm sạch bị dừng bất ngờ".into()))
-                        })
+                user.push_str("<transcript>\n");
+                for &idx in chunk_slice {
+                    user.push_str(&format!("{}| {}\n", idx + 1, parsed_lines[idx].3));
+                }
+                user.push_str("</transcript>");
+
+                let valid_lines: std::collections::HashSet<usize> =
+                    chunk_slice.iter().map(|&idx| idx + 1).collect();
+                let sys_ref = system.as_str();
+                let schema_ref = &schema_val;
+                let rules_ref = &rules;
+                let parsed_ref = &parsed_lines;
+
+                handles.push(scope.spawn(move || {
+                    let reply = if attachments.is_empty() {
+                        client.complete(sys_ref, &user, schema_ref)?
+                    } else {
+                        client.complete_with_attachments(sys_ref, &user, schema_ref, attachments)?
+                    };
+                    let trimmed = reply
+                        .trim()
+                        .trim_start_matches("```json")
+                        .trim_start_matches("```")
+                        .trim_end_matches("```")
+                        .trim();
+                    let parsed: RawCleanReply = serde_json::from_str(trimmed).map_err(|e| {
+                        AiError::Malformed(format!("kết quả làm sạch không đúng định dạng: {e}"))
+                    })?;
+                    let mut chunk_edits = Vec::new();
+                    for item in parsed.edits {
+                        if !valid_lines.contains(&item.line) {
+                            continue;
+                        }
+                        let corrected_raw = item.corrected.trim();
+                        if corrected_raw.is_empty() {
+                            continue;
+                        }
+                        let corrected = apply_glossary(corrected_raw, rules_ref);
+                        let precleaned = &parsed_ref[item.line - 1].3;
+                        if corrected == precleaned.trim()
+                            || !is_safe_clean_edit(precleaned, &corrected)
+                        {
+                            continue;
+                        }
+                        chunk_edits.push((item.line, corrected, item.reason.trim().to_owned()));
+                    }
+                    Ok(chunk_edits)
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join().unwrap_or_else(|_| {
+                        Err(AiError::Malformed("luồng làm sạch bị dừng bất ngờ".into()))
                     })
-                    .collect()
-            });
+                })
+                .collect()
+        });
 
         for res in wave_results {
             for (line_no, corrected, reason) in res? {
@@ -610,7 +613,12 @@ mod tests {
             seen: Mutex<Vec<(String, String)>>,
         }
         impl LlmClient for FakeClient {
-            fn complete(&self, system: &str, user: &str, _schema: &Value) -> Result<String, AiError> {
+            fn complete(
+                &self,
+                system: &str,
+                user: &str,
+                _schema: &Value,
+            ) -> Result<String, AiError> {
                 self.seen
                     .lock()
                     .unwrap()
@@ -643,10 +651,18 @@ mod tests {
         let calls = fake.seen.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert!(calls[0].0.contains("Quy tắc bảo toàn dữ kiện"));
-        assert!(calls[0].1.contains("- Bravo (hay bị nghe thành: ba vô) — phần mềm kế toán"));
+        assert!(
+            calls[0]
+                .1
+                .contains("- Bravo (hay bị nghe thành: ba vô) — phần mềm kế toán")
+        );
         assert!(calls[0].1.contains("Họp ERP"));
 
-        assert_eq!(proposal.edits.len(), 2, "both glossary-only and AI edits appear in diff");
+        assert_eq!(
+            proposal.edits.len(),
+            2,
+            "both glossary-only and AI edits appear in diff"
+        );
         assert_eq!(proposal.edits[0].line, 1);
         assert_eq!(proposal.edits[0].suggested, "kết nối Bravo ngay");
         assert_eq!(proposal.edits[1].line, 2);
@@ -654,9 +670,11 @@ mod tests {
             proposal.edits[1].suggested,
             "Mình chốt dùng Bravo và gửi báo cáo thứ Sáu."
         );
-        assert!(proposal
-            .cleaned_text
-            .contains("[00:00:05 --> 00:00:10] Mình chốt dùng Bravo và gửi báo cáo thứ Sáu."));
+        assert!(
+            proposal
+                .cleaned_text
+                .contains("[00:00:05 --> 00:00:10] Mình chốt dùng Bravo và gửi báo cáo thứ Sáu.")
+        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 # Sổ luật UI – ASR Studio (`design-decisions`)
 
-Tài liệu này ghi các quyết định UI có nguồn để agent **tra luật thay vì đoán** khi thêm, sửa hoặc review màn hình trong `ui/src/`.
+Tài liệu này lưu quyết định của giao diện TypeScript đã được gỡ khỏi sản phẩm. Các quy tắc CSS, DOM và breakpoint bên dưới chỉ có giá trị lịch sử; với giao diện hiện tại, dùng nguyên tắc tương ứng qua egui và AccessKit.
 
-## 1. Tầng 1 – Token theo nghĩa
+## 1. Tầng 1 – Token theo nghĩa (lưu trữ)
 
 Mọi màu, bo góc, bóng đổ và font phải đi qua token trong `:root` của `ui/src/style.css`:
 
@@ -62,15 +62,15 @@ Mọi màu, bo góc, bóng đổ và font phải đi qua token trong `:root` c�
 
 | Mã luật | Nội dung | Ngày chốt | Người chốt | Phạm vi | Trạng thái | Bậc thực thi & chỗ thi hành |
 | --- | --- | --- | --- | --- | --- | --- |
-| `UI-01` | Không viết tay màu hex hoặc `rgb(...)` ngoài khối `:root` của `ui/src/style.css`; mọi màu đi qua token theo nghĩa. | 2026-11-26 | kietta | `ui/src/style.css` | Còn hiệu lực | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` (chạy trong `pnpm --dir ui build`) |
-| `UI-02` | Không viết tay `style: "..."` inline trong `ui/src/*.ts`; dùng class CSS từ `style.css` (ngoại lệ duy nhất: `fill.style.width` động của `progressBar`). | 2026-11-26 | kietta | `ui/src/*.ts` | Còn hiệu lực | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` (chạy trong `pnpm --dir ui build`) |
-| `UI-03` | Mọi luật trong sổ luật phải ghi đủ ngày chốt (`YYYY-MM-DD`), người chốt và trạng thái hiệu lực. | 2026-11-26 | kietta | `AI/rules/DESIGN-DECISIONS.md` | Còn hiệu lực | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` |
-| `UI-04` | Mỗi nhóm hành động trong cùng một slot có tối đa 1 nút chính (`.btn-primary` / `.add`); hành động phụ đặt cạnh bằng `.btn-ghost` hoặc gom vào `overflowMenu` (`⋯`). | 2026-11-26 | kietta | `ui/src/main.ts`, `ui/src/note.ts`, `ui/src/settings.ts` | Còn hiệu lực | Bậc 4 – `overflowMenu` trong `ui/src/ipc.ts` + review |
-| `UI-05` | Mọi trạng thái luôn có chữ giải thích (không chỉ dùng màu); lỗi phải nêu rõ nguyên nhân. | 2026-11-26 | kietta | Toàn bộ `ui/src/` | Còn hiệu lực | Bậc 3 – Sổ luật & checklist review |
-| `UI-06` | Không dùng viền trái màu dày (`border-left` / `inset 3px 0`) trên thẻ hoặc dòng danh sách để báo chọn; dùng nền thẻ + viền mảnh đồng bộ hệ màu. | 2026-11-26 | kietta | `ui/src/style.css` | Còn hiệu lực | Bậc 3 – Review CSS |
-| `UI-07` | Dùng một màu nhấn duy nhất (`--accent`, xanh lam đậm Cobalt) xuyên suốt toàn app trên hệ trung tính Slate lạnh đồng nhất; không trộn xám ấm/lạnh. | 2026-11-26 | kietta | `ui/src/style.css`, `DESIGN.md` | Còn hiệu lực | Bậc 3 – `DESIGN.md` & review |
-| `UI-08` | Số liệu, mốc giờ, thời lượng và STT luôn bật `font-variant-numeric: tabular-nums`; đoạn đọc bản chép giữ độ rộng tối ưu `66ch`. | 2026-11-26 | kietta | `ui/src/style.css` | Còn hiệu lực | Bậc 3 – `ui/src/style.css` |
-| `UI-09` | Bản chép, Bản làm sạch, Biên bản, Sơ đồ và Tài liệu kèm dùng chung thanh `recordFlowTabs` ngay dưới `.reader-head`. Tiêu đề và hành động cùng hàng khi đủ chỗ. | 2026-11-27 | kietta | `ui/src/ipc.ts`, `ui/src/main.ts`, `ui/src/note.ts`, `ui/src/diagram.ts`, `ui/src/context.ts` | Còn hiệu lực | Bậc 4 – `recordFlowTabs` trong `ui/src/ipc.ts` |
-| `UI-10` | Nút có chú thích hover dùng CSS tooltip (`data-tip` hiện sau `60ms`). Tên tiếp cận lấy từ chữ hiển thị hoặc `aria-label` của nút chỉ có biểu tượng. | 2026-11-27 | kietta | `ui/src/dom.ts`, `ui/src/style.css` | Còn hiệu lực | Bậc 4 – `el()` trong `ui/src/dom.ts` |
-| `UI-11` | Không hiển thị đoạn `.hint` giải thích dư thừa cho tính năng/nút đã tự rõ nghĩa và không render ô nhập rỗng không nhãn (chỉ hiện khi có dữ liệu hoặc người dùng chủ động bật). | 2026-11-27 | kietta | `ui/src/note.ts`, `ui/src/settings.ts`, `ui/src/context.ts` | Còn hiệu lực | Bậc 3 – Sổ luật & checklist review |
-| `UI-12` | Giao diện responsive theo 4 ngưỡng cửa sổ (`>= 1440px`, `1081–1439px`, `781–1080px` chia đôi màn hình, `<= 780px` xếp dọc danh sách trên/nội dung dưới); padding dùng `clamp()`, lưới thẻ dùng `auto-fit`, thanh tab cuộn ngang không gãy dòng, bảng cuộn ngang cục bộ. | 2026-11-28 | kietta | `ui/src/style.css`, `app/tauri.conf.json` | Còn hiệu lực | Bậc 4 – Media queries & fluid tokens trong `ui/src/style.css` |
+| `UI-01` | Không viết tay màu hex hoặc `rgb(...)` ngoài khối `:root` của `ui/src/style.css`; mọi màu đi qua token theo nghĩa. | 2026-11-26 | kietta | `ui/src/style.css` | Đã lưu trữ | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` (chạy trong `pnpm --dir ui build`) |
+| `UI-02` | Không viết tay `style: "..."` inline trong `ui/src/*.ts`; dùng class CSS từ `style.css` (ngoại lệ duy nhất: `fill.style.width` động của `progressBar`). | 2026-11-26 | kietta | `ui/src/*.ts` | Đã lưu trữ | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` (chạy trong `pnpm --dir ui build`) |
+| `UI-03` | Mọi luật trong sổ luật phải ghi đủ ngày chốt (`YYYY-MM-DD`), người chốt và trạng thái hiệu lực. | 2026-11-26 | kietta | `AI/rules/DESIGN-DECISIONS.md` | Đã lưu trữ | Bậc 5 – `ui/scripts/lint-ui-rules.mjs` |
+| `UI-04` | Mỗi nhóm hành động trong cùng một slot có tối đa 1 nút chính (`.btn-primary` / `.add`); hành động phụ đặt cạnh bằng `.btn-ghost` hoặc gom vào `overflowMenu` (`⋯`). | 2026-11-26 | kietta | `ui/src/main.ts`, `ui/src/note.ts`, `ui/src/settings.ts` | Đã lưu trữ | Bậc 4 – `overflowMenu` trong `ui/src/ipc.ts` + review |
+| `UI-05` | Mọi trạng thái luôn có chữ giải thích (không chỉ dùng màu); lỗi phải nêu rõ nguyên nhân. | 2026-11-26 | kietta | Toàn bộ `ui/src/` | Đã lưu trữ | Bậc 3 – Sổ luật & checklist review |
+| `UI-06` | Không dùng viền trái màu dày (`border-left` / `inset 3px 0`) trên thẻ hoặc dòng danh sách để báo chọn; dùng nền thẻ + viền mảnh đồng bộ hệ màu. | 2026-11-26 | kietta | `ui/src/style.css` | Đã lưu trữ | Bậc 3 – Review CSS |
+| `UI-07` | Dùng một màu nhấn duy nhất (`--accent`, xanh lam đậm Cobalt) xuyên suốt toàn app trên hệ trung tính Slate lạnh đồng nhất; không trộn xám ấm/lạnh. | 2026-11-26 | kietta | `ui/src/style.css`, `DESIGN.md` | Đã lưu trữ | Bậc 3 – `DESIGN.md` & review |
+| `UI-08` | Số liệu, mốc giờ, thời lượng và STT luôn bật `font-variant-numeric: tabular-nums`; đoạn đọc bản chép giữ độ rộng tối ưu `66ch`. | 2026-11-26 | kietta | `ui/src/style.css` | Đã lưu trữ | Bậc 3 – `ui/src/style.css` |
+| `UI-09` | Bản chép, Bản làm sạch, Biên bản, Sơ đồ và Tài liệu kèm dùng chung thanh `recordFlowTabs` ngay dưới `.reader-head`. Tiêu đề và hành động cùng hàng khi đủ chỗ. | 2026-11-27 | kietta | `ui/src/ipc.ts`, `ui/src/main.ts`, `ui/src/note.ts`, `ui/src/diagram.ts`, `ui/src/context.ts` | Đã lưu trữ | Bậc 4 – `recordFlowTabs` trong `ui/src/ipc.ts` |
+| `UI-10` | Nút có chú thích hover dùng CSS tooltip (`data-tip` hiện sau `60ms`). Tên tiếp cận lấy từ chữ hiển thị hoặc `aria-label` của nút chỉ có biểu tượng. | 2026-11-27 | kietta | `ui/src/dom.ts`, `ui/src/style.css` | Đã lưu trữ | Bậc 4 – `el()` trong `ui/src/dom.ts` |
+| `UI-11` | Không hiển thị đoạn `.hint` giải thích dư thừa cho tính năng/nút đã tự rõ nghĩa và không render ô nhập rỗng không nhãn (chỉ hiện khi có dữ liệu hoặc người dùng chủ động bật). | 2026-11-27 | kietta | `ui/src/note.ts`, `ui/src/settings.ts`, `ui/src/context.ts` | Đã lưu trữ | Bậc 3 – Sổ luật & checklist review |
+| `UI-12` | Giao diện responsive theo 4 ngưỡng cửa sổ (`>= 1440px`, `1081–1439px`, `781–1080px` chia đôi màn hình, `<= 780px` xếp dọc danh sách trên/nội dung dưới); padding dùng `clamp()`, lưới thẻ dùng `auto-fit`, thanh tab cuộn ngang không gãy dòng, bảng cuộn ngang cục bộ. | 2026-11-28 | kietta | `ui/src/style.css`, `app/tauri.conf.json` | Đã lưu trữ | Bậc 4 – Media queries & fluid tokens trong `ui/src/style.css` |

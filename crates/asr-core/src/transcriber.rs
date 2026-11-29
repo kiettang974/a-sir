@@ -67,7 +67,11 @@ pub fn glossary_prompt(terms: &[Term]) -> Option<String> {
         if word.is_empty() || !seen.insert(word.to_lowercase()) {
             continue;
         }
-        let sep = if out.is_empty() { "Thuật ngữ: " } else { ", " };
+        let sep = if out.is_empty() {
+            "Thuật ngữ: "
+        } else {
+            ", "
+        };
         if out.chars().count() + sep.chars().count() + word.chars().count() > MAX_PROMPT_CHARS {
             break;
         }
@@ -294,8 +298,8 @@ fn vad_speech_spans(
     speech_pad_ms: i32,
 ) -> Result<Vec<(usize, usize)>, TranscribeError> {
     let engine = |e: whisper_rs::WhisperError| TranscribeError::Engine(e.to_string());
-    let mut ctx = WhisperVadContext::new(vad_model, WhisperVadContextParams::default())
-        .map_err(engine)?;
+    let mut ctx =
+        WhisperVadContext::new(vad_model, WhisperVadContextParams::default()).map_err(engine)?;
     vad_speech_spans_with_ctx(&mut ctx, samples, speech_pad_ms)
 }
 
@@ -319,9 +323,7 @@ fn merge_spans_with_gap(
     let mut merged: Vec<(usize, usize)> = Vec::new();
     for &(start, end) in spans {
         match merged.last_mut() {
-            Some(last)
-                if start.saturating_sub(last.1) <= max_gap && end - last.0 <= max_len =>
-            {
+            Some(last) if start.saturating_sub(last.1) <= max_gap && end - last.0 <= max_len => {
                 last.1 = end;
             }
             _ => merged.push((start, end)),
@@ -463,7 +465,9 @@ impl QwenAsr {
 #[cfg(not(unix))]
 impl Transcriber for QwenAsr {
     fn transcribe(&self, _: &[f32], _: &Control) -> Result<Vec<Segment>, TranscribeError> {
-        Err(TranscribeError::Engine("Qwen3-ASR chưa chạy được trên Windows.".into()))
+        Err(TranscribeError::Engine(
+            "Qwen3-ASR chưa chạy được trên Windows.".into(),
+        ))
     }
 }
 
@@ -559,7 +563,10 @@ impl Transcriber for QwenAsr {
 
 #[cfg(test)]
 mod tests {
-    use super::{adaptive_audio_ctx, glossary_prompt, is_audible_span, merge_spans, merge_spans_with_gap, SAMPLE_RATE};
+    use super::{
+        SAMPLE_RATE, adaptive_audio_ctx, glossary_prompt, is_audible_span, merge_spans,
+        merge_spans_with_gap,
+    };
     use crate::glossary::Term;
 
     #[test]
@@ -624,6 +631,9 @@ mod tests {
                 note: String::new(),
             },
         ];
-        assert_eq!(glossary_prompt(&terms).as_deref(), Some("Thuật ngữ: VietQR, VNPay"));
+        assert_eq!(
+            glossary_prompt(&terms).as_deref(),
+            Some("Thuật ngữ: VietQR, VNPay")
+        );
     }
 }

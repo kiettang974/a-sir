@@ -609,7 +609,14 @@ impl ModelStore {
                     dir,
                     spec.files
                         .iter()
-                        .map(|f| (f.file.to_owned(), f.url.to_owned(), f.sha256.to_owned(), f.bytes))
+                        .map(|f| {
+                            (
+                                f.file.to_owned(),
+                                f.url.to_owned(),
+                                f.sha256.to_owned(),
+                                f.bytes,
+                            )
+                        })
                         .collect(),
                 )
             }
@@ -627,9 +634,14 @@ impl ModelStore {
             })?;
             finished += bytes;
         }
-        fetch_file(VAD.file, VAD.url, VAD.sha256, VAD.bytes, &self.dir, &|got| {
-            on_percent(((finished + got) * 100 / total) as u8)
-        })?;
+        fetch_file(
+            VAD.file,
+            VAD.url,
+            VAD.sha256,
+            VAD.bytes,
+            &self.dir,
+            &|got| on_percent(((finished + got) * 100 / total) as u8),
+        )?;
         on_percent(100);
         Ok(())
     }
@@ -687,7 +699,9 @@ impl ModelStore {
         let encoded: String = search_term
             .bytes()
             .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                    (b as char).to_string()
+                }
                 b' ' => "+".to_owned(),
                 _ => format!("%{b:02X}"),
             })
@@ -721,7 +735,11 @@ impl ModelStore {
                 let Some(path) = file["path"].as_str() else {
                     continue;
                 };
-                if !path.ends_with(".bin") || path.contains('/') || path.contains("encoder") || path.contains("vad") {
+                if !path.ends_with(".bin")
+                    || path.contains('/')
+                    || path.contains("encoder")
+                    || path.contains("vad")
+                {
                     continue;
                 }
                 let lfs = &file["lfs"];
@@ -890,7 +908,10 @@ mod tests {
     }
 
     fn sha256_of(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// Serves `body` once. Honours "Range: bytes=N-" with a 206 unless `ignore_range`.
@@ -959,8 +980,14 @@ mod tests {
         server.join().unwrap();
         assert!(error.contains("bị lỗi"), "{error}");
         assert!(!dir.path().join("m.bin").exists());
-        assert!(!dir.path().join("m.bin.part").exists(), "next try starts fresh");
-        assert_eq!(fs::read(dir.path().join("existing.bin")).unwrap(), b"keep me");
+        assert!(
+            !dir.path().join("m.bin.part").exists(),
+            "next try starts fresh"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("existing.bin")).unwrap(),
+            b"keep me"
+        );
     }
 
     #[test]
@@ -1010,7 +1037,12 @@ mod tests {
         };
         store.add_custom_model(custom).unwrap();
         assert!(store.has_model("community-vi-ggml"));
-        assert!(store.list().iter().any(|m| m.id == "community-vi-ggml" && m.custom));
+        assert!(
+            store
+                .list()
+                .iter()
+                .any(|m| m.id == "community-vi-ggml" && m.custom)
+        );
         store.delete("community-vi-ggml", DEFAULT_MODEL_ID).unwrap();
         assert!(!store.has_model("community-vi-ggml"));
     }

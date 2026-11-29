@@ -1,5 +1,5 @@
 //! ggml's Metal code calls `@available`, which needs compiler-rt once a macOS deployment
-//! target is set (Tauri sets one). rustc doesn't link it by itself, clang would.
+//! target is set. rustc doesn't link it by itself, clang would.
 use std::process::Command;
 
 fn main() {

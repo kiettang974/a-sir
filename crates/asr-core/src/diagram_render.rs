@@ -144,7 +144,7 @@ pub struct LayoutDiagram {
     pub edges: Vec<LayoutEdge>,
 }
 
-/// Complete rendered output returned to the Tauri UI in a single IPC call.
+/// Rendered outputs for native preview and export.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderedDiagram {
@@ -173,8 +173,8 @@ fn char_width_factor(ch: char) -> f64 {
         'i' | 'l' | 'j' | 't' | 'f' | 'r' | 'I' | '1' | '.' | ',' | ':' | ';' | '!' | '|'
         | '\'' | '(' | ')' | '[' | ']' | '/' | '\\' | 'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'Í' | 'Ì'
         | 'Ỉ' | 'Ĩ' | 'Ị' => 0.37,
-        'm' | 'w' | 'M' | 'W' | 'G' | 'O' | 'Q' | 'D' | 'H' | 'N' | 'U' | 'Đ' | 'Ô' | 'Ơ'
-        | 'Ư' | 'Ă' | 'Â' | '@' | '%' => 0.78,
+        'm' | 'w' | 'M' | 'W' | 'G' | 'O' | 'Q' | 'D' | 'H' | 'N' | 'U' | 'Đ' | 'Ô' | 'Ơ' | 'Ư'
+        | 'Ă' | 'Â' | '@' | '%' => 0.78,
         c if c.is_uppercase() => 0.66,
         _ => 0.56,
     }
@@ -266,8 +266,11 @@ fn measure_node(node: &DiagramNode) -> MeasuredNode {
         wrap_text(&node.role, max_label_w, ROLE_FONT_SIZE, 500)
     };
 
-    let text_w = max_line_width(&label_lines, LABEL_FONT_SIZE, 600)
-        .max(max_line_width(&role_lines, ROLE_FONT_SIZE, 500));
+    let text_w = max_line_width(&label_lines, LABEL_FONT_SIZE, 600).max(max_line_width(
+        &role_lines,
+        ROLE_FONT_SIZE,
+        500,
+    ));
     let label_h = label_lines.len().max(1) as f64 * LABEL_LINE_HEIGHT;
     let role_h = if role_lines.is_empty() {
         0.0
@@ -415,11 +418,35 @@ fn place_edge_label(
             let off_x = (label_w / 2.0 + 18.0).round();
             let off_y = (label_h / 2.0 + 16.0).round();
             if is_vert {
-                candidates.push((Point { x: mid.x + off_x, y: mid.y }, base_pen + 36.0));
-                candidates.push((Point { x: mid.x - off_x, y: mid.y }, base_pen + 38.0));
+                candidates.push((
+                    Point {
+                        x: mid.x + off_x,
+                        y: mid.y,
+                    },
+                    base_pen + 36.0,
+                ));
+                candidates.push((
+                    Point {
+                        x: mid.x - off_x,
+                        y: mid.y,
+                    },
+                    base_pen + 38.0,
+                ));
             } else {
-                candidates.push((Point { x: mid.x, y: mid.y - off_y }, base_pen + 36.0));
-                candidates.push((Point { x: mid.x, y: mid.y + off_y }, base_pen + 38.0));
+                candidates.push((
+                    Point {
+                        x: mid.x,
+                        y: mid.y - off_y,
+                    },
+                    base_pen + 36.0,
+                ));
+                candidates.push((
+                    Point {
+                        x: mid.x,
+                        y: mid.y + off_y,
+                    },
+                    base_pen + 38.0,
+                ));
             }
         }
     }
@@ -472,10 +499,22 @@ fn place_edge_label(
         let mut ring_pts = Vec::new();
         for k in -ring..=ring {
             let offset = k as f64 * step;
-            ring_pts.push(Point { x: preferred.x + offset, y: preferred.y - r });
-            ring_pts.push(Point { x: preferred.x + offset, y: preferred.y + r });
-            ring_pts.push(Point { x: preferred.x - r, y: preferred.y + offset });
-            ring_pts.push(Point { x: preferred.x + r, y: preferred.y + offset });
+            ring_pts.push(Point {
+                x: preferred.x + offset,
+                y: preferred.y - r,
+            });
+            ring_pts.push(Point {
+                x: preferred.x + offset,
+                y: preferred.y + r,
+            });
+            ring_pts.push(Point {
+                x: preferred.x - r,
+                y: preferred.y + offset,
+            });
+            ring_pts.push(Point {
+                x: preferred.x + r,
+                y: preferred.y + offset,
+            });
         }
         let mut ring_best: Option<(Rect, f64)> = None;
         for pt in ring_pts {
@@ -720,8 +759,8 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
     for (idx, edge) in diagram.edges.iter().enumerate() {
         let src = &layout_nodes[index_by_id[&edge.from]];
         let dst = &layout_nodes[index_by_id[&edge.to]];
-        let is_back =
-            back_edge_pairs.contains(&(edge.from.clone(), edge.to.clone())) || dst.layer <= src.layer;
+        let is_back = back_edge_pairs.contains(&(edge.from.clone(), edge.to.clone()))
+            || dst.layer <= src.layer;
         is_back_flags.push(is_back);
         if !is_back {
             out_forward.entry(edge.from.clone()).or_default().push(idx);
@@ -793,8 +832,14 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
             };
             let pts = vec![
                 start_pt,
-                Point { x: lane_x, y: start_pt.y },
-                Point { x: lane_x, y: end_pt.y },
+                Point {
+                    x: lane_x,
+                    y: start_pt.y,
+                },
+                Point {
+                    x: lane_x,
+                    y: end_pt.y,
+                },
                 end_pt,
             ];
             let anchor = Point {
@@ -812,7 +857,8 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
             // Stagger incoming ports across the target top edge when multiple edges converge.
             let end_x = if in_sibs.len() >= 2 {
                 let span = (dst.width * 0.58).min((in_sibs.len() - 1) as f64 * 62.0);
-                (dst.center_x() - span / 2.0 + span * (in_pos as f64) / ((in_sibs.len() - 1) as f64))
+                (dst.center_x() - span / 2.0
+                    + span * (in_pos as f64) / ((in_sibs.len() - 1) as f64))
                     .round()
             } else {
                 dst.center_x()
@@ -893,8 +939,14 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
                 (
                     vec![
                         start_pt,
-                        Point { x: start_pt.x, y: mid_y },
-                        Point { x: end_pt.x, y: mid_y },
+                        Point {
+                            x: start_pt.x,
+                            y: mid_y,
+                        },
+                        Point {
+                            x: end_pt.x,
+                            y: mid_y,
+                        },
                         end_pt,
                     ],
                     Point {
@@ -922,10 +974,7 @@ pub fn layout_diagram(diagram: &ProcessDiagram) -> Result<LayoutDiagram, String>
                     .iter()
                     .map(|n| n.x + n.width)
                     .fold(src.x + src.width, f64::max);
-                let min_blocker_left = blockers
-                    .iter()
-                    .map(|n| n.x)
-                    .fold(src.x, f64::min);
+                let min_blocker_left = blockers.iter().map(|n| n.x).fold(src.x, f64::min);
 
                 let avg_x = (start_pt.x + end_pt.x) / 2.0;
                 let dist_right = (max_blocker_right - avg_x).abs();
@@ -1138,8 +1187,15 @@ fn push_rough_line(out: &mut String, from: Point, to: Point, style: RoughStyle, 
     if len < 0.5 {
         return;
     }
-    let max_offset = (roughness * if len < 200.0 { 1.0 } else if len > 500.0 { 0.4 } else { 0.7 })
-        .min(len / 12.0);
+    let max_offset = (roughness
+        * if len < 200.0 {
+            1.0
+        } else if len > 500.0 {
+            0.4
+        } else {
+            0.7
+        })
+    .min(len / 12.0);
     let diverge_point = 0.2 + rng.next_f64() * 0.2;
 
     for pass in 0..2 {
@@ -1199,15 +1255,32 @@ fn rounded_rect_fill_path(x: f64, y: f64, w: f64, h: f64, r: f64) -> String {
     let rad = r.min(w / 2.0).min(h / 2.0);
     format!(
         "M {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} L {} {} Q {} {} {} {} Z",
-        fmt_num(x + rad), fmt_num(y),
-        fmt_num(x + w - rad), fmt_num(y),
-        fmt_num(x + w), fmt_num(y), fmt_num(x + w), fmt_num(y + rad),
-        fmt_num(x + w), fmt_num(y + h - rad),
-        fmt_num(x + w), fmt_num(y + h), fmt_num(x + w - rad), fmt_num(y + h),
-        fmt_num(x + rad), fmt_num(y + h),
-        fmt_num(x), fmt_num(y + h), fmt_num(x), fmt_num(y + h - rad),
-        fmt_num(x), fmt_num(y + rad),
-        fmt_num(x), fmt_num(y), fmt_num(x + rad), fmt_num(y),
+        fmt_num(x + rad),
+        fmt_num(y),
+        fmt_num(x + w - rad),
+        fmt_num(y),
+        fmt_num(x + w),
+        fmt_num(y),
+        fmt_num(x + w),
+        fmt_num(y + rad),
+        fmt_num(x + w),
+        fmt_num(y + h - rad),
+        fmt_num(x + w),
+        fmt_num(y + h),
+        fmt_num(x + w - rad),
+        fmt_num(y + h),
+        fmt_num(x + rad),
+        fmt_num(y + h),
+        fmt_num(x),
+        fmt_num(y + h),
+        fmt_num(x),
+        fmt_num(y + h - rad),
+        fmt_num(x),
+        fmt_num(y + rad),
+        fmt_num(x),
+        fmt_num(y),
+        fmt_num(x + rad),
+        fmt_num(y),
     )
 }
 
@@ -1221,10 +1294,46 @@ fn rough_rounded_rect_stroke(rect: Rect, r: f64, style: RoughStyle, rng: &mut Rn
     let rad = r.min(w / 2.0).min(h / 2.0);
     let mut out = String::new();
     // Four straight edges with hand-drawn double strokes
-    push_rough_line(&mut out, Point { x: x + rad, y }, Point { x: x + w - rad, y }, style, rng);
-    push_rough_line(&mut out, Point { x: x + w, y: y + rad }, Point { x: x + w, y: y + h - rad }, style, rng);
-    push_rough_line(&mut out, Point { x: x + w - rad, y: y + h }, Point { x: x + rad, y: y + h }, style, rng);
-    push_rough_line(&mut out, Point { x, y: y + h - rad }, Point { x, y: y + rad }, style, rng);
+    push_rough_line(
+        &mut out,
+        Point { x: x + rad, y },
+        Point { x: x + w - rad, y },
+        style,
+        rng,
+    );
+    push_rough_line(
+        &mut out,
+        Point {
+            x: x + w,
+            y: y + rad,
+        },
+        Point {
+            x: x + w,
+            y: y + h - rad,
+        },
+        style,
+        rng,
+    );
+    push_rough_line(
+        &mut out,
+        Point {
+            x: x + w - rad,
+            y: y + h,
+        },
+        Point {
+            x: x + rad,
+            y: y + h,
+        },
+        style,
+        rng,
+    );
+    push_rough_line(
+        &mut out,
+        Point { x, y: y + h - rad },
+        Point { x, y: y + rad },
+        style,
+        rng,
+    );
 
     // Four rounded corners (drawn twice with subtle jitter to match the double-stroke edges)
     let corners = [
@@ -1331,7 +1440,8 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
             let p1 = edge.points[edge.points.len() - 2];
             let p2 = edge.points[edge.points.len() - 1];
             let (w1, w2) = arrow_wing_points(p1, p2);
-            let mut arrow_rng = Rng::from_key(&format!("arrow-{}-{}-{}", edge.index, edge.from, edge.to));
+            let mut arrow_rng =
+                Rng::from_key(&format!("arrow-{}-{}-{}", edge.index, edge.from, edge.to));
             let arrow_d = rough_polyline_path(&[w1, p2, w2], 0.9, 0.8, &mut arrow_rng);
             let _ = write!(
                 svg,
@@ -1358,16 +1468,26 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
                 let cy = node.y + node.height / 2.0;
                 let pts = [
                     Point { x: cx, y: node.y },
-                    Point { x: node.x + node.width, y: cy },
-                    Point { x: cx, y: node.y + node.height },
+                    Point {
+                        x: node.x + node.width,
+                        y: cy,
+                    },
+                    Point {
+                        x: cx,
+                        y: node.y + node.height,
+                    },
                     Point { x: node.x, y: cy },
                 ];
                 let poly_str = format!(
                     "{},{} {},{} {},{} {},{}",
-                    fmt_num(pts[0].x), fmt_num(pts[0].y),
-                    fmt_num(pts[1].x), fmt_num(pts[1].y),
-                    fmt_num(pts[2].x), fmt_num(pts[2].y),
-                    fmt_num(pts[3].x), fmt_num(pts[3].y),
+                    fmt_num(pts[0].x),
+                    fmt_num(pts[0].y),
+                    fmt_num(pts[1].x),
+                    fmt_num(pts[1].y),
+                    fmt_num(pts[2].x),
+                    fmt_num(pts[2].y),
+                    fmt_num(pts[3].x),
+                    fmt_num(pts[3].y),
                 );
                 let stroke_d = rough_polygon_stroke(&pts, 1.65, 1.15, &mut rng);
                 let _ = write!(
@@ -1382,7 +1502,10 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
                 let stroke_d = rough_rounded_rect_stroke(
                     node.rect(),
                     rad,
-                    RoughStyle { roughness: 1.65, bowing: 1.15 },
+                    RoughStyle {
+                        roughness: 1.65,
+                        bowing: 1.15,
+                    },
                     &mut rng,
                 );
                 let _ = write!(
@@ -1396,7 +1519,10 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
                 let stroke_d = rough_rounded_rect_stroke(
                     node.rect(),
                     12.0,
-                    RoughStyle { roughness: 1.65, bowing: 1.15 },
+                    RoughStyle {
+                        roughness: 1.65,
+                        bowing: 1.15,
+                    },
                     &mut rng,
                 );
                 let _ = write!(
@@ -1454,7 +1580,10 @@ pub fn render_svg(layout: &LayoutDiagram) -> String {
         let stroke_d = rough_rounded_rect_stroke(
             box_rect,
             7.0,
-            RoughStyle { roughness: 1.1, bowing: 0.9 },
+            RoughStyle {
+                roughness: 1.1,
+                bowing: 0.9,
+            },
             &mut rng,
         );
         let _ = write!(
@@ -1649,7 +1778,12 @@ pub fn build_excalidraw_json(layout: &LayoutDiagram) -> String {
         let rel_points: Vec<[i64; 2]> = edge
             .points
             .iter()
-            .map(|p| [(p.x - start.x).round() as i64, (p.y - start.y).round() as i64])
+            .map(|p| {
+                [
+                    (p.x - start.x).round() as i64,
+                    (p.y - start.y).round() as i64,
+                ]
+            })
             .collect();
         let (mut min_dx, mut max_dx, mut min_dy, mut max_dy) = (0i64, 0i64, 0i64, 0i64);
         for [dx, dy] in &rel_points {
@@ -1767,7 +1901,10 @@ fn wrap_uncertainty_line(prefix: &str, text: &str, max_chars: usize) -> Vec<Stri
 fn strip_warn_from_value(val: &mut serde_json::Value) -> bool {
     match val {
         serde_json::Value::Object(map) => {
-            let t = map.get("t").and_then(serde_json::Value::as_str).unwrap_or("");
+            let t = map
+                .get("t")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
             // Remove uncertainty legends and ?1/?2 warn badges when rendering clean ("off" / "footer") modes.
             if t == "legend" {
                 let has_warn_item = map
@@ -1788,7 +1925,8 @@ fn strip_warn_from_value(val: &mut serde_json::Value) -> bool {
                 }
             }
             if t == "badge" {
-                let is_warn_badge = map.get("color").and_then(serde_json::Value::as_str) == Some("warn")
+                let is_warn_badge = map.get("color").and_then(serde_json::Value::as_str)
+                    == Some("warn")
                     || map
                         .get("n")
                         .and_then(serde_json::Value::as_str)
@@ -1902,9 +2040,23 @@ pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, Strin
         let base_els = cleaned_base.as_deref().unwrap_or(&diagram.ve_elements);
         let augmented = append_uncertainty_footer_card(diagram, base_els, icons);
         let spec_els = augmented.as_deref().unwrap_or(base_els);
-        let out = crate::ve_engine::render_spec_elements(spec_els, icons)?;
+        let mut export_els = spec_els.to_vec();
+        if !diagram.caption.trim().is_empty() {
+            let (min_x, _, max_x, max_y) = crate::ve_engine::spec_bounds(spec_els, icons)?;
+            let caption = diagram.caption.trim();
+            let estimated_width = caption.chars().count() as f64 * 16.0 * 0.52;
+            export_els.push(serde_json::json!({
+                "t": "text",
+                "x": (min_x + max_x - estimated_width) / 2.0,
+                "y": max_y + 28.0,
+                "text": caption,
+                "size": 16,
+                "color": "muted"
+            }));
+        }
+        let out = crate::ve_engine::render_spec_elements(&export_els, icons)?;
         let dark_svg = crate::ve_engine::render_spec_elements_with_theme(
-            spec_els,
+            &export_els,
             icons,
             crate::ve_engine::ThemeMode::Dark,
         )
@@ -1946,7 +2098,12 @@ fn build_legacy_drawio_xml(layout: &LayoutDiagram) -> String {
             NodeKind::Step => "rounded=1;whiteSpace=wrap;",
         };
         let fill = node_fill_color(n.kind);
-        let label = n.label.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        let label = n
+            .label
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
         xml.push_str(&format!(
             "<mxCell id=\"n{i}\" value=\"{label}\" style=\"{shape}fillColor={fill};strokeColor=#1D2939;\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>",
             n.x.round(),
@@ -1961,7 +2118,12 @@ fn build_legacy_drawio_xml(layout: &LayoutDiagram) -> String {
         }
         let p0 = e.points[0];
         let pn = e.points[e.points.len() - 1];
-        let label = e.label.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        let label = e
+            .label
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
         xml.push_str(&format!(
             "<mxCell id=\"e{i}\" value=\"{label}\" style=\"endArrow=classic;rounded=1;strokeColor=#475467;\" edge=\"1\" parent=\"1\"><mxGeometry relative=\"1\" as=\"geometry\"><mxPoint x=\"{}\" y=\"{}\" as=\"sourcePoint\"/><mxPoint x=\"{}\" y=\"{}\" as=\"targetPoint\"/></mxGeometry></mxCell>",
             p0.x.round(),
@@ -2056,18 +2218,64 @@ mod tests {
         ProcessDiagram {
             title: "Kiến trúc News Feed (Đường ghi & Đường đọc)".into(),
             summary: "So sánh đường ghi (fan-out) và đường đọc (fan-in tác giả lớn).".into(),
+            caption: String::new(),
+            reader: String::new(),
+            reader_mode: String::new(),
+            surely_knows: vec![],
+            assumptions: vec![],
+            review_notes: vec![],
             nodes: vec![
                 node("w1", NodeKind::Start, "POST /posts", "Client (Đường ghi)"),
-                node("w2", NodeKind::Step, "Lưu bài viết vào Posts DB", "Post Service"),
+                node(
+                    "w2",
+                    NodeKind::Step,
+                    "Lưu bài viết vào Posts DB",
+                    "Post Service",
+                ),
                 node("w3", NodeKind::Step, "Đẩy sự kiện PostCreated", "Kafka"),
-                node("w4", NodeKind::Decision, "Tác giả > 1 triệu follower?", "Fan-out Worker"),
-                node("w5", NodeKind::End, "Chèn post_id vào Redis (tối đa 800 / user)", "Feed Cache (Redis)"),
-                node("w6", NodeKind::End, "Bỏ qua fan-out (chờ kéo lúc đọc)", "Fan-out Worker"),
+                node(
+                    "w4",
+                    NodeKind::Decision,
+                    "Tác giả > 1 triệu follower?",
+                    "Fan-out Worker",
+                ),
+                node(
+                    "w5",
+                    NodeKind::End,
+                    "Chèn post_id vào Redis (tối đa 800 / user)",
+                    "Feed Cache (Redis)",
+                ),
+                node(
+                    "w6",
+                    NodeKind::End,
+                    "Bỏ qua fan-out (chờ kéo lúc đọc)",
+                    "Fan-out Worker",
+                ),
                 node("r1", NodeKind::Start, "GET /feed", "Client (Đường đọc)"),
-                node("r2", NodeKind::Step, "Lấy danh sách post_id từ Redis", "Feed Service"),
-                node("r3", NodeKind::Decision, "Có theo dõi tác giả > 1 triệu follower?", "Feed Service"),
-                node("r4", NodeKind::Step, "Kéo bài viết mới từ Posts DB", "Posts DB"),
-                node("r5", NodeKind::End, "Trộn & trả danh sách News Feed", "Feed Service"),
+                node(
+                    "r2",
+                    NodeKind::Step,
+                    "Lấy danh sách post_id từ Redis",
+                    "Feed Service",
+                ),
+                node(
+                    "r3",
+                    NodeKind::Decision,
+                    "Có theo dõi tác giả > 1 triệu follower?",
+                    "Feed Service",
+                ),
+                node(
+                    "r4",
+                    NodeKind::Step,
+                    "Kéo bài viết mới từ Posts DB",
+                    "Posts DB",
+                ),
+                node(
+                    "r5",
+                    NodeKind::End,
+                    "Trộn & trả danh sách News Feed",
+                    "Feed Service",
+                ),
             ],
             edges: vec![
                 edge("w1", "w2", ""),
@@ -2095,6 +2303,12 @@ mod tests {
         let base = ProcessDiagram {
             title: "Quy trình mẫu".into(),
             summary: String::new(),
+            caption: String::new(),
+            reader: String::new(),
+            reader_mode: String::new(),
+            surely_knows: vec![],
+            assumptions: vec![],
+            review_notes: vec![],
             nodes: vec![],
             edges: vec![],
             ve_elements: vec![
@@ -2133,19 +2347,34 @@ mod tests {
         };
 
         let inline_out = render_diagram(&base).unwrap();
-        assert!(inline_out.svg.contains("#E8930C"), "inline mode should keep amber highlights");
+        assert!(
+            inline_out.svg.contains("#E8930C"),
+            "inline mode should keep amber highlights"
+        );
 
         let mut off_diag = base.clone();
         off_diag.uncertainty_mode = Some("off".into());
         let off_out = render_diagram(&off_diag).unwrap();
-        assert!(!off_out.svg.contains("#E8930C"), "off mode must strip all amber stroke highlights");
-        assert!(!off_out.svg.contains("#F9E1BB"), "off mode must strip all amber fill highlights");
-        assert!(!off_out.svg.contains("Cần xác nhận"), "off mode must strip uncertainty legend");
+        assert!(
+            !off_out.svg.contains("#E8930C"),
+            "off mode must strip all amber stroke highlights"
+        );
+        assert!(
+            !off_out.svg.contains("#F9E1BB"),
+            "off mode must strip all amber fill highlights"
+        );
+        assert!(
+            !off_out.svg.contains("Cần xác nhận"),
+            "off mode must strip uncertainty legend"
+        );
 
         let mut footer_diag = base;
         footer_diag.uncertainty_mode = Some("footer".into());
         let footer_out = render_diagram(&footer_diag).unwrap();
-        assert!(footer_out.svg.contains("uncertainties_footer"), "footer mode must include footer card");
+        assert!(
+            footer_out.svg.contains("uncertainties_footer"),
+            "footer mode must include footer card"
+        );
     }
 
     #[test]
@@ -2155,7 +2384,11 @@ mod tests {
         assert_zero_overlaps(&layout);
 
         // Verify the bypass edge r3 -> r5 does not intersect intermediate node r4 (Posts DB)
-        let bypass = layout.edges.iter().find(|e| e.from == "r3" && e.to == "r5").unwrap();
+        let bypass = layout
+            .edges
+            .iter()
+            .find(|e| e.from == "r3" && e.to == "r5")
+            .unwrap();
         let posts_db = layout.nodes.iter().find(|n| n.id == "r4").unwrap();
         for seg in bypass.points.windows(2) {
             assert!(
@@ -2172,13 +2405,29 @@ mod tests {
         let diagram = ProcessDiagram {
             title: "Quy trình duyệt thanh toán".into(),
             summary: String::new(),
+            caption: String::new(),
+            reader: String::new(),
+            reader_mode: String::new(),
+            surely_knows: vec![],
+            assumptions: vec![],
+            review_notes: vec![],
             nodes: vec![
                 node("n1", NodeKind::Start, "Tiếp nhận hồ sơ", "Nhân viên"),
                 node("n2", NodeKind::Decision, "Đủ hoá đơn?", "Kế toán"),
                 node("n3", NodeKind::Step, "Trả lại hồ sơ bổ sung", "Kế toán"),
-                node("n4", NodeKind::Decision, "User thanh toán trong 5 đến 10 phút?", "User"),
+                node(
+                    "n4",
+                    NodeKind::Decision,
+                    "User thanh toán trong 5 đến 10 phút?",
+                    "User",
+                ),
                 node("n5", NodeKind::End, "Đơn coi như bị huỷ", ""),
-                node("n6", NodeKind::Step, "Thanh toán thành công, bắt đầu giao hàng (ship)", ""),
+                node(
+                    "n6",
+                    NodeKind::Step,
+                    "Thanh toán thành công, bắt đầu giao hàng (ship)",
+                    "",
+                ),
             ],
             edges: vec![
                 edge("n1", "n2", ""),
@@ -2204,9 +2453,20 @@ mod tests {
         let diagram = ProcessDiagram {
             title: "Phân loại yêu cầu hỗ trợ".into(),
             summary: String::new(),
+            caption: String::new(),
+            reader: String::new(),
+            reader_mode: String::new(),
+            surely_knows: vec![],
+            assumptions: vec![],
+            review_notes: vec![],
             nodes: vec![
                 node("s", NodeKind::Start, "Nhận ticket", "CSKH"),
-                node("d", NodeKind::Decision, "Mức độ ưu tiên của ticket?", "Hệ thống"),
+                node(
+                    "d",
+                    NodeKind::Decision,
+                    "Mức độ ưu tiên của ticket?",
+                    "Hệ thống",
+                ),
                 node("a", NodeKind::End, "Xử lý ngay trong 15 phút", "On-call"),
                 node("b", NodeKind::End, "Chuyển đội kỹ thuật cấp 2", "Tier 2"),
                 node("c", NodeKind::End, "Trả lời theo mẫu hướng dẫn", "CSKH"),

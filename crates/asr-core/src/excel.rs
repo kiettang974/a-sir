@@ -400,7 +400,13 @@ fn row_styles(rows: &[ParsedRow], row_num: u32) -> BTreeMap<u32, String> {
         .unwrap_or_default()
 }
 
-fn inline_str_cell(prefix: &str, col: u32, row_num: u32, style: Option<&str>, text: &str) -> String {
+fn inline_str_cell(
+    prefix: &str,
+    col: u32,
+    row_num: u32,
+    style: Option<&str>,
+    text: &str,
+) -> String {
     let cell_ref = format!("{}{}", col_to_letters(col), row_num);
     let style_attr = style.map_or(String::new(), |s| format!(r#" s="{s}""#));
     let escaped = escape_xml(text);
@@ -459,7 +465,11 @@ fn patch_sheet_xml(
     let mut generated = String::new();
     for (i, row) in rows.iter().enumerate() {
         let row_num = header_row_num + 1 + i as u32;
-        let styles = if i % 2 == 0 { &odd_styles } else { &even_styles };
+        let styles = if i % 2 == 0 {
+            &odd_styles
+        } else {
+            &even_styles
+        };
         let ht = estimate_row_height(row);
         generated.push_str(&format!(
             r#"<{prefix}row r="{row_num}" ht="{ht:.2}" customHeight="1">"#
@@ -568,7 +578,10 @@ mod tests {
         let xml = read_zip_string(&mut archive, "xl/worksheets/sheet1.xml").unwrap();
         assert!(xml.contains(r#"t="inlineStr""#));
         assert!(xml.contains("=SUM(A1:A5)\nDòng thứ hai"));
-        assert!(!xml.contains("<x:f>"), "exported cells must not contain formulas");
+        assert!(
+            !xml.contains("<x:f>"),
+            "exported cells must not contain formulas"
+        );
     }
 
     #[test]
@@ -604,7 +617,10 @@ mod tests {
         let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
         let xml = read_zip_string(&mut archive, "xl/worksheets/sheet1.xml").unwrap();
         assert!(xml.contains("BIEN BAN CONG TY"), "banner row preserved");
-        assert!(xml.contains(r#"r="A3" s="5""#), "template cell style preserved");
+        assert!(
+            xml.contains(r#"r="A3" s="5""#),
+            "template cell style preserved"
+        );
         assert!(xml.contains("Mục A"));
         assert!(xml.contains("Ghi chú A"));
     }

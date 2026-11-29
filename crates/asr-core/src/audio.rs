@@ -18,7 +18,9 @@ use crate::transcriber::SAMPLE_RATE;
 
 /// File extensions `decode` is meant for: what Symphonia reads here, plus the QuickTime
 /// containers macOS's own converter handles. The file picker and drop zone offer these.
-pub const EXTENSIONS: [&str; 9] = ["wav", "m4a", "qta", "mp3", "mp4", "mov", "aac", "flac", "ogg"];
+pub const EXTENSIONS: [&str; 9] = [
+    "wav", "m4a", "qta", "mp3", "mp4", "mov", "aac", "flac", "ogg",
+];
 
 pub fn is_supported(path: &Path) -> bool {
     path.extension()
@@ -69,7 +71,8 @@ impl Pcm16File {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let mut file = File::open(&self.path).map_err(|e| format!("không đọc được bộ đệm audio: {e}"))?;
+        let mut file =
+            File::open(&self.path).map_err(|e| format!("không đọc được bộ đệm audio: {e}"))?;
         file.seek(SeekFrom::Start((start * 2) as u64))
             .map_err(|e| format!("lỗi tua bộ đệm audio: {e}"))?;
         let mut raw = vec![0u8; count * 2];
@@ -92,7 +95,8 @@ impl Pcm16File {
         const FRAME: usize = SAMPLE_RATE / 50; // 320 samples (20 ms)
         const MIN_FRAMES: usize = 25;
         let threshold = 10f32.powf(-35.0 / 20.0);
-        let file = File::open(&self.path).map_err(|e| format!("không đọc được bộ đệm audio: {e}"))?;
+        let file =
+            File::open(&self.path).map_err(|e| format!("không đọc được bộ đệm audio: {e}"))?;
         let mut reader = BufReader::with_capacity(64 * 1024, file);
         let mut buf = [0u8; FRAME * 2];
         let mut ends = Vec::new();
@@ -143,9 +147,8 @@ impl Pcm16File {
 /// Streams any supported audio/video file directly into a 16 kHz mono PCM16 file on disk
 /// with bounded RAM usage (~a few MB regardless of recording length).
 pub fn decode_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, String> {
-    decode_native_to_pcm16(source, dest).or_else(|error| {
-        decode_with_afconvert_to_pcm16(source, dest).ok_or(error)
-    })
+    decode_native_to_pcm16(source, dest)
+        .or_else(|error| decode_with_afconvert_to_pcm16(source, dest).ok_or(error))
 }
 
 fn decode_with_afconvert_to_pcm16(source: &Path, dest: &Path) -> Option<Pcm16File> {
@@ -403,7 +406,9 @@ fn decode_native_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, Strin
         )?;
     }
 
-    writer.flush().map_err(|e| format!("lỗi ghi bộ đệm audio: {e}"))?;
+    writer
+        .flush()
+        .map_err(|e| format!("lỗi ghi bộ đệm audio: {e}"))?;
     Ok(Pcm16File {
         path: dest.to_owned(),
         len: written,

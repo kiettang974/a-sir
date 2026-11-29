@@ -458,11 +458,15 @@ fn system_prompt(
         )
     };
     let closing = match profile {
-        SummaryProfileMode::BaOpenKit => "Giữ nguyên cấu trúc BA-Open-Kit, mốc giờ, nguyên văn trích dẫn, tên riêng, thuật ngữ, số liệu, điều kiện, phủ định, mức độ chắc chắn và giữ mọi mục chưa chốt trong `pending`.",
+        SummaryProfileMode::BaOpenKit => {
+            "Giữ nguyên cấu trúc BA-Open-Kit, mốc giờ, nguyên văn trích dẫn, tên riêng, thuật ngữ, số liệu, điều kiện, phủ định, mức độ chắc chắn và giữ mọi mục chưa chốt trong `pending`."
+        }
         SummaryProfileMode::Custom { name, .. } => &format!(
             "Tuân thủ chặt chẽ profile \"{name}\" ở trên; giữ nguyên mốc giờ, nguyên văn trích dẫn, tên riêng, thuật ngữ, số liệu, điều kiện, phủ định, mức độ chắc chắn và giữ mọi mục chưa chốt trong `pending`."
         ),
-        SummaryProfileMode::Disabled => "Giữ nguyên mốc giờ, nguyên văn trích dẫn, tên riêng, thuật ngữ, số liệu, điều kiện, phủ định, mức độ chắc chắn và giữ mọi mục chưa chốt trong `pending`.",
+        SummaryProfileMode::Disabled => {
+            "Giữ nguyên mốc giờ, nguyên văn trích dẫn, tên riêng, thuật ngữ, số liệu, điều kiện, phủ định, mức độ chắc chắn và giữ mọi mục chưa chốt trong `pending`."
+        }
     };
     format!(
         "{RULES}{profile_block}\n\nYêu cầu văn phong Humanizer ({}):\n{}\n\nTài liệu hướng dẫn diễn đạt tiếng Việt (offline):\n{}\n\nQuy tắc bảo toàn dữ kiện:\n{}{tpl_note}\n\nChỉ điều chỉnh cách diễn đạt phần tóm tắt, hạng mục, việc cần làm và ghi chú theo văn phong trên. {closing}",
@@ -520,7 +524,16 @@ pub fn summarize_with_profile(
     template_columns: &[String],
     profile: SummaryProfileMode<'_>,
 ) -> Result<Draft, AiError> {
-    summarize_with_context(client, transcript, terms, style, template_columns, profile, "", &[])
+    summarize_with_context(
+        client,
+        transcript,
+        terms,
+        style,
+        template_columns,
+        profile,
+        "",
+        &[],
+    )
 }
 
 /// Full entry point including optional per-recording notes and multimodal attachments.
@@ -751,10 +764,7 @@ fn sync_value_row(row_val: &mut Value, rules: &[(String, String)]) -> usize {
         }
     }
     if let Some(Value::Array(uncertain)) = obj.get_mut("uncertain") {
-        uncertain.retain(|v| {
-            v.as_str()
-                .is_none_or(|w| !is_resolved_uncertain(w, rules))
-        });
+        uncertain.retain(|v| v.as_str().is_none_or(|w| !is_resolved_uncertain(w, rules)));
     }
     count
 }
@@ -1049,12 +1059,21 @@ mod tests {
         assert_eq!(draft.rows[0].title, "Tích hợp Bravo");
         assert_eq!(draft.rows[0].agreed, "**Chốt:** nối Bravo qua API");
         assert_eq!(draft.rows[0].note, "Liên hệ team LCN");
-        assert_eq!(draft.rows[0].fields.get("Hệ thống").map(String::as_str), Some("Bravo"));
+        assert_eq!(
+            draft.rows[0].fields.get("Hệ thống").map(String::as_str),
+            Some("Bravo")
+        );
         assert_eq!(draft.rows[0].uncertain, vec!["KPI".to_owned()]);
-        assert_eq!(draft.rows[0].evidence[0].quote, "mình nối ba vô với el xi en");
+        assert_eq!(
+            draft.rows[0].evidence[0].quote,
+            "mình nối ba vô với el xi en"
+        );
         assert_eq!(draft.actions[0].task, "Kiểm tra API Bravo");
         assert_eq!(draft.actions[0].owner.as_deref(), Some("Team LCN"));
-        assert_eq!(draft.actions[0].evidence[0].quote, "team el xi en check ba vô");
+        assert_eq!(
+            draft.actions[0].evidence[0].quote,
+            "team el xi en check ba vô"
+        );
         assert_eq!(draft.pending[0].row.title, "Phân quyền Bravo");
         assert!(draft.pending[0].row.uncertain.is_empty());
         assert_eq!(draft.pending[0].reason, "Chờ xác nhận từ Bravo");
@@ -1099,7 +1118,10 @@ mod tests {
         assert_eq!(res.draft["discussion"][0], "Chốt tích hợp Bravo với LCN");
         assert_eq!(res.draft["rows"][0]["title"], "<b>Bravo</b> sync");
         assert_eq!(res.draft["rows"][0]["agreed"], "Dùng Bravo<br>và LCN");
-        assert_eq!(res.draft["rows"][0]["evidence"][0]["quote"], "giữ nguyên ba vô");
+        assert_eq!(
+            res.draft["rows"][0]["evidence"][0]["quote"],
+            "giữ nguyên ba vô"
+        );
         assert_eq!(res.draft["rows"][0]["uncertain"], json!(["khác"]));
         assert_eq!(res.draft["actions"][0]["task"], "Gửi spec Bravo");
     }

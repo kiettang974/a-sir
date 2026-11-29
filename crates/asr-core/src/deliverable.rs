@@ -132,7 +132,10 @@ pub(crate) fn resolve_column_value(header: &str, row_index: usize, row: &Meeting
 }
 
 /// Reads a UTF-8 text entry from an OOXML ZIP archive.
-pub(crate) fn read_zip_string(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
+pub(crate) fn read_zip_string(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+) -> Option<String> {
     let mut file = archive.by_name(name).ok()?;
     let mut s = String::new();
     file.read_to_string(&mut s).ok()?;
@@ -153,7 +156,9 @@ pub(crate) fn patch_zip_entry(
             let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
             let name = file.name().to_owned();
             if file.is_dir() {
-                writer.add_directory(&name, opts).map_err(|e| e.to_string())?;
+                writer
+                    .add_directory(&name, opts)
+                    .map_err(|e| e.to_string())?;
                 continue;
             }
             writer.start_file(&name, opts).map_err(|e| e.to_string())?;

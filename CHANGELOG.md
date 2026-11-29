@@ -1,5 +1,14 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.0 (2026-11-29)
+
+- Thay giao diện desktop bằng ứng dụng Rust native. App không còn dùng Tauri, WebView hay Chromium.
+- Phát và tua ghi âm trực tiếp trong app, gồm mở theo mốc thời gian trên bản chép.
+- Chuyển hàng đợi, quản lý model, cấu hình AI, ngữ cảnh cuộc họp, biên bản, sơ đồ và từ điển thuật ngữ sang giao diện Rust.
+- Đồng bộ prompt sơ đồ theo workflow sáu bước của drawing-excalidraw-figures; lưu người đọc, kiến thức nền, caption và giả định, rà lỗi ở hai theme và tự sửa tối đa ba vòng.
+- Xuất SVG sáng/tối để người dùng kiểm tra bố cục bằng mắt; các cảnh báo hình còn lại được hiển thị trong app.
+- Đóng gói bản Windows dạng `.exe` portable và bản macOS dạng `.dmg`.
+
 ## v0.5.7 (2026-11-29)
 
 - Làm gọn màn Bản chép, Bản làm sạch, Biên bản và Sơ đồ. Nút Thêm file nằm ở đầu danh sách bản ghi.

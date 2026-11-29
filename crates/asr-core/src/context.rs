@@ -97,7 +97,11 @@ impl ContextStore {
     }
 
     /// Copies valid files into app-private storage, keeping existing data intact if any file fails.
-    pub fn add_files(&self, job_id: u64, paths: &[PathBuf]) -> Result<AddAttachmentsResult, String> {
+    pub fn add_files(
+        &self,
+        job_id: u64,
+        paths: &[PathBuf],
+    ) -> Result<AddAttachmentsResult, String> {
         let mut ctx = self.load(job_id);
         let mut errors = Vec::new();
         let files_dir = self.files_dir(job_id);
@@ -299,7 +303,9 @@ mod tests {
     fn notes_and_files_survive_source_deletion_and_stay_isolated_per_job() {
         let dir = tempfile::tempdir().unwrap();
         let store = ContextStore::new(dir.path());
-        store.save_notes(1, "Hệ thống Alpha, phụ trách Lan").unwrap();
+        store
+            .save_notes(1, "Hệ thống Alpha, phụ trách Lan")
+            .unwrap();
         store.save_notes(2, "Cuộc họp khác").unwrap();
 
         let src = dir.path().join("agenda.md");

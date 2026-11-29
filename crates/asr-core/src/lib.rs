@@ -7,7 +7,6 @@ pub mod context;
 pub mod deliverable;
 pub mod diagram;
 pub mod diagram_render;
-pub mod ve_engine;
 pub mod docx;
 pub mod excel;
 pub mod glossary;
@@ -17,6 +16,7 @@ pub mod output;
 pub mod summary;
 pub mod transcriber;
 pub mod transcript;
+pub mod ve_engine;
 pub mod voice_memos;
 pub mod workspace;
 

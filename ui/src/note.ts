@@ -4,7 +4,7 @@ import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { describeContext, type MeetingContextView } from "./context";
-import { el } from "./dom";
+import { el, whenViewRemoved } from "./dom";
 import { icon } from "./icons";
 import {
   type AiView,
@@ -171,6 +171,8 @@ function editable(
   const node = el("div", {
     className,
     contentEditable: "true",
+    role: "textbox",
+    ariaMultiLine: "true",
     ariaLabel: label,
     spellcheck: false,
     onpaste: handlePaste,
@@ -189,6 +191,7 @@ function editablePlain(
   const node = el("div", {
     className,
     contentEditable: "true",
+    role: "textbox",
     ariaLabel: label,
     spellcheck: false,
     onpaste: (event: ClipboardEvent) => {
@@ -351,7 +354,7 @@ async function startSummaryRun(
 
 /** Fills itself in and keeps its own state, so queue updates can't disturb typing here. */
 export function notePane(id: number, name: string, links: Links): HTMLElement {
-  const head = el("header", { className: "reader-head" });
+  const head = el("header", { className: "reader-head record-head" });
   const tabs = recordFlowTabs("note", links.flow);
   const scroll = el("div", { className: "note-scroll" });
   const player = el("div", { className: "player" });
@@ -460,7 +463,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
         el("p", { className: "diagram-loading-title", textContent: "Đang tạo biên bản cuộc họp…" }),
         el("p", {
           className: "diagram-loading-sub",
-          textContent: `Đang chờ ${PROVIDER_NAME[run.provider]}. Bạn có thể chuyển sang tab khác trong lúc chờ — biên bản sẽ tự lưu khi xong.`,
+          textContent: `Đang chờ ${PROVIDER_NAME[run.provider]}. Bạn có thể chuyển sang tab khác. Biên bản sẽ tự lưu khi xong.`,
         }),
         el("div", { className: "diagram-loading-bar" }, bar),
         meta,
@@ -485,7 +488,11 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
   ) {
     stopRunningTimer();
     head.replaceChildren(el("div", { className: "reader-head-top" }, el("h2", { textContent: name })));
-    const body = el("div", { className: "note-form" });
+    const body = el("div", { className: "note-form task-setup" }, el("p", {
+      className: "hint",
+      role: "status",
+      textContent: "Đang tải cấu hình biên bản…",
+    }));
     scroll.replaceChildren(body);
     Promise.all([
       invoke<AiView>("ai_settings"),
@@ -505,7 +512,14 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       .then(([ai, profiles, ctx]) =>
         drawForm(body, ai, profiles, ctx, failure, previousNote, selectedProfileId, selectedUseContext, suggestedModel),
       )
-      .catch((e) => body.replaceChildren(el("p", { className: "problem problem-text", textContent: String(e) })));
+      .catch((e) => body.replaceChildren(
+        el("p", { className: "problem problem-text", role: "alert", textContent: `Không tải được cấu hình biên bản: ${e}` }),
+        el("button", {
+          className: "btn-ghost",
+          textContent: "Thử lại",
+          onclick: () => showForm(failure, previousNote, selectedProfileId, selectedUseContext, suggestedModel),
+        }),
+      ));
   }
 
   function drawForm(
@@ -522,7 +536,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
     const usable = PROVIDERS.filter((p) => ai.keys[p]);
     if (usable.length === 0) {
       body.replaceChildren(
-        el("h3", { textContent: "Chưa có tài khoản AI để tóm tắt" }),
+        el("h3", { textContent: "Thêm API key để tạo biên bản" }),
         el("p", {
           className: "hint",
           textContent: "Vào Cấu hình → Tài khoản AI để thêm key Claude, ChatGPT hoặc Gemini.",
@@ -543,7 +557,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
     const profileOptions: { value: string; label: string }[] = [
       { value: "ba-open-kit", label: "BA (Mặc định)" },
       ...profiles.custom.map((p) => ({ value: p.id, label: p.name })),
-      { value: "__disabled__", label: "Không dùng profile (tóm tắt tự do)" },
+      { value: "__disabled__", label: "Không dùng bố cục có sẵn" },
     ];
     const validProfile = profileOptions.some((o) => o.value === defaultProfile)
       ? defaultProfile
@@ -561,20 +575,19 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       checked: selectedUseContext ?? ctxInfo.hasAny,
       disabled: !ctxInfo.hasAny,
     }) as HTMLInputElement;
-    const label = () => `Tạo tóm tắt bằng ${PROVIDER_NAME[select.value as Provider]}`;
     const notice = () => {
       const pName = PROVIDER_NAME[select.value as Provider];
-      const parts = ["văn bản", "từ vựng riêng"];
+      const parts = ["nội dung bản ghi", "từ vựng riêng"];
       if (useCtxBox.checked && ctxInfo.hasAny) {
-        if (ctx.notes.trim()) parts.push("ghi chú tài liệu kèm");
+        if (ctx.notes.trim()) parts.push("ghi chú cuộc họp");
         if (ctx.attachments.length > 0) parts.push(`${ctx.attachments.length} tệp đính kèm`);
       }
-      return `Nội dung ${parts.join(", ")} sẽ được gửi đến ${pName}.`;
+      const fallback = ai.autoFallback ? " Nếu quá tải, A-Sir có thể thử nhà cung cấp khác đã cài key." : "";
+      return `A-Sir gửi ${parts.join(", ")} đến ${pName}.${fallback}`;
     };
-    const sending = el("p", { className: "sending", textContent: notice() });
-    const start = el("button", { className: "add", textContent: label() });
+    const sending = el("p", { className: "sending", role: "status", textContent: notice() });
+    const start = el("button", { className: "btn-primary", textContent: "Tạo biên bản" });
     const syncNotice = () => {
-      start.textContent = label();
       sending.textContent = notice();
     };
     select.onchange = syncNotice;
@@ -585,33 +598,43 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       const useContext = useCtxBox.checked && ctxInfo.hasAny;
       void startSummaryRun(id, provider, profileId, useContext, ai, previousNote);
     };
+    const switchStatus = el("p", { className: "problem problem-text", role: "alert", hidden: true });
     const switchBtn =
       suggestedModel
         ? el("button", {
-            className: "btn-primary",
-            textContent: `Đổi sang ${suggestedModel.model} và thử lại`,
+            className: "btn-ghost",
+            textContent: `Chọn ${suggestedModel.model}`,
             onclick: async () => {
               switchBtn!.disabled = true;
               const nextModels = { ...ai.models, [suggestedModel.provider]: suggestedModel.model };
-              await invoke("save_ai_settings", {
-                settings: {
-                  defaultProvider: ai.defaultProvider,
-                  models: nextModels,
-                  summaryStyle: ai.summaryStyle ?? "workEmail",
-                },
-              });
-              showForm("", previousNote, profileSelect.value, useCtxBox.checked);
+              switchStatus.hidden = true;
+              try {
+                await invoke("save_ai_settings", {
+                  settings: {
+                    defaultProvider: ai.defaultProvider,
+                    models: nextModels,
+                    summaryStyle: ai.summaryStyle ?? "workEmail",
+                    autoFallback: ai.autoFallback ?? true,
+                  },
+                });
+                showForm("", previousNote, profileSelect.value, useCtxBox.checked);
+              } catch (e) {
+                switchStatus.textContent = `Chưa lưu được model: ${e}`;
+                switchStatus.hidden = false;
+                switchBtn!.disabled = false;
+              }
             },
           })
         : null;
 
     const hasCustomProfiles = profiles.custom.length > 0;
     const formChildren: (HTMLElement | null)[] = [
-      el("h3", { textContent: "Tạo biên bản cuộc họp" }),
+      el("h3", { textContent: "Tạo biên bản" }),
       failure ? el("p", { className: "problem problem-text", textContent: failure }) : null,
       switchBtn ? el("div", { className: "actions wrap" }, switchBtn) : null,
-      el("label", {}, "AI thực hiện", select),
-      hasCustomProfiles ? el("label", {}, "Mẫu bố cục", profileSelect) : null,
+      switchBtn ? switchStatus : null,
+      el("label", {}, "Nhà cung cấp AI", select),
+      hasCustomProfiles ? el("label", {}, "Bố cục biên bản", profileSelect) : null,
       ctxInfo.hasAny
         ? el(
             "div",
@@ -630,9 +653,10 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             }),
           )
         : null,
+      sending,
       el(
         "div",
-        { className: "actions wrap" },
+        { className: "actions wrap task-actions" },
         start,
         previousNote
           ? el("button", {
@@ -728,11 +752,11 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
           "button",
           {
             className: "btn-primary",
-            title: "Chọn lại cấu hình và tạo bản tóm tắt mới",
+            title: "Chọn lại cấu hình và tạo biên bản mới",
             onclick: () => showForm("", note),
           },
           icon("summary", 15),
-          el("span", { textContent: "Tạo lại tóm tắt" }),
+          el("span", { textContent: "Tạo lại biên bản" }),
         ),
         el(
           "button",
@@ -1224,15 +1248,9 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
   };
 
   const unsubscribeRun = subscribeNoteJob(id, syncFromRun);
-  const observer = new MutationObserver(() => {
-    if (!pane.isConnected) {
-      stopRunningTimer();
-      unsubscribeRun();
-      observer.disconnect();
-    }
-  });
-  queueMicrotask(() => {
-    if (pane.parentNode) observer.observe(pane.parentNode, { childList: true });
+  whenViewRemoved(pane, () => {
+    stopRunningTimer();
+    unsubscribeRun();
   });
 
   const existingRun = noteRuns.get(id);

@@ -19,11 +19,11 @@ xattr -cr "/Applications/A-Sir.app"
 
 **Windows:** chạy file cài đặt rồi làm theo hướng dẫn.
 
-Lần đầu mở, vào **Cấu hình → Chép lời** để tải model. Muốn tạo biên bản thì thêm API key của Gemini, ChatGPT hoặc Claude ở tab **Tài khoản AI**. Từ bản sau, app tự báo khi có phiên bản mới ở tab **Cập nhật**.
+Lần đầu mở, A-Sir hướng dẫn tải model chép lời và cho phép bỏ qua bước nhập API key. Sau đó, bạn có thể thêm key của Gemini, ChatGPT hoặc Claude trong **Cấu hình → Tài khoản AI**. Để kiểm tra phiên bản mới, mở **Cấu hình → Cập nhật**.
 
 ## Tự build từ mã nguồn
 
-Bạn cần Rust, Node.js 20 trở lên, pnpm và CMake.
+Bạn cần Rust, Node.js 20.19 trở lên trong nhánh 20 hoặc 22.12 trở lên, pnpm và CMake.
 
 ```bash
 git clone https://github.com/kiettang974/a-sir.git
@@ -32,7 +32,7 @@ cd a-sir/ui && pnpm install && cd ../app
 ```
 
 - **macOS:** cài Xcode Command Line Tools trước (`xcode-select --install`).
-- **Windows:** cài Visual Studio Build Tools (workload C++), LLVM và CMake. Đặt `LIBCLANG_PATH` trỏ tới thư mục `bin` của LLVM.
+- Trên Windows, cài Visual Studio Build Tools với workload C++, LLVM và Vulkan SDK. Đặt `LIBCLANG_PATH` trỏ tới thư mục `bin` của LLVM.
 
 Bộ cài nằm trong `target/release/bundle/`. Chạy thử khi đang phát triển: `../ui/node_modules/.bin/tauri dev`.
 

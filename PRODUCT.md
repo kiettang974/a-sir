@@ -1,12 +1,12 @@
-# ASR Studio — Product Context
+# ASR Studio Product Context
 
 ## Product
-ASR Studio is a macOS desktop application for on-device Vietnamese speech-to-text transcription and AI-assisted meeting minutes. Audio decoding and speech recognition run entirely on-device (Whisper Large V3 Turbo / Large V3 Full / PhoWhisper via `whisper.cpp` + Metal, and Qwen3-ASR-1.7B via pure Rust `qwen-asr` + Silero VAD). Only when the user explicitly requests a summary does the app send the transcript text, glossary, and template columns to their chosen AI provider (Claude, ChatGPT, or Gemini).
+ASR Studio transcribes Vietnamese audio locally on macOS and Windows. Whisper uses Metal on macOS and Vulkan on Windows when available. A-Sir uses Claude, ChatGPT or Gemini when the user requests AI cleanup, meeting minutes or a diagram. These requests can include transcript text and glossary entries. Cleanup includes saved meeting notes and attachments when present. Meeting minutes include that context when selected and may include template columns. If automatic fallback is enabled, the app can retry with another configured provider.
 
 ## Primary User & Usage Scene
 - **User:** Vietnamese business analyst, project manager, or team lead reviewing recorded Vietnamese/bilingual meetings (30–120 minutes) at a desktop workstation during daytime or office lighting.
 - **Core Jobs:**
-  1. Queue audio files or Voice Memos recordings and transcribe on-device with resumable checkpoints.
+  1. Queue audio files or recordings from Voice Memos on macOS and transcribe on-device with resumable checkpoints.
   2. Read, verify, and clean transcripts (applying custom domain glossary terms).
   3. Generate, edit, verify (via click-to-seek timestamp audio playback), and export meeting minutes to Email HTML, Excel (`.xlsx`), or Word (`.docx`) using built-in or custom templates.
 

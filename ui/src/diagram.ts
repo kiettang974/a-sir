@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-import { el } from "./dom";
+import { el, whenViewRemoved } from "./dom";
 import { icon } from "./icons";
 import {
   type AiView,
@@ -621,10 +621,6 @@ function notify(id: number) {
   for (const fn of listeners) fn();
 }
 
-export function isDiagramGenerating(id: number): boolean {
-  return getState(id).running;
-}
-
 export function getDiagramButtonState(id: number): "idle" | "running" | "ready" | "error" {
   const st = getState(id);
   if (st.running) return "running";
@@ -643,61 +639,6 @@ function pickConfiguredProvider(ai: AiView | null): { provider: Provider; name: 
     name: PROVIDER_NAME[provider],
     model: ai.models[provider]?.trim() || "",
   };
-}
-
-/**
- * Opens an existing saved diagram immediately, or starts AI generation in place while
- * keeping the user on the Reader screen. Never auto-navigates away when generation finishes;
- * the user clicks the button again to open the Diagram screen.
- */
-export async function openOrGenerateDiagram(
-  id: number,
-  callbacks: {
-    onStateChange: () => void;
-    onOpenDiagram: (jobId: number) => void;
-    onFinished?: (jobId: number, error: string | null) => void;
-  },
-): Promise<void> {
-  const st = getState(id);
-  if (st.running) return;
-  if ((st.diagram && st.rendered) || st.error) {
-    callbacks.onOpenDiagram(id);
-    return;
-  }
-
-  // Check local saved diagram first (offline-safe, zero AI calls).
-  try {
-    const saved = await invoke<SavedDiagramPayload | null>("load_diagram", { id });
-    if (saved) {
-      const active = hydrateCacheFromSaved(st, saved);
-      const rendered = await invoke<RenderedDiagram>("render_diagram", { diagram: active });
-      st.rendered = rendered;
-      st.diagram = active;
-      st.cache.set(cacheKey(st.selectedStrategy, st.uncertaintyMode), { diagram: active, rendered });
-      callbacks.onOpenDiagram(id);
-      return;
-    }
-  } catch {
-    // Saved file missing or unreadable; proceed to check AI setup.
-  }
-
-  const settings = await invoke<AiView>("ai_settings").catch(() => null);
-  const picked = pickConfiguredProvider(settings);
-  if (!picked) {
-    st.error = "Chưa có API key cho nhà cung cấp AI nào. Hãy thiết lập trong Cài đặt trước khi tạo sơ đồ.";
-    st.needsSettings = true;
-    callbacks.onOpenDiagram(id);
-    return;
-  }
-
-  const unsub = subscribe(id, callbacks.onStateChange);
-  try {
-    await runGeneration(id, picked.name, picked.model);
-  } finally {
-    unsub();
-  }
-  callbacks.onStateChange();
-  callbacks.onFinished?.(id, getState(id).error);
 }
 
 function subscribe(id: number, fn: () => void): () => void {
@@ -822,7 +763,7 @@ export function diagramPane(
   hasTranscriptText: boolean,
   links: Links,
 ): HTMLElement {
-  const head = el("header", { className: "reader-head" });
+  const head = el("header", { className: "reader-head record-head" });
   const tabs = recordFlowTabs("diagram", links.flow);
   const scroll = el("div", { className: "diagram-scroll" });
   const pane = el("section", { className: "reader" }, head, tabs, scroll);
@@ -892,7 +833,7 @@ export function diagramPane(
     );
   };
 
-  const openModal = (diagram: ProcessDiagram, rendered: RenderedDiagram) => {
+  const openModal = (diagram: ProcessDiagram, rendered: RenderedDiagram, trigger: HTMLElement) => {
     let modalZoom = 1;
     let currentDiagram = diagram;
     let currentRendered = rendered;
@@ -929,16 +870,12 @@ export function diagramPane(
     const close = () => {
       cleanupNodeEditing?.();
       cleanupNodeEditing = null;
-      document.removeEventListener("keydown", onKey);
+      backdrop.close();
       backdrop.remove();
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        if (modalStageWrap.querySelector(".diagram-inline-note")) return;
-        close();
+      if (!trigger.isConnected) {
+        pane.querySelector<HTMLElement>(".diagram-expand")?.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
 
     const modalHead = el(
       "header",
@@ -1037,20 +974,28 @@ export function diagramPane(
       "div",
       {
         className: "diagram-modal",
-        role: "dialog",
-        ariaLabel: diagram.title || "Xem sơ đồ phóng to",
-        onclick: (ev: MouseEvent) => ev.stopPropagation(),
       },
       modalHead,
       modalStageWrap,
       modalUncertainties,
     );
     const backdrop = el(
-      "div",
-      { className: "diagram-modal-backdrop", onclick: close },
+      "dialog",
+      {
+        className: "diagram-modal-backdrop",
+        ariaLabel: diagram.title || "Xem sơ đồ phóng to",
+        ariaModal: "true",
+        onclick: (ev) => { if (ev.target === backdrop) close(); },
+        oncancel: (ev) => {
+          ev.preventDefault();
+          if (!modalStageWrap.querySelector(".diagram-inline-note")) close();
+        },
+      },
       dialog,
     );
+    trigger.focus();
     document.body.append(backdrop);
+    backdrop.showModal();
     renderModalSvg();
     refreshModalUncertainties();
   };
@@ -1213,8 +1158,9 @@ export function diagramPane(
     const target = findUncertaintyTarget(svgEl, diagram, u, idx, mode);
     if (!target) return false;
 
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
     if (scrollStageIntoView) {
-      stageEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      stageEl.scrollIntoView({ behavior, block: "center" });
     }
 
     const stageRect = stageEl.getBoundingClientRect();
@@ -1226,7 +1172,7 @@ export function diagramPane(
     stageEl.scrollTo({
       left: Math.max(0, centerLeft),
       top: Math.max(0, centerTop),
-      behavior: "smooth",
+      behavior,
     });
 
     svgEl.querySelectorAll(".diagram-focus-ring").forEach((n) => n.remove());
@@ -1297,7 +1243,7 @@ export function diagramPane(
             {},
             el("span", { className: "diagram-q-badge", textContent: `?${idx + 1}` }),
             el("strong", { textContent: u.item || "Chi tiết chưa rõ" }),
-            u.reason ? el("span", { textContent: ` — ${u.reason}` }) : null,
+            u.reason ? el("span", { textContent: `: ${u.reason}` }) : null,
             hasTarget
               ? el("button", {
                   className: "link diagram-jump-link",
@@ -1322,7 +1268,7 @@ export function diagramPane(
     const picked = activeAi();
     if (!picked) {
       const st = getState(id);
-      st.error = "Chưa có API key cho nhà cung cấp AI nào. Hãy thiết lập trong Cài đặt trước khi tạo sơ đồ.";
+      st.error = "Thêm API key để tạo sơ đồ.";
       st.needsSettings = true;
       draw();
       return;
@@ -1365,6 +1311,12 @@ export function diagramPane(
 
   const applyStrategy = async (strategy: DiagramStrategyId) => {
     const st = getState(id);
+    if (!st.diagram) {
+      st.selectedStrategy = strategy;
+      draw();
+      scroll.querySelector<HTMLElement>(".diagram-strategy-trigger")?.focus();
+      return;
+    }
     const mode = st.uncertaintyMode;
     const exact = st.cache.get(cacheKey(strategy, mode));
     if (exact) {
@@ -1449,6 +1401,8 @@ export function diagramPane(
       {
         className: `btn-ghost diagram-type-trigger${st.running ? " disabled" : ""}`,
         title: "Chọn cách hiển thị các mục Cần xác nhận trên sơ đồ",
+        ariaDisabled: String(st.running),
+        onclick: (event) => { if (st.running) event.preventDefault(); },
       },
       parsePreviewSvg(current.previewSvg, "diagram-type-thumb-sm"),
       el("span", { className: "diagram-type-trigger-label", textContent: `Cần xác nhận: ${current.label}` }),
@@ -1458,16 +1412,17 @@ export function diagramPane(
 
     const panel = el(
       "div",
-      { className: "diagram-type-panel", role: "menu", ariaLabel: "Cách hiển thị Cần xác nhận" },
+      { className: "diagram-type-panel", role: "group", ariaLabel: "Cách hiển thị Cần xác nhận" },
       ...UNCERTAINTY_MODES.map((opt) =>
         el(
           "button",
           {
             className: `diagram-type-item${opt.id === current.id ? " active" : ""}`,
-            role: "menuitemradio",
+            ariaPressed: String(opt.id === current.id),
             disabled: st.running,
             onclick: () => {
               details.open = false;
+              summary.focus();
               void applyUncertaintyMode(opt.id);
             },
           },
@@ -1485,20 +1440,16 @@ export function diagramPane(
     return details;
   };
 
-  const openStrategyGalleryModal = (st: JobDiagramState) => {
+  const openStrategyGalleryModal = (st: JobDiagramState, trigger: HTMLElement) => {
     let activeGroup: DiagramStrategyGroup | "Tất cả" = "Tất cả";
     const currentId = findStrategyOption(st.selectedStrategy).id;
     const grid = el("div", { className: "diagram-gallery-grid" });
-    const tabsWrap = el("div", { className: "diagram-gallery-tabs", role: "tablist" });
+    const tabsWrap = el("div", { className: "diagram-gallery-tabs", role: "group", ariaLabel: "Lọc theo nhóm mẫu sơ đồ" });
 
     const close = () => {
-      document.removeEventListener("keydown", onKey);
+      backdrop.close();
       backdrop.remove();
     };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") close();
-    };
-    document.addEventListener("keydown", onKey);
 
     const renderGallery = () => {
       const groups: (DiagramStrategyGroup | "Tất cả")[] = ["Tất cả", ...STRATEGY_GROUPS];
@@ -1506,11 +1457,12 @@ export function diagramPane(
         ...groups.map((g) =>
           el("button", {
             className: `settings-tab${activeGroup === g ? " active" : ""}`,
-            role: "tab",
             textContent: g,
+            ariaPressed: String(activeGroup === g),
             onclick: () => {
               activeGroup = g;
               renderGallery();
+              tabsWrap.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
             },
           }),
         ),
@@ -1567,21 +1519,29 @@ export function diagramPane(
       "div",
       {
         className: "diagram-modal diagram-gallery-modal",
-        role: "dialog",
-        ariaLabel: "Thư viện mẫu sơ đồ",
-        onclick: (ev: MouseEvent) => ev.stopPropagation(),
       },
       modalHead,
       tabsWrap,
       grid,
     );
     const backdrop = el(
-      "div",
-      { className: "diagram-modal-backdrop", onclick: close },
+      "dialog",
+      {
+        className: "diagram-modal-backdrop",
+        ariaLabel: "Thư viện mẫu sơ đồ",
+        ariaModal: "true",
+        onclick: (ev) => { if (ev.target === backdrop) close(); },
+        oncancel: (ev) => {
+          ev.preventDefault();
+          close();
+        },
+      },
       dialog,
     );
+    trigger.focus();
     document.body.append(backdrop);
     renderGallery();
+    backdrop.showModal();
   };
 
   const renderStrategyDropdown = (st: JobDiagramState): HTMLElement => {
@@ -1591,8 +1551,10 @@ export function diagramPane(
     const summary = el(
       "summary",
       {
-        className: `btn-ghost diagram-type-trigger${st.running ? " disabled" : ""}`,
-        title: "Đổi kiểu sơ đồ và tạo lại bằng AI",
+        className: `btn-ghost diagram-type-trigger diagram-strategy-trigger${st.running ? " disabled" : ""}`,
+        title: st.diagram ? "Đổi kiểu và tạo lại sơ đồ" : "Chọn kiểu sơ đồ",
+        ariaDisabled: String(st.running),
+        onclick: (event) => { if (st.running) event.preventDefault(); },
       },
       parsePreviewSvg(current.previewSvg, "diagram-type-thumb-sm"),
       el("span", { className: "diagram-type-trigger-label", textContent: `Kiểu: ${current.label}` }),
@@ -1609,7 +1571,7 @@ export function diagramPane(
 
     const panel = el(
       "div",
-      { className: "diagram-type-panel", role: "menu", ariaLabel: "Chọn kiểu sơ đồ" },
+      { className: "diagram-type-panel", role: "group", ariaLabel: "Chọn kiểu sơ đồ" },
       el("div", { className: "diagram-type-group", textContent: "Dùng nhiều nhất" }),
       ...quickOptions.map((opt) => {
         const cached = hasCachedStrategy(st, opt.id);
@@ -1617,10 +1579,11 @@ export function diagramPane(
           "button",
           {
             className: `diagram-type-item${opt.id === current.id ? " active" : ""}`,
-            role: "menuitemradio",
+            ariaPressed: String(opt.id === current.id),
             disabled: st.running || !hasTranscriptText,
             onclick: () => {
               details.open = false;
+              summary.focus();
               void applyStrategy(opt.id);
             },
           },
@@ -1645,7 +1608,7 @@ export function diagramPane(
           disabled: st.running || !hasTranscriptText,
           onclick: () => {
             details.open = false;
-            openStrategyGalleryModal(st);
+            openStrategyGalleryModal(st, summary);
           },
         },
         el("span", { className: "diagram-type-more-plus", textContent: "+" }),
@@ -1697,6 +1660,8 @@ export function diagramPane(
       const editor = el("div", {
         className: "diagram-inline-note",
         contentEditable: "true",
+        role: "textbox",
+        ariaMultiLine: "true",
         spellcheck: false,
         ariaLabel: `Ghi chú cho ${found.text}`,
         onclick: (pev: MouseEvent) => pev.stopPropagation(),
@@ -1785,23 +1750,24 @@ export function diagramPane(
       "select",
       {
         className: "field diagram-source-select",
-        ariaLabel: "Chọn nguồn văn bản để tạo sơ đồ",
-        title: "Chọn tạo sơ đồ từ Văn bản gốc hay Bản làm sạch",
+        id: "diagram-source",
+        ariaLabel: "Nguồn văn bản",
         disabled: st.running,
         onchange: () => {
           st.source = (sel.value === "cleaned" ? "cleaned" : "raw") as DiagramSource;
           draw();
+          pane.querySelector<HTMLSelectElement>("#diagram-source")?.focus();
         },
       },
       el("option", {
         value: "raw",
         selected: st.source === "raw",
-        textContent: "Nguồn: Văn bản gốc",
+        textContent: "Bản chép gốc",
       }),
       el("option", {
         value: "cleaned",
         selected: st.source === "cleaned",
-        textContent: "Nguồn: Bản làm sạch",
+        textContent: "Bản làm sạch",
       }),
     ) as HTMLSelectElement;
     return sel;
@@ -1820,11 +1786,11 @@ export function diagramPane(
           st.needsSettings
             ? el("button", {
                 className: "link",
-                textContent: "Mở Cài đặt",
+                textContent: "Mở Cấu hình",
                 onclick: links.openSettings,
               })
             : null,
-          hasTranscriptText && hasAnyAiKey()
+          st.diagram && hasTranscriptText && hasAnyAiKey()
             ? el("button", {
                 className: "link",
                 textContent: "Thử lại",
@@ -1881,6 +1847,8 @@ export function diagramPane(
       const diagram = st.diagram;
 
       const picked = activeAi();
+      const restoreStrategyFocus = head.contains(document.activeElement)
+        && document.activeElement?.classList.contains("diagram-strategy-trigger");
       head.replaceChildren(
         el("div", { className: "reader-head-top" }, el("h2", { textContent: diagram.title || name })),
         el(
@@ -1936,6 +1904,7 @@ export function diagramPane(
             : null,
         ),
       );
+      if (restoreStrategyFocus) head.querySelector<HTMLElement>(".diagram-strategy-trigger")?.focus();
 
       const svg = parseRustSvg(activeSvgMarkup(rendered), zoom, rendered.width, rendered.height);
 
@@ -1992,10 +1961,10 @@ export function diagramPane(
         el(
           "button",
           {
-            className: "btn-ghost diagram-zoom-btn",
+            className: "btn-ghost diagram-zoom-btn diagram-expand",
             title: "Xem toàn màn hình",
             ariaLabel: "Xem sơ đồ toàn màn hình",
-            onclick: () => openModal(diagram, rendered),
+            onclick: (ev) => openModal(diagram, rendered, ev.currentTarget as HTMLButtonElement),
           },
           icon("expand", 14),
         ),
@@ -2031,42 +2000,47 @@ export function diagramPane(
       return;
     }
 
-    // No diagram yet: show progress, missing-key prompt, or error directly without an extra confirmation step.
-    head.replaceChildren(
-      el("div", { className: "reader-head-top" }, el("h2", { textContent: `Sơ đồ — ${name}` })),
-      el(
-        "div",
-        { className: "reader-actions" },
-        renderStrategyDropdown(st),
-        renderSourceSelect(st),
-        el(
-          "button",
-          {
-            className: "btn-primary",
-            disabled: st.running || !hasTranscriptText,
-            onclick: () => triggerGenerate(),
-          },
-          icon("diagram", 15),
-          el("span", { textContent: st.running ? "Đang tạo sơ đồ…" : "Tạo sơ đồ" }),
-        ),
-      ),
-    );
+    head.replaceChildren(el("div", { className: "reader-head-top" }, el("h2", { textContent: name })));
 
-    const missingKey = !hasAnyAiKey();
+    const provider = activeAi();
+    const missingKey = provider === null;
     const emptyChildren = [
       loadError ? el("p", { className: "status-inline bad", textContent: loadError }) : null,
       renderNoticeBanner(st),
       st.running ? renderLoadingStage(st) : null,
+      provider && hasTranscriptText && !st.running
+        ? el(
+            "section",
+            { className: "task-setup diagram-setup" },
+            el("h3", { textContent: "Tạo sơ đồ" }),
+            el("div", { className: "task-options" },
+              el("label", { className: "field-label", htmlFor: "diagram-source", textContent: "Nguồn văn bản" }),
+              renderSourceSelect(st),
+              renderStrategyDropdown(st),
+            ),
+            el("p", {
+              className: "sending",
+              textContent: `A-Sir gửi văn bản đã chọn và từ vựng riêng đến ${provider.name}.${
+                ai?.autoFallback ? " Nếu quá tải, A-Sir có thể thử nhà cung cấp khác đã cài key." : ""
+              }`,
+            }),
+            el("div", { className: "actions wrap task-actions" }, el("button", {
+              className: "btn-primary",
+              textContent: st.error ? "Thử tạo lại" : "Tạo sơ đồ",
+              onclick: () => triggerGenerate(),
+            })),
+          )
+        : null,
       missingKey && !st.error
         ? el(
             "div",
             { className: "diagram-banner bad", role: "alert" },
             el("span", {
-              textContent: "Chưa cấu hình API key cho nhà cung cấp AI nào. Mở Cài đặt để nhập key.",
+              textContent: "Thêm API key để tạo sơ đồ.",
             }),
             el("button", {
               className: "link",
-              textContent: "Mở Cài đặt",
+              textContent: "Mở Cấu hình",
               onclick: links.openSettings,
             }),
           )
@@ -2083,15 +2057,9 @@ export function diagramPane(
   };
 
   const unsubscribe = subscribe(id, draw);
-  const observer = new MutationObserver(() => {
-    if (!pane.isConnected) {
-      stopLoadingTimer();
-      unsubscribe();
-      observer.disconnect();
-    }
-  });
-  queueMicrotask(() => {
-    if (pane.parentNode) observer.observe(pane.parentNode, { childList: true });
+  whenViewRemoved(pane, () => {
+    stopLoadingTimer();
+    unsubscribe();
   });
 
   draw();

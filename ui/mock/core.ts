@@ -1,4 +1,4 @@
-// Mock of @tauri-apps/api/core: answers every command the UI invokes from in-memory state.
+// Browser preview uses in-memory data for the supported Tauri commands.
 //
 // URL switches (combine freely):
 //   ?state=first-run   models not downloaded yet (first-run screen; "Tải model" simulates a download)
@@ -31,6 +31,7 @@ import {
 
 const params = new URLSearchParams(location.search);
 const screen = params.get("state") ?? "populated";
+const previewVersion = "0.0.0-preview";
 
 const state = {
   modelsReady: screen !== "first-run",
@@ -39,11 +40,13 @@ const state = {
   readyLocalModels: new Set<string>(screen !== "first-run" ? ["whisper-large-v3-turbo"] : []),
   paused: params.get("paused") === "1",
   jobs: screen === "populated" ? initialJobs() : ([] as Job[]),
+  groups: [] as string[],
   nextId: 100,
   ai: aiView(params.get("keys") !== "none"),
   glossary: structuredClone(GLOSSARY) as Term[],
   notes: new Map<number, unknown>(),
   diagrams: new Map<number, unknown>(),
+  contextNotes: new Map<number, string>(),
 };
 
 const LOCAL_MODEL_CATALOG = [
@@ -109,7 +112,7 @@ const busy = () =>
   !state.paused && state.jobs.some((j) => j.state.kind === "queued" || j.state.kind === "running");
 
 function queue() {
-  return { jobs: structuredClone(state.jobs), paused: state.paused, busy: busy() };
+  return { jobs: structuredClone(state.jobs), groups: [...state.groups], paused: state.paused, busy: busy() };
 }
 
 function broadcast() {
@@ -153,6 +156,16 @@ function addJob(source: string, title: string | null) {
 
 const inQueue = (path: string) =>
   state.jobs.some((j) => j.source === path && j.state.kind !== "failed" && j.state.kind !== "cancelled");
+
+function meetingContext(id: number) {
+  return {
+    notes: state.contextNotes.get(id) ?? "",
+    attachments: [],
+    acceptedExtensions: ["png", "jpg", "jpeg", "pdf", "txt", "md"],
+    maxFileBytes: 15 * 1024 * 1024,
+    maxTotalBytes: 40 * 1024 * 1024,
+  };
+}
 
 type Args = Record<string, any>;
 
@@ -244,6 +257,15 @@ const commands: Record<string, (a: Args) => unknown | Promise<unknown>> = {
     state.paused = paused;
     broadcast();
   },
+  create_group: ({ name }: Args) => {
+    if (!state.groups.includes(name)) state.groups.push(name);
+    broadcast();
+    return name;
+  },
+  set_job_group: ({ id, group }: Args) => {
+    job(id).group = group;
+    broadcast();
+  },
   read_transcript: ({ id }: Args) => {
     if (job(id).state.kind !== "done") throw "File này chưa chép lời xong.";
     return { text: TRANSCRIPT_TEXT, lines: TRANSCRIPT_LINES };
@@ -252,6 +274,13 @@ const commands: Record<string, (a: Args) => unknown | Promise<unknown>> = {
     const j = job(id);
     return `${OUTPUT_DIR}/${j.title ?? stem(j.source)} (đã làm sạch).txt`;
   },
+  get_meeting_context: ({ id }: Args) => meetingContext(id),
+  save_meeting_context_notes: ({ id, notes }: Args) => {
+    state.contextNotes.set(id, notes);
+    return meetingContext(id);
+  },
+  summary_profiles: () => ({ enabled: true, activeId: "ba-open-kit", custom: [] }),
+  load_ai_clean: () => null,
   allow_job_audio: ({ id }: Args) => job(id).source,
   list_voice_memos: () => {
     switch (params.get("memos")) {
@@ -396,6 +425,16 @@ const commands: Record<string, (a: Args) => unknown | Promise<unknown>> = {
     },
   }),
   open_output_dir: () => undefined,
+  open_group_dir: () => undefined,
+  open_url: () => undefined,
+  app_version: () => previewVersion,
+  check_update: () => ({
+    currentVersion: previewVersion,
+    latestVersion: previewVersion,
+    hasUpdate: false,
+    releaseUrl: "https://github.com/kiettang974/a-sir/releases",
+    notes: "",
+  }),
 };
 
 const openTarget = params.get("open");
@@ -405,15 +444,15 @@ export async function invoke<T>(cmd: string, args: Args = {}): Promise<T> {
   await sleep(150);
   const run = commands[cmd];
   if (!run) {
-    console.warn(`[mock invoke] unknown command ${cmd}`, args);
+    console.warn(`[mock invoke] unknown command ${cmd}`);
     throw `Lệnh ${cmd} chưa có trong bản mô phỏng.`;
   }
   try {
     const result = (await run(args)) as T;
-    console.debug(`[mock invoke] ${cmd}`, args, result);
+    console.debug(`[mock invoke] ${cmd}`);
     return result;
   } catch (e) {
-    console.debug(`[mock invoke] ${cmd} failed`, args, e);
+    console.debug(`[mock invoke] ${cmd} failed`);
     throw e;
   }
 }

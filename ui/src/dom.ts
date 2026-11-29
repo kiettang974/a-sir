@@ -6,6 +6,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const { title, ...rest } = props;
   const node = Object.assign(document.createElement(tag), rest);
+  node.append(...children.filter((c) => c !== null));
   if (typeof title === "string" && title.trim()) {
     if (tag === "button" || tag === "summary") {
       node.dataset.tip = title.trim();
@@ -16,6 +17,21 @@ export function el<K extends keyof HTMLElementTagNameMap>(
       node.title = title;
     }
   }
-  node.append(...children.filter((c) => c !== null));
   return node;
+}
+
+export function whenViewRemoved(view: HTMLElement, cleanup: () => void): void {
+  queueMicrotask(() => {
+    const app = view.closest("#app");
+    if (!app) {
+      cleanup();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (app.contains(view)) return;
+      observer.disconnect();
+      cleanup();
+    });
+    observer.observe(app, { childList: true });
+  });
 }

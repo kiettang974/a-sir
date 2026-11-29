@@ -9,7 +9,7 @@
 
 ## Tóm tắt và tích hợp AI
 
-- Khi người dùng yêu cầu tóm tắt, gửi bản chép lời và thuật ngữ đến đúng nhà cung cấp được chọn. Dùng dữ liệu giả lập khi kiểm thử API, UI hoặc phát lại fixture.
+- Khi người dùng chạy làm sạch bằng AI, tạo tóm tắt hoặc tạo sơ đồ, yêu cầu có thể gửi bản chép lời và thuật ngữ. Làm sạch bằng AI dùng ghi chú và tệp đính kèm nếu có. Khi tóm tắt, tài liệu kèm được gửi theo lựa chọn trên form và cấu hình mẫu quyết định các cột cung cấp cho AI. Khi bật tự chuyển, yêu cầu có thể được thử lại qua nhà cung cấp khác đã cài key. Dùng dữ liệu giả lập khi kiểm thử API, UI hoặc phát lại fixture.
 - API key do `Workspace` quản lý qua `ApiKeys`. Payload cấu hình lên UI chỉ chứa gợi ý đã che key.
 - Glossary được đưa vào prompt tóm tắt. Bản chép lời gốc là đầu vào riêng cho thao tác làm sạch và đối chiếu.
 - Bảng sao chép để gửi đi chứa các mục đã chốt. Mục cần xác nhận ở lại trong bản nháp để người dùng xử lý.

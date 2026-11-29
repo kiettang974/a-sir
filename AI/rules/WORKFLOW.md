@@ -23,4 +23,4 @@ Cập nhật đồng bộ trong `app/tauri.conf.json`, `app/Cargo.toml` và `CHA
 
 - **Bản cập nhật nhỏ** (sửa lỗi, tinh chỉnh UI/UX): tăng phần patch `0.Y.X` (`X` từ `1` đến tối đa `10`; vượt `10` thì chuyển lên `0.(Y+1).0`).
 - **Bản cập nhật lớn** (tính năng mới đáng kể): tăng phần minor `0.Y.0` (`Y` từ `1` đến tối đa `10`; vượt `10` thì chuyển lên `1.0.0`).
-- **Bản mô tả cập nhật (`CHANGELOG.md`):** Viết theo chuẩn skill `vietnamese-tech-writing` / humanizer — tiếng Việt tự nhiên, nêu rõ người dùng nhận được gì mới và lỗi gì đã được sửa (`Đã thêm…`, `Đã sửa…`), không liệt kê tên file/code nội bộ. Workflow `.github/workflows/release.yml` sẽ tự động trích đúng mục `## v<version>` đưa lên GitHub Release.
+- Viết bản mô tả cập nhật trong `CHANGELOG.md` bằng tiếng Việt tự nhiên, nêu tính năng mới và lỗi đã sửa theo góc nhìn người dùng. Bỏ qua tên file và mã nội bộ. Workflow `.github/workflows/release.yml` lấy nội dung từ mục `## v<version>` để đưa lên GitHub Release.

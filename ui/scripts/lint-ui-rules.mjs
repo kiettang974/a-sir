@@ -56,7 +56,7 @@ let level5Count = 0;
 if (!fs.existsSync(rulesPath)) {
   errors.push("UI-03 missing AI/rules/DESIGN-DECISIONS.md");
 } else {
-  const ruleLines = fs.readFileSync(rulesPath, "utf8").split("\n");
+  const ruleLines = fs.readFileSync(rulesPath, "utf8").split(/\r?\n/);
   for (let i = 0; i < ruleLines.length; i++) {
     const m = ruleLines[i].match(/^\|\s*`(UI-\d+)`\s*\|(.*)\|$/);
     if (!m) continue;
@@ -77,6 +77,7 @@ if (!fs.existsSync(rulesPath)) {
     }
     if ((level ?? "").includes("Bậc 5")) level5Count++;
   }
+  if (ruleCount === 0) errors.push("UI-03 no rules found in AI/rules/DESIGN-DECISIONS.md");
 }
 
 if (errors.length > 0) {

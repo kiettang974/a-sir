@@ -646,15 +646,41 @@ fn groups_create_folders_and_move_finished_outputs() {
     let id = rig.runner.enqueue(source).unwrap();
     rig.wait_state(id, "done", is_done);
 
+    let transcript = rig.runner.transcript(id).unwrap();
+    let note = serde_json::json!({"rows": []});
+    let diagram = serde_json::json!({"title": "Họp thử"});
+    transcript.write_ai_cleaned("Bản thử đã làm sạch").unwrap();
+    transcript.save_ai_clean_meta(&note).unwrap();
+    transcript.save_note(&note, "<p>Biên bản thử</p>").unwrap();
+    transcript.save_diagram(&diagram).unwrap();
+    let old_diagram = transcript.diagram_path();
+    let group_dir = rig.dir.path().join("out").join(&group);
+    let existing_note = group_dir.join("hop_note.json");
+    fs::write(&existing_note, "biên bản khác").unwrap();
+
     rig.runner.set_job_group(id, Some(group.clone())).unwrap();
     let job = rig.runner.jobs().into_iter().find(|j| j.id == id).unwrap();
     assert_eq!(job.group.as_deref(), Some(group.as_str()));
     let JobState::Done { txt, srt } = job.state else {
         panic!("expected done job");
     };
-    assert_eq!(txt.parent(), Some(rig.dir.path().join("out").join(&group).as_path()));
+    assert_eq!(txt, group_dir.join("hop (2).txt"));
     assert!(txt.exists());
     assert!(srt.exists());
+    let moved = rig.runner.transcript(id).unwrap();
+    assert_eq!(moved.note().unwrap(), Some(note.clone()));
+    assert_eq!(moved.diagram().unwrap(), Some(diagram.clone()));
+    assert_eq!(moved.load_ai_clean_meta(), Some(note));
+    assert_eq!(moved.text_for_summary().unwrap(), "Bản thử đã làm sạch");
+    assert!(!old_diagram.exists());
+    assert_eq!(fs::read_to_string(&existing_note).unwrap(), "biên bản khác");
+
+    let invalid_sidecar = group_dir.join("hop (2)_fixed.txt");
+    fs::create_dir(&invalid_sidecar).unwrap();
+    assert!(rig.runner.delete_group(&group).is_err());
+    assert_eq!(rig.runner.jobs()[0].group.as_deref(), Some(group.as_str()));
+    assert!(txt.exists());
+    fs::remove_dir(&invalid_sidecar).unwrap();
 
     rig.runner.delete_group(&group).unwrap();
     let job_after = rig.runner.jobs().into_iter().find(|j| j.id == id).unwrap();
@@ -664,4 +690,6 @@ fn groups_create_folders_and_move_finished_outputs() {
     };
     assert_eq!(txt2.parent(), Some(rig.dir.path().join("out").as_path()));
     assert!(txt2.exists());
+    assert_eq!(rig.runner.transcript(id).unwrap().diagram().unwrap(), Some(diagram));
+    assert!(existing_note.exists());
 }

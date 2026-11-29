@@ -1293,15 +1293,12 @@ mod tests {
         )
         .unwrap();
 
-        // Item 4 untouched: full SYSTEM_PROMPT is passed verbatim.
         assert_eq!(client.captured_system.lock().unwrap().as_str(), SYSTEM_PROMPT);
 
-        // Item 3: timestamps stripped from <transcript>.
         let user_prompt = client.captured_user.lock().unwrap().clone();
         assert!(!user_prompt.contains("[00:00:01 --> 00:00:05]"));
         assert!(user_prompt.contains("Tạo đơn trên i r p"));
 
-        // Item 2: glossary injected into user prompt AND applied to diagram fields.
         assert!(user_prompt.contains("ERP"));
         assert_eq!(diagram.title, "Quy trình đồng bộ ERP");
         assert_eq!(diagram.summary, "Nhân viên nhập đơn vào ERP rồi đẩy sang kế toán.");

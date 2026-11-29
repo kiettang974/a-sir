@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.6.8 (2026-11-29)
+
+- Phát hiện và yêu cầu sửa cả các nút sơ đồ bị lồng/chồng lên nhau; không bỏ qua node sinh từ macro.
+
 ## v0.6.7 (2026-11-29)
 
 - Đồng bộ màu ghi chú gắn với nút theo màu của nút trong sơ đồ sáng và tối.

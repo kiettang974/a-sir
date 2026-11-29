@@ -850,7 +850,7 @@ fn build_repair_prompt(base_user_prompt: &str, issues: &[String]) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "{base_user_prompt}\n\nBản `veSpecJson` trước đó gặp các lỗi dựng hình/linter sau từ `ve_engine`:\n{list}\n\nHãy sửa triệt để các lỗi trên (nới kích thước hộp/hình thoi, dùng đúng tên token màu, sửa cú pháp macro/tọa độ để không đè chữ hay lỗi dựng hình) nhưng vẫn giữ nguyên đầy đủ nội dung và dữ kiện từ bản chép lời."
+        "{base_user_prompt}\n\nBản `veSpecJson` trước đó gặp các lỗi dựng hình/linter sau từ `ve_engine`:\n{list}\n\nHãy sửa triệt để các lỗi trên. Nếu node hoặc nhãn chồng lấn, phải dời node bằng cách chỉnh `row`, `lane`, `dx`, `dy`, `w`, `h` hoặc khoảng cách giữa các hàng; không được chỉ đổi màu, che node phía sau hay giữ nguyên tọa độ. Kiểm tra cả node trong macro/swimlane và badge để các hình, chữ không đè nhau. Đồng thời nới hộp/hình thoi khi chữ tràn, dùng đúng token màu và sửa cú pháp macro. Giữ nguyên đầy đủ nội dung và dữ kiện từ bản chép lời."
     )
 }
 

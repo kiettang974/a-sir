@@ -4578,26 +4578,15 @@ fn lint_scene(
     // 2. Arrow crosses non-endpoint shape & short arrow check
     let than: Vec<&AnchorInfo> = hinh
         .values()
-        .filter(|h| is_shape_t(&h.t) && !h.ghost && !h.under && !h.id.contains('~'))
+        .filter(|h| is_shape_t(&h.t) && !h.ghost && !h.under)
         .collect();
 
-    // Independent nodes must not occupy the same area. Fully nested shapes are
-    // intentional (frames, swimlanes and containers), so only report substantial
-    // overlap when neither node contains the other.
+    // Background frames and swimlanes are marked `under` above. Any remaining
+    // substantial shape overlap is between visible nodes and should be repaired,
+    // including fully nested nodes that otherwise hide one another.
     for (i, a) in than.iter().enumerate() {
         for b in than.iter().skip(i + 1) {
             if a.w <= 0.0 || a.h <= 0.0 || b.w <= 0.0 || b.h <= 0.0 {
-                continue;
-            }
-            let a_contains_b = a.x <= b.x + 2.0
-                && a.y <= b.y + 2.0
-                && a.x + a.w >= b.x + b.w - 2.0
-                && a.y + a.h >= b.y + b.h - 2.0;
-            let b_contains_a = b.x <= a.x + 2.0
-                && b.y <= a.y + 2.0
-                && b.x + b.w >= a.x + a.w - 2.0
-                && b.y + b.h >= a.y + a.h - 2.0;
-            if a_contains_b || b_contains_a {
                 continue;
             }
             let common = overlap_area((a.x, a.y, a.w, a.h), (b.x, b.y, b.w, b.h));

@@ -181,7 +181,7 @@ pub trait Transcriber {
 
 #[derive(Debug, Clone)]
 pub struct WhisperOptions {
-    pub language: String,
+    pub language: Option<String>,
     pub beam_size: i32,
     pub use_vad: bool,
     pub speech_pad_ms: i32,
@@ -195,7 +195,7 @@ impl Default for WhisperOptions {
     /// Same settings as the old worker: Vietnamese, beam 1, VAD with 500 ms minimum silence.
     fn default() -> Self {
         Self {
-            language: "vi".into(),
+            language: Some("vi".into()),
             beam_size: 1,
             use_vad: true,
             speech_pad_ms: 250,
@@ -370,7 +370,9 @@ impl Transcriber for WhisperCpp {
                 SamplingStrategy::Greedy { best_of: 1 }
             };
             let mut params = FullParams::new(strategy);
-            params.set_language(Some(&self.options.language));
+            if let Some(language) = self.options.language.as_deref() {
+                params.set_language(Some(language));
+            }
             params.set_n_threads(self.options.n_threads.max(1));
             if let Some(prompt) = self
                 .options
@@ -455,6 +457,7 @@ impl QwenAsr {
         _vad_model: &Path,
         _threads: usize,
         _prompt: Option<String>,
+        _language: String,
     ) -> Result<Self, TranscribeError> {
         Err(TranscribeError::Engine(
             "Qwen3-ASR chưa chạy được trên Windows, hãy chọn model Whisper hoặc PhoWhisper.".into(),
@@ -489,6 +492,7 @@ impl QwenAsr {
         vad_model: &Path,
         threads: usize,
         prompt: Option<String>,
+        language: String,
     ) -> Result<Self, TranscribeError> {
         let to_str = |p: &Path| {
             p.to_str()
@@ -505,7 +509,7 @@ impl QwenAsr {
         Ok(Self {
             model,
             vad_model: vad_str,
-            language: "Vietnamese".into(),
+            language,
             threads,
             prompt,
         })

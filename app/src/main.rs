@@ -3,9 +3,11 @@
 mod audio_server;
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
 
 use audio_server::AudioServer;
 
@@ -20,6 +22,7 @@ use asr_core::deliverable::{MeetingRow, TemplateFormat};
 use asr_core::diagram::ProcessDiagram;
 use asr_core::diagram_render::{self, RenderedDiagram};
 use asr_core::glossary::Term;
+use asr_core::live_capture::{CapturedAudio, LiveRecorder};
 use asr_core::models::{CustomModel, DiscoveredModel, ModelStore, ModelSummary};
 use asr_core::summary::Draft;
 use asr_core::transcriber::{self, ResourceProfile};
@@ -38,6 +41,11 @@ struct App {
     models: ModelStore,
     output_dir: PathBuf,
     audio_server: AudioServer,
+    live_recorder: Mutex<Option<LiveRecorder>>,
+    live_recording_type: Mutex<asr_core::RecordingType>,
+    live_recording_language: Mutex<String>,
+    live_speaker_count: Mutex<Option<u8>>,
+    recordings_dir: PathBuf,
 }
 
 #[derive(Serialize)]
@@ -198,6 +206,157 @@ fn cancel(app: State<App>, id: u64) {
 #[tauri::command]
 fn start_job(app: State<App>, id: u64) -> Result<(), String> {
     app.runner.start_job(id)
+}
+
+#[tauri::command]
+fn merge_jobs(app: State<App>, ids: [u64; 2]) -> Result<u64, String> {
+    app.runner.merge_sources(ids)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LiveRecordingResult {
+    job_id: u64,
+    path: PathBuf,
+    duration_ms: u64,
+    speaker_warning: Option<String>,
+}
+
+#[tauri::command]
+fn start_live_recording(
+    app: State<App>,
+    handle: AppHandle,
+    recording_type: asr_core::RecordingType,
+    language: String,
+    speaker_count: Option<u8>,
+) -> Result<(), String> {
+    if !matches!(language.as_str(), "auto" | "vi" | "en") {
+        return Err("ngôn ngữ ghi âm không hợp lệ".into());
+    }
+    if speaker_count.is_some_and(|count| count > 16) {
+        return Err("số người nói tối đa là 16".into());
+    }
+    let jobs = app.runner.jobs();
+    if jobs.iter().any(|job| job.state.is_active()) {
+        return Err("hãy hoàn tất các việc đang chờ trước khi ghi âm trực tiếp để tránh nạp hai model cùng lúc".into());
+    }
+    let mut recorder = app.live_recorder.lock().unwrap_or_else(|e| e.into_inner());
+    if recorder.is_some() {
+        return Err("đang có phiên ghi âm khác".into());
+    }
+    if speaker_count.is_some() {
+        let progress_handle = handle.clone();
+        app.models.download_speaker_models(&|percent| {
+            progress_handle.emit("speaker-model-progress", percent).ok();
+        })?;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let path = app.recordings_dir.join(format!("ghi-am-{stamp}.wav"));
+    let prompt = transcriber::glossary_prompt(&app.workspace.glossary());
+    let model_id = app.runner.default_model();
+    let profile = app.workspace.resource_profile();
+    let models = app.models.clone();
+    let preview_language = language.clone();
+    let preview_handle = handle.clone();
+    *recorder = Some(LiveRecorder::start(
+        path,
+        move || {
+            models
+                .load_with_language(&model_id, profile, prompt, Some(&preview_language))
+                .map_err(|e| e.to_string())
+        },
+        move |text| {
+            preview_handle.emit("live-transcript", text).ok();
+        },
+    )?);
+    *app.live_recording_type
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = recording_type;
+    *app.live_recording_language
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = language;
+    *app.live_speaker_count
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = speaker_count;
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_live_recording(app: State<App>) -> Result<LiveRecordingResult, String> {
+    let recorder = app
+        .live_recorder
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or("không có phiên ghi âm đang chạy")?;
+    let captured: CapturedAudio = recorder.stop()?;
+    let recording_type = *app
+        .live_recording_type
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let language = app
+        .live_recording_language
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let speaker_count = *app
+        .live_speaker_count
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut speaker_warning = None;
+    if let Some(speaker_count) = speaker_count {
+        let speaker_result = (|| {
+            let pcm_path = captured.path.with_extension("speaker-work.pcm");
+            let decoded = (|| {
+                let pcm = asr_core::audio::decode_to_pcm16(&captured.path, &pcm_path)?;
+                let samples = pcm.read_range(0, pcm.len())?;
+                Ok::<_, String>(samples)
+            })();
+            fs::remove_file(&pcm_path).ok();
+            let samples = decoded?;
+            let (segmentation_model, embedding_model) = app.models.speaker_model_paths();
+            let ranges = asr_core::speaker::separate(
+                &samples,
+                &segmentation_model,
+                &embedding_model,
+                (speaker_count > 0).then_some(speaker_count),
+            )?;
+            let sidecar = captured.path.with_extension("speakers.json");
+            let temp = sidecar.with_extension(format!("speakers-{}.tmp", std::process::id()));
+            fs::write(
+                &temp,
+                serde_json::to_vec(&ranges).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            fs::rename(&temp, &sidecar).map_err(|e| e.to_string())?;
+            Ok::<(), String>(())
+        })();
+        if let Err(error) = speaker_result {
+            speaker_warning = Some(format!(
+                "Không tách được người nói; bản chép lời vẫn tiếp tục: {error}"
+            ));
+        }
+    }
+    let job_id = app
+        .runner
+        .enqueue_recording(
+            captured.path.clone(),
+            None,
+            recording_type,
+            Some(language),
+            speaker_count,
+        )
+        .map_err(|e| e.to_string())?;
+    app.runner.start_job(job_id)?;
+    Ok(LiveRecordingResult {
+        job_id,
+        path: captured.path,
+        duration_ms: captured.duration_ms,
+        speaker_warning,
+    })
 }
 
 #[tauri::command]
@@ -1135,6 +1294,8 @@ fn main() {
             let handle = tauri_app.handle().clone();
             let data = tauri_app.path().app_data_dir()?;
             let data_dir = data.clone();
+            let recordings_dir = data.join("recordings");
+            fs::create_dir_all(&recordings_dir)?;
             let output_dir = tauri_app.path().document_dir()?.join("ASR Studio");
             // Same folder the benchmark and any earlier download used.
             let models_dir = tauri_app
@@ -1151,13 +1312,18 @@ fn main() {
             let load_ws = workspace.clone();
             let runner = JobRunner::start(
                 Paths {
-                    data,
+                    data: data.clone(),
                     output: output_dir.clone(),
                 },
                 selected_model,
-                move |model_id| {
+                move |model_id, language| {
                     let prompt = transcriber::glossary_prompt(&load_ws.glossary());
-                    load_store.load(model_id, load_ws.resource_profile(), prompt)
+                    load_store.load_with_language(
+                        model_id,
+                        load_ws.resource_profile(),
+                        prompt,
+                        language,
+                    )
                 },
                 move |queue: &Queue| {
                     awake.update(queue.busy);
@@ -1171,6 +1337,11 @@ fn main() {
                 models: models_store,
                 output_dir,
                 audio_server,
+                live_recorder: Mutex::new(None),
+                live_recording_type: Mutex::new(asr_core::RecordingType::Meeting),
+                live_recording_language: Mutex::new("auto".into()),
+                live_speaker_count: Mutex::new(Some(0)),
+                recordings_dir,
             });
             Ok(())
         })
@@ -1183,6 +1354,9 @@ fn main() {
             open_group_dir,
             cancel,
             start_job,
+            merge_jobs,
+            start_live_recording,
+            stop_live_recording,
             retry,
             rerun,
             remove,

@@ -1,5 +1,12 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.8.0 (2026-11-30)
+
+- Thêm ghi âm trực tiếp từ microphone, xem bản chép tạm trong lúc ghi và tạo bản chép cuối sau khi dừng.
+- Thêm lựa chọn ngôn ngữ và tự nhận diện hoặc chỉ định số người nói; phân tách người nói sau khi ghi âm.
+- Thêm bốn kiểu tóm tắt theo Meeting, Interview, Self note và Lecture, mỗi kiểu có mẫu nội dung riêng và được ghi nhớ theo bản ghi.
+- Cho phép chọn thứ tự và ghép hai file ghi âm thành bản ghi mới để chép lời; giữ nguyên các file gốc.
+
 ## v0.7.3 (2026-11-30)
 
 - Thêm nút **Chép lời**, **Dừng chép lời** hoặc **Chép lời lại** ngay dưới từng bản ghi âm.

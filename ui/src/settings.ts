@@ -121,8 +121,9 @@ type SummaryProfile = {
   id: string;
   name: string;
   description: string;
-  content: string;
+  builtin?: boolean;
   sourceFile?: string | null;
+  content: string;
 };
 
 type ProfilesConfig = {
@@ -1403,7 +1404,7 @@ function minutesSection(ai: AiView): HTMLElement {
         false,
       ),
       ...cfg.custom.map((p) =>
-        row(p.id, p.name, p.description, p.sourceFile ?? "File .md", true),
+        row(p.id, p.name, p.description, p.builtin ? "Tích hợp" : p.sourceFile ?? "File .md", !p.builtin),
       ),
     ];
     profList.replaceChildren(...nodes);

@@ -250,6 +250,20 @@ const VAD: ModelAsset = ModelAsset {
     bytes: 885_098,
 };
 
+const SPEAKER_SEGMENTATION: ModelAsset = ModelAsset {
+    file: "speaker-segmentation.onnx",
+    url: "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx",
+    sha256: "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+    bytes: 5_992_913,
+};
+
+const SPEAKER_EMBEDDING: ModelAsset = ModelAsset {
+    file: "speaker-embedding.onnx",
+    url: "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/8be2a75c9ed7a590538b268e46fbb65e1aa9d208/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    sha256: "1a331345f04805badbb495c775a6ddffcdd1a732567d5ec8b3d5749e3c7a5e4b",
+    bytes: 39_593_761,
+};
+
 impl ModelSpec {
     pub fn total_bytes(&self) -> u64 {
         self.files.iter().map(|f| f.bytes).sum()
@@ -548,6 +562,16 @@ impl ModelStore {
         profile: ResourceProfile,
         initial_prompt: Option<String>,
     ) -> Result<Box<dyn Transcriber>, TranscribeError> {
+        self.load_with_language(model_id, profile, initial_prompt, None)
+    }
+
+    pub fn load_with_language(
+        &self,
+        model_id: &str,
+        profile: ResourceProfile,
+        initial_prompt: Option<String>,
+        language: Option<&str>,
+    ) -> Result<Box<dyn Transcriber>, TranscribeError> {
         let entry = self.resolve(model_id).ok_or_else(|| {
             TranscribeError::Engine(format!("model chép lời không tồn tại: {model_id}"))
         })?;
@@ -558,17 +582,38 @@ impl ModelStore {
             )));
         }
         let threads = profile.threads();
+        let whisper_language = match language {
+            Some("auto") => None,
+            Some("en") => Some("en".to_owned()),
+            Some("vi") | None => Some("vi".to_owned()),
+            Some(other) => {
+                return Err(TranscribeError::Engine(format!(
+                    "ngôn ngữ chưa hỗ trợ: {other}"
+                )));
+            }
+        };
+        let qwen_language = match language {
+            Some("en") => "English",
+            Some("auto") => "",
+            _ => "Vietnamese",
+        };
         match entry {
             ModelEntry::Builtin(spec) if spec.engine_kind == EngineKind::QwenAsr => {
                 let model_dir = spec.model_dir(&self.dir);
-                let engine =
-                    QwenAsr::load(&model_dir, &vad_path(&self.dir), threads, initial_prompt)?;
+                let engine = QwenAsr::load(
+                    &model_dir,
+                    &vad_path(&self.dir),
+                    threads,
+                    initial_prompt,
+                    qwen_language.to_owned(),
+                )?;
                 Ok(Box::new(engine))
             }
             ModelEntry::Builtin(spec) => {
                 let model_path = spec.model_dir(&self.dir).join(spec.files[0].file);
                 let options = WhisperOptions {
                     n_threads: threads as i32,
+                    language: whisper_language.clone(),
                     initial_prompt,
                     ..Default::default()
                 };
@@ -581,6 +626,7 @@ impl ModelStore {
             ModelEntry::Custom(custom) => {
                 let options = WhisperOptions {
                     n_threads: threads as i32,
+                    language: whisper_language,
                     initial_prompt,
                     ..Default::default()
                 };
@@ -591,6 +637,35 @@ impl ModelStore {
                 )?))
             }
         }
+    }
+
+    pub fn speaker_model_paths(&self) -> (PathBuf, PathBuf) {
+        let dir = self.dir.join("speaker-diarization");
+        (
+            dir.join(SPEAKER_SEGMENTATION.file),
+            dir.join(SPEAKER_EMBEDDING.file),
+        )
+    }
+
+    pub fn download_speaker_models(&self, on_percent: &dyn Fn(u8)) -> Result<(), String> {
+        let _guard = self.acquire_download("speaker-diarization")?;
+        let dir = self.dir.join("speaker-diarization");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let total = SPEAKER_SEGMENTATION.bytes + SPEAKER_EMBEDDING.bytes;
+        let mut finished = 0;
+        for asset in [SPEAKER_SEGMENTATION, SPEAKER_EMBEDDING] {
+            fetch_file(
+                asset.file,
+                asset.url,
+                asset.sha256,
+                asset.bytes,
+                &dir,
+                &|got| on_percent(((finished + got) * 100 / total) as u8),
+            )?;
+            finished += asset.bytes;
+        }
+        on_percent(100);
+        Ok(())
     }
 
     /// Downloads `model_id` (plus Silero VAD if missing) with single-flight locking and SHA-256 verification.

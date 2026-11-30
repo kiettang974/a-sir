@@ -44,7 +44,18 @@ type Draft = {
   fallbackFrom?: string | null;
 };
 /** The working copy. Row text is HTML by now, because it is edited in place. */
-type Note = Draft & { greeting: string; intro: string };
+type Note = Draft & { greeting: string; intro: string; profileId?: string };
+
+type ProfileLabels = { title: string; detail: string; note: string; discussion: string; actions: string; pending: string };
+const PROFILE_LABELS: Record<string, ProfileLabels> = {
+  "recording-meeting": { title: "Hạng mục", detail: "Nội dung thống nhất", note: "Ghi chú", discussion: "Nội dung trao đổi chính", actions: "Việc cần làm", pending: "Cần xác nhận" },
+  "recording-interview": { title: "Chủ đề", detail: "Thông tin và quan điểm", note: "Trích dẫn / ghi chú", discussion: "Điểm nổi bật trong buổi phỏng vấn", actions: "Câu hỏi tiếp theo", pending: "Cần xác minh" },
+  "recording-self-note": { title: "Ý chính", detail: "Nội dung", note: "Điều cần nhớ", discussion: "Ý tưởng và ghi nhớ", actions: "Việc bản thân cần làm", pending: "Cần tìm hiểu" },
+  "recording-lecture": { title: "Khái niệm", detail: "Diễn giải", note: "Ví dụ / ghi chú", discussion: "Ghi chú bài giảng", actions: "Việc ôn tập", pending: "Cần làm rõ" },
+};
+function labelsForProfile(profileId?: string): ProfileLabels {
+  return PROFILE_LABELS[profileId ?? ""] ?? PROFILE_LABELS["recording-meeting"]!;
+}
 
 const SAVE_DELAY_MS = 700;
 
@@ -106,6 +117,7 @@ export function cleanHtml(html: string): string {
 
 /** What the recipients see: no times, quotes or pending items. Styles are inline for email clients. */
 export function emailHtml(note: Note): string {
+  const labels = labelsForProfile(note.profileId);
   const font = "font-family:'Times New Roman',Times,serif;font-size:11pt;";
   const cell = `border:1px solid #d9d9d9;padding:6px 10px;vertical-align:middle;${font}`;
   const head = `background:#2F5D46;color:#ffffff;border:1px solid #2F5D46;padding:6px 10px;text-align:left;${font}`;
@@ -121,8 +133,8 @@ export function emailHtml(note: Note): string {
     `<p style="${font}">${cleanHtml(note.greeting)}</p>` +
     `<p style="${font}">${cleanHtml(note.intro)}</p>` +
     `<table style="border-collapse:collapse;width:100%"><thead><tr>` +
-    `<th style="${head}">#</th><th style="${head}">Hạng mục</th>` +
-    `<th style="${head}">Nội dung thống nhất</th><th style="${head}">Ghi chú</th>` +
+    `<th style="${head}">#</th><th style="${head}">${labels.title}</th>` +
+    `<th style="${head}">${labels.detail}</th><th style="${head}">${labels.note}</th>` +
     `</tr></thead><tbody>${rows}</tbody></table>`
   );
 }
@@ -221,6 +233,7 @@ type SummaryProfile = {
   id: string;
   name: string;
   description: string;
+  builtin?: boolean;
 };
 type ProfilesConfig = {
   enabled: boolean;
@@ -234,6 +247,7 @@ type Links = {
   openContext: () => void;
   back: () => void;
   flow: RecordFlowNav;
+  defaultProfileId?: string;
 };
 
 type NoteRunState = {
@@ -311,6 +325,7 @@ async function startSummaryRun(
     const note: Note = {
       greeting: previousNote?.greeting ?? "",
       intro: previousNote?.intro ?? "",
+      profileId,
       discussion: draft.discussion ?? [],
       rows: draft.rows.map(toHtmlRow),
       actions: draft.actions ?? [],
@@ -553,7 +568,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
         el("option", { value: p, selected: p === initial, textContent: `${PROVIDER_NAME[p]} (${ai.models[p]})` }),
       ),
     );
-    const defaultProfile = selectedProfileId ?? (profiles.enabled ? profiles.activeId : "__disabled__");
+    const defaultProfile = selectedProfileId ?? previousNote?.profileId ?? (profiles.enabled ? profiles.activeId : "__disabled__");
     const profileOptions: { value: string; label: string }[] = [
       { value: "ba-open-kit", label: "BA (Mặc định)" },
       ...profiles.custom.map((p) => ({ value: p.id, label: p.name })),
@@ -718,7 +733,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
           draw();
           const detail =
             res.discussionReplacements > 0
-              ? `Đã đồng bộ ${res.replacements} từ vựng (${res.discussionReplacements} trong Nội dung trao đổi chính).`
+              ? `Đã đồng bộ ${res.replacements} từ vựng (${res.discussionReplacements} trong ${labelsForProfile(note.profileId).discussion}).`
               : `Đã đồng bộ ${res.replacements} từ vựng trong biên bản.`;
           setStatus(detail);
         } else if (announceWhenNone) {
@@ -762,7 +777,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
           "button",
           {
             className: "btn-ghost",
-            title: "Áp dụng Từ vựng riêng vào Nội dung trao đổi chính và toàn bộ biên bản",
+            title: `Áp dụng Từ vựng riêng vào ${labelsForProfile(note.profileId).discussion} và toàn bộ biên bản`,
             onclick: () => void syncGlossary(true),
           },
           icon("sync", 15),
@@ -892,6 +907,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
 
     function draw() {
       const top = scroll.scrollTop;
+      const labels = labelsForProfile(note.profileId);
       const tbody = el("tbody");
       note.rows.forEach((row, index) => {
         tbody.append(
@@ -899,9 +915,9 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             "tr",
             {},
             el("td", { className: "num", textContent: String(index + 1) }),
-            el("td", {}, editable(row.title, "cell", "Hạng mục", (h) => { row.title = h; saveSoon(); })),
-            el("td", {}, editable(row.agreed, "cell", "Nội dung thống nhất", (h) => { row.agreed = h; saveSoon(); })),
-            el("td", {}, editable(row.note, "cell", "Ghi chú", (h) => { row.note = h; saveSoon(); })),
+            el("td", {}, editable(row.title, "cell", labels.title, (h) => { row.title = h; saveSoon(); })),
+            el("td", {}, editable(row.agreed, "cell", labels.detail, (h) => { row.agreed = h; saveSoon(); })),
+            el("td", {}, editable(row.note, "cell", labels.note, (h) => { row.note = h; saveSoon(); })),
           ),
           el(
             "tr",
@@ -914,7 +930,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                 "div",
                 { className: "row-actions" },
                 el("button", {
-                  textContent: "Chuyển sang Cần xác nhận",
+                  textContent: `Chuyển sang ${labels.pending}`,
                   onclick: () => {
                     note.rows.splice(index, 1);
                     note.pending.push({ row, reason: "Bạn đã chuyển mục này xuống" });
@@ -971,7 +987,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             el(
               "div",
               { className: "meeting-summary-head" },
-              el("h3", { textContent: "Nội dung trao đổi chính" }),
+              el("h3", { textContent: labels.discussion }),
               el(
                 "div",
                 { className: "meeting-summary-actions" },
@@ -999,7 +1015,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                 const field = editablePlain(
                   item,
                   "discussion-text",
-                  `Nội dung trao đổi chính ${idx + 1}`,
+                  `${labels.discussion} ${idx + 1}`,
                   (val) => {
                     if (!note.discussion) note.discussion = [];
                     note.discussion[idx] = val;
@@ -1037,7 +1053,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
         ? el(
             "section",
             { className: "meeting-summary" },
-            el("h3", { textContent: `Việc cần làm (${note.actions.length})` }),
+            el("h3", { textContent: `${labels.actions} (${note.actions.length})` }),
             el(
               "div",
               { className: "action-list" },
@@ -1165,9 +1181,9 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                 "tr",
                 {},
                 el("th", { className: "num", textContent: "#" }),
-                el("th", { className: "col-title", textContent: "Hạng mục" }),
-                el("th", { textContent: "Nội dung thống nhất" }),
-                el("th", { className: "col-note", textContent: "Ghi chú" }),
+                el("th", { className: "col-title", textContent: labels.title }),
+                el("th", { textContent: labels.detail }),
+                el("th", { className: "col-note", textContent: labels.note }),
               ),
             ),
             tbody,
@@ -1186,7 +1202,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             !discussionItems.length
               ? el("button", {
                   className: "link",
-                  textContent: "Thêm nội dung trao đổi chính",
+                  textContent: `Thêm ${labels.discussion.toLocaleLowerCase("vi-VN")}`,
                   onclick: () => {
                     note.discussion = [""];
                     focusDiscussionIndex = 0;
@@ -1211,7 +1227,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             ? el(
                 "section",
                 { className: "pending" },
-                el("h3", { textContent: `Cần xác nhận (${note.pending.length})` }),
+                el("h3", { textContent: `${labels.pending} (${note.pending.length})` }),
                 ...pending,
               )
             : null,
@@ -1270,10 +1286,10 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       .then((saved) => {
         if (noteRuns.get(id)?.running) return;
         if (saved) showNote(saved, true);
-        else showForm();
+        else showForm("", undefined, links.defaultProfileId);
       })
       .catch(() => {
-        if (!noteRuns.get(id)?.running) showForm();
+        if (!noteRuns.get(id)?.running) showForm("", undefined, links.defaultProfileId);
       });
   }
   return pane;

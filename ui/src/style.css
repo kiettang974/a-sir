@@ -485,6 +485,17 @@ body.dragging-job {
   gap: 6px;
 }
 .job { position: relative; border-radius: var(--radius-md); }
+.job-merge-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  cursor: pointer;
+}
+.job-merge-select input { accent-color: var(--accent); }
+.queue-merge-action { margin-inline: 4px; white-space: nowrap; }
 .job-open {
   display: block;
   width: 100%;
@@ -2798,3 +2809,14 @@ details[open] > summary[data-tip]::after,
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.live-recording { max-width: 860px; margin: 0 auto; padding: 28px; }
+.live-recording > .pane-header { display: flex; align-items: center; gap: 16px; }
+.live-recording > .pane-header h1 { margin: 0; }
+.live-language-field { display: grid; gap: 6px; max-width: 420px; margin-top: 20px; }
+.live-profiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 24px 0; }
+.live-profiles h2 { grid-column: 1 / -1; }
+.live-profile { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px; border: 1px solid var(--rule-strong); border-radius: 12px; background: var(--card); color: inherit; cursor: pointer; }
+.live-profile.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.live-profile span { color: var(--ink-soft); }
+.live-preview { min-height: 240px; max-height: 52vh; overflow: auto; white-space: pre-wrap; padding: 20px; margin: 18px 0; border: 1px solid var(--rule-strong); border-radius: 12px; line-height: 1.7; }
+.live-state { color: var(--fail); font-weight: 600; }

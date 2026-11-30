@@ -22,6 +22,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 qwen-asr = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.18.2"
+sherpa-onnx = "2.0.3"
 whisper-rs = { version = "0.16", features = ["metal"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

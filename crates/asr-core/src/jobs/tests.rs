@@ -78,7 +78,7 @@ impl Rig {
         let runner = JobRunner::start(
             paths,
             crate::models::DEFAULT_MODEL_ID.to_owned(),
-            move |_model_id| Ok(Box::new(engine.clone()) as Box<dyn Transcriber>),
+            move |_model_id, _language| Ok(Box::new(engine.clone()) as Box<dyn Transcriber>),
             move |queue: &Queue| {
                 tx.lock().unwrap().send(queue.jobs.to_vec()).ok();
             },
@@ -159,6 +159,38 @@ fn enqueue_waits_for_an_explicit_start() {
 }
 
 #[test]
+fn merging_two_finished_jobs_keeps_sources_and_creates_a_waiting_job() {
+    let rig = Rig::new();
+    let first = rig.runner.enqueue(rig.wav("part-a.wav", 1)).unwrap();
+    rig.wait_state(first, "first source", is_done);
+    let second = rig.runner.enqueue(rig.wav("part-b.wav", 2)).unwrap();
+    rig.wait_state(second, "second source", is_done);
+
+    let merged = rig.runner.merge_sources([first, second]).unwrap();
+    let job = rig
+        .runner
+        .jobs()
+        .into_iter()
+        .find(|job| job.id == merged)
+        .unwrap();
+    assert_eq!(job.state, JobState::Queued);
+    assert_eq!(job.title.as_deref(), Some("part-a + part-b"));
+    assert!(job.source.is_file());
+    assert!(
+        rig.runner
+            .jobs()
+            .iter()
+            .any(|job| job.id == first && is_done(&job.state))
+    );
+    assert!(
+        rig.runner
+            .jobs()
+            .iter()
+            .any(|job| job.id == second && is_done(&job.state))
+    );
+}
+
+#[test]
 fn the_same_name_twice_never_overwrites() {
     let rig = Rig::new();
     let source = rig.wav("a.wav", 1);
@@ -229,7 +261,7 @@ fn the_engine_is_released_when_the_queue_empties_and_loaded_again_for_new_work()
             output: dir.path().join("out"),
         },
         crate::models::DEFAULT_MODEL_ID.to_owned(),
-        move |_model_id| {
+        move |_model_id, _language| {
             live_in.fetch_add(1, Ordering::SeqCst);
             loads_in.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(Counted {
@@ -275,7 +307,7 @@ fn several_queued_jobs_share_one_loaded_engine() {
             output: dir.path().join("out"),
         },
         crate::models::DEFAULT_MODEL_ID.to_owned(),
-        move |_model_id| {
+        move |_model_id, _language| {
             live_in.fetch_add(1, Ordering::SeqCst);
             loads_in.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(Counted {
@@ -390,6 +422,9 @@ fn restarting_requeues_a_job_left_running() {
         title: None,
         model: None,
         group: None,
+        recording_type: None,
+        language: None,
+        speaker_count: None,
         state: JobState::Running {
             percent: 40,
             eta_s: Some(9),
@@ -406,6 +441,62 @@ fn restarting_requeues_a_job_left_running() {
         8,
         "ids continue after the saved jobs"
     );
+}
+
+#[test]
+fn live_recording_metadata_is_persisted_on_its_job() {
+    let rig = Rig::new();
+    let source = rig.wav("live.wav", 1);
+    let id = rig
+        .runner
+        .enqueue_recording(
+            source,
+            Some("Test live".into()),
+            RecordingType::Interview,
+            Some("en".into()),
+            Some(3),
+        )
+        .unwrap();
+    let job = rig
+        .runner
+        .jobs()
+        .into_iter()
+        .find(|job| job.id == id)
+        .unwrap();
+    assert_eq!(job.recording_type, Some(RecordingType::Interview));
+    assert_eq!(job.language.as_deref(), Some("en"));
+    assert_eq!(job.speaker_count, Some(3));
+}
+
+#[test]
+fn diarization_ranges_label_each_transcript_segment_by_largest_overlap() {
+    let mut segments = vec![
+        Segment {
+            start_ms: 0,
+            end_ms: 1_000,
+            text: "Xin chào".into(),
+        },
+        Segment {
+            start_ms: 1_000,
+            end_ms: 2_000,
+            text: "Tôi đồng ý".into(),
+        },
+    ];
+    let ranges = [
+        crate::speaker::SpeakerRange {
+            start_ms: 0,
+            end_ms: 1_100,
+            speaker: 0,
+        },
+        crate::speaker::SpeakerRange {
+            start_ms: 1_100,
+            end_ms: 2_000,
+            speaker: 1,
+        },
+    ];
+    apply_speaker_ranges(&mut segments, &ranges);
+    assert_eq!(segments[0].text, "Người nói 1: Xin chào");
+    assert_eq!(segments[1].text, "Người nói 2: Tôi đồng ý");
 }
 
 #[test]
@@ -575,7 +666,7 @@ fn resuming_a_checkpointed_job_keeps_its_original_model_and_new_jobs_use_the_new
             output: dir.path().join("out"),
         },
         "whisper-large-v3-turbo".to_owned(),
-        move |model_id| {
+        move |model_id, _language| {
             loaded_in.lock().unwrap().push(model_id.to_owned());
             Ok(Box::new(fake_in.clone()) as Box<dyn Transcriber>)
         },

@@ -61,6 +61,8 @@ pub struct Job {
     /// Names the transcript instead of the source file, whose own name may mean nothing.
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merge_sources: Vec<MergeSource>,
     /// Local transcription model pinned to this job so resuming never mixes chunks across models.
     #[serde(default)]
     pub model: Option<String>,
@@ -79,6 +81,13 @@ pub struct Job {
     #[serde(default)]
     pub transcription_style: TranscriptionStyle,
     pub state: JobState,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeSource {
+    pub name: String,
+    pub duration_s: Option<u64>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +173,8 @@ struct Shared {
     interrupt: Arc<AtomicBool>,
     engine_revision: AtomicU64,
     current: Mutex<Option<u64>>,
+    /// A direct start runs exactly one queued job before pausing again.
+    single_job: AtomicBool,
     paths: Paths,
     on_change: Box<dyn Fn(&Queue) + Send + Sync>,
 }
@@ -282,6 +293,7 @@ impl JobRunner {
             interrupt: Arc::default(),
             engine_revision: AtomicU64::new(0),
             current: Mutex::default(),
+            single_job: AtomicBool::new(false),
             paths,
             on_change: Box::new(on_change),
         });
@@ -413,6 +425,15 @@ impl JobRunner {
     /// Starts one queued job next, preserving the rest of the queue behind it.
     pub fn start_job(&self, id: u64) -> Result<(), String> {
         let mut state = self.shared.lock();
+        if self
+            .shared
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+        {
+            return Err("đang chép lời file khác; hãy chờ hoàn tất rồi bắt đầu file này".into());
+        }
         let Some(index) = state.jobs.iter().position(|job| job.id == id) else {
             return Err("không tìm thấy bản ghi trong hàng chờ".into());
         };
@@ -427,6 +448,7 @@ impl JobRunner {
             .unwrap_or(0);
         state.jobs.insert(next, job);
         state.paused = false;
+        self.shared.single_job.store(true, Ordering::Release);
         self.shared.interrupt.store(false, Ordering::Relaxed);
         self.shared.publish(&state);
         self.shared.wake.notify_all();
@@ -442,9 +464,10 @@ impl JobRunner {
         if ids.iter().any(|id| !unique_ids.insert(*id)) {
             return Err("không chọn trùng bản ghi để ghép".into());
         }
-        let (sources, title, transcription_style) = {
+        let (sources, source_info, title, transcription_style) = {
             let state = self.shared.lock();
             let mut selected = Vec::with_capacity(ids.len());
+            let mut source_info = Vec::with_capacity(ids.len());
             for id in &ids {
                 let job = state
                     .jobs
@@ -461,6 +484,15 @@ impl JobRunner {
                     ));
                 }
                 selected.push(job.source.clone());
+                source_info.push(MergeSource {
+                    name: job
+                        .source
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    duration_s: audio::duration_seconds(&job.source),
+                });
             }
             let title = ids
                 .iter()
@@ -482,7 +514,7 @@ impl JobRunner {
                 .find(|job| job.id == ids[0])
                 .map(|job| job.transcription_style)
                 .unwrap_or_default();
-            (selected, title, style)
+            (selected, source_info, title, style)
         };
         let merged_dir = self.shared.paths.data.join("merged");
         fs::create_dir_all(&merged_dir)
@@ -514,6 +546,7 @@ impl JobRunner {
             id,
             source: merged_path,
             title: Some(title),
+            merge_sources: source_info,
             model,
             group: None,
             recording_type: None,
@@ -611,6 +644,7 @@ impl JobRunner {
             id,
             source,
             title,
+            merge_sources: Vec::new(),
             model,
             group: clean_group,
             recording_type: None,
@@ -646,6 +680,9 @@ impl JobRunner {
     pub fn set_paused(&self, paused: bool) {
         let mut state = self.shared.lock();
         state.paused = paused;
+        if !paused {
+            self.shared.single_job.store(false, Ordering::Release);
+        }
         self.shared.interrupt.store(paused, Ordering::Relaxed);
         self.shared.publish(&state);
         self.shared.wake.notify_all();
@@ -832,6 +869,10 @@ where
             Err(message) => shared.set_state(job.id, JobState::Failed { message }),
         }
         let mut state = shared.lock();
+        if shared.single_job.swap(false, Ordering::AcqRel) {
+            state.paused = true;
+            shared.publish(&state);
+        }
         if !state.jobs.iter().any(|job| job.state == JobState::Queued) {
             state.paused = true;
             shared.publish(&state);

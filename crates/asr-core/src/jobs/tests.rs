@@ -334,6 +334,34 @@ fn several_queued_jobs_share_one_loaded_engine() {
 }
 
 #[test]
+fn starting_one_job_pauses_before_the_next_queued_job() {
+    let rig = Rig::new();
+    let first = rig.runner.enqueue(rig.wav("first.wav", 1)).unwrap();
+    let second = rig.runner.enqueue(rig.wav("second.wav", 1)).unwrap();
+    rig.runner.start_job(first).unwrap();
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let jobs = rig.runner.jobs();
+        let first_done = jobs
+            .iter()
+            .any(|job| job.id == first && is_done(&job.state));
+        if first_done {
+            assert!(rig.runner.is_paused());
+            assert!(
+                jobs.iter()
+                    .any(|job| job.id == second && job.state == JobState::Queued)
+            );
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for one-job run: {jobs:?}"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
 fn a_failed_job_does_not_block_the_next_one() {
     let rig = Rig::new();
     let missing = rig
@@ -422,6 +450,7 @@ fn restarting_requeues_a_job_left_running() {
         id: 7,
         source: source.clone(),
         title: None,
+        merge_sources: Vec::new(),
         model: None,
         group: None,
         recording_type: None,

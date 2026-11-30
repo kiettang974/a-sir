@@ -91,6 +91,32 @@ type DiscoveredModel = {
 };
 
 type ResourceProfile = "eco" | "balanced" | "max";
+type TranscriptionStyle =
+  | "standard"
+  | "verbatim"
+  | "cleanReadable"
+  | "unclearAudio"
+  | "interviewQa"
+  | "customerSupportCall"
+  | "technical"
+  | "legal"
+  | "medical"
+  | "financial"
+  | "bilingual";
+
+const TRANSCRIPTION_STYLES: { id: TranscriptionStyle; label: string; description: string }[] = [
+  { id: "standard", label: "Tiêu chuẩn", description: "Chép lời đa dụng cho hội thoại thông thường." },
+  { id: "verbatim", label: "Nguyên văn", description: "Ưu tiên giữ từ đệm, lặp từ và cách nói tự nhiên." },
+  { id: "cleanReadable", label: "Rõ ràng, dễ đọc", description: "Ưu tiên câu rõ ràng và hạn chế từ đệm thừa." },
+  { id: "unclearAudio", label: "Âm thanh không rõ", description: "Ưu tiên phần nghe được và đánh dấu chỗ không rõ." },
+  { id: "interviewQa", label: "Phỏng vấn / Hỏi đáp", description: "Thêm ngữ cảnh từ vựng phỏng vấn và hỏi đáp." },
+  { id: "customerSupportCall", label: "Chăm sóc khách hàng", description: "Thêm ngữ cảnh cuộc gọi hỗ trợ và xử lý yêu cầu." },
+  { id: "technical", label: "Kỹ thuật", description: "Thêm ngữ cảnh cho thuật ngữ công nghệ và kỹ thuật." },
+  { id: "legal", label: "Pháp lý", description: "Thêm ngữ cảnh cho hợp đồng, điều khoản và quy định." },
+  { id: "medical", label: "Y tế", description: "Thêm ngữ cảnh cho thuật ngữ y tế và điều trị." },
+  { id: "financial", label: "Tài chính", description: "Thêm ngữ cảnh cho số liệu và thuật ngữ tài chính." },
+  { id: "bilingual", label: "Song ngữ", description: "Ưu tiên giữ nguyên từ ngữ của từng ngôn ngữ." },
+];
 
 const RESOURCE_PROFILES: { id: ResourceProfile; label: string; description: string }[] = [
   {
@@ -113,6 +139,7 @@ const RESOURCE_PROFILES: { id: ResourceProfile; label: string; description: stri
 export type LocalModelsView = {
   selected: string;
   resourceProfile: ResourceProfile;
+  transcriptionStyle: TranscriptionStyle;
   system?: SystemInfo;
   models: LocalModelView[];
 };
@@ -477,6 +504,17 @@ export function settingsPane(initialTab?: TabId): HTMLElement {
                 if (activeTab === "speech") renderPanel();
               }
             },
+            async (style) => {
+              try {
+                const updated = await invoke<LocalModelsView>("set_transcription_style", { style });
+                speechState = { kind: "ready", data: updated };
+                localDownloadErrors.delete("__transcription_style__");
+                if (activeTab === "speech") renderPanel();
+              } catch (e) {
+                localDownloadErrors.set("__transcription_style__", String(e));
+                if (activeTab === "speech") renderPanel();
+              }
+            },
             (updated) => {
               speechState = { kind: "ready", data: updated };
               if (activeTab === "speech") renderPanel();
@@ -563,11 +601,13 @@ function speechSection(
   onSelect: (modelId: string) => void,
   onDelete: (model: LocalModelView) => void,
   onResourceChange: (profile: ResourceProfile) => void,
+  onTranscriptionStyleChange: (transcriptionStyle: TranscriptionStyle) => void,
   onCatalogUpdated: (updated: LocalModelsView) => void,
 ): HTMLElement {
   const currentProfile =
     RESOURCE_PROFILES.find((p) => p.id === data.resourceProfile) ?? RESOURCE_PROFILES[1];
   const resourceErr = errors.get("__resource__");
+  const styleErr = errors.get("__transcription_style__");
   const recId = recommendedSpeechId(data);
   const sys = data.system;
   const hwSummary = sys
@@ -602,6 +642,34 @@ function speechSection(
     resourceErr
       ? el("p", { className: "provider-status status-inline bad", textContent: resourceErr })
       : null,
+  );
+
+  const selectedStyle =
+    TRANSCRIPTION_STYLES.find((style) => style.id === data.transcriptionStyle) ?? TRANSCRIPTION_STYLES[0];
+  const styleSelect = el(
+    "select",
+    {
+      id: "transcription-style",
+      className: "field",
+      ariaLabel: "Kiểu chép lời",
+      onchange: () => onTranscriptionStyleChange(styleSelect.value as TranscriptionStyle),
+    },
+    ...TRANSCRIPTION_STYLES.map((style) => el("option", {
+      value: style.id,
+      selected: style.id === selectedStyle.id,
+      textContent: style.label,
+    })),
+  );
+  const transcriptionStyleBox = el(
+    "div",
+    { className: "style-box" },
+    el("div", { className: "style-title", textContent: "Kiểu chép lời mặc định" }),
+    el("div", { className: "style-stack" },
+      el("label", { className: "field-label", htmlFor: "transcription-style", textContent: "Kiểu áp dụng cho bản ghi mới" }),
+      styleSelect,
+      el("p", { className: "style-desc", textContent: `${selectedStyle.description} Whisper dùng lựa chọn này làm gợi ý ngữ cảnh và từ vựng; audio không được gửi lên mạng.` }),
+    ),
+    styleErr ? el("p", { className: "provider-status status-inline bad", textContent: styleErr }) : null,
   );
 
   const renderModelCard = (m: LocalModelView) => {
@@ -844,6 +912,7 @@ function speechSection(
     el("h3", { textContent: "Model chép lời" }),
     hwSummary ? el("p", { className: "settings-device", textContent: hwSummary }) : null,
     mainModelList,
+    transcriptionStyleBox,
     resourceBox,
     advancedBox,
   );
@@ -1010,7 +1079,7 @@ function minutesSection(ai: AiView): HTMLElement {
     "select",
     {
       className: "field style-select",
-      ariaLabel: "Văn phong biên bản",
+      ariaLabel: "Văn phong tóm tắt",
       onchange: async () => {
         const prev = ai.summaryStyle ?? "workEmail";
         const next = styleSelect.value as SummaryStyle;
@@ -1021,7 +1090,7 @@ function minutesSection(ai: AiView): HTMLElement {
         styleStatus.className = "provider-status status-inline";
         try {
           await persistAiSettings(ai);
-          styleStatus.textContent = `Biên bản tiếp theo sẽ dùng văn phong ${styleMeta(next).label}.`;
+          styleStatus.textContent = `Bản tóm tắt tiếp theo sẽ dùng văn phong ${styleMeta(next).label}.`;
         } catch (e) {
           ai.summaryStyle = prev;
           styleSelect.value = prev;
@@ -1044,7 +1113,7 @@ function minutesSection(ai: AiView): HTMLElement {
   const styleBlock = el(
     "div",
     { className: "style-box" },
-    el("div", { className: "style-title", textContent: "Văn phong biên bản" }),
+    el("div", { className: "style-title", textContent: "Văn phong tóm tắt" }),
     el("div", { className: "style-stack" }, styleSelect, styleDesc, stylePreview),
     styleStatus,
   );
@@ -1279,7 +1348,7 @@ function minutesSection(ai: AiView): HTMLElement {
   const profSwitch = el("input", {
     type: "checkbox",
     className: "switch-input",
-    ariaLabel: "Dùng bố cục biên bản",
+    ariaLabel: "Dùng bố cục tóm tắt",
   }) as HTMLInputElement;
   const profSwitchText = el("span", { className: "switch-text", textContent: "Đang bật" });
   const profToggle = el(
@@ -1327,8 +1396,8 @@ function minutesSection(ai: AiView): HTMLElement {
     profSwitch.checked = cfg.enabled;
     profSwitchText.textContent = cfg.enabled ? "Đang bật" : "Đang tắt";
     profDesc.textContent = cfg.enabled
-      ? "A-Sir tạo biên bản theo bố cục đã chọn. Bạn có thể thêm bố cục từ file Markdown."
-      : "A-Sir sẽ tạo biên bản theo văn phong đã chọn.";
+      ? "A-Sir tạo bản tóm tắt theo bố cục đã chọn. Bạn có thể thêm bố cục từ file Markdown."
+      : "A-Sir sẽ tóm tắt theo văn phong đã chọn.";
 
     if (!cfg.enabled) {
       profList.replaceChildren();
@@ -1417,8 +1486,8 @@ function minutesSection(ai: AiView): HTMLElement {
       const updated = await invoke<ProfilesConfig>("set_profiles_enabled", { enabled: next });
       profStatus.className = "provider-status status-inline";
       profStatus.textContent = next
-        ? "Đã bật bố cục biên bản."
-        : "Đã tắt bố cục biên bản.";
+        ? "Đã bật bố cục tóm tắt."
+        : "Đã tắt bố cục tóm tắt.";
       drawProfiles(updated);
     } catch (e) {
       profSwitch.checked = !next;
@@ -1439,7 +1508,7 @@ function minutesSection(ai: AiView): HTMLElement {
     el(
       "div",
       { className: "hf-head" },
-      el("div", { className: "style-title tpl-label", textContent: "Bố cục biên bản" }),
+      el("div", { className: "style-title tpl-label", textContent: "Bố cục tóm tắt" }),
       profToggle,
     ),
     profDesc,
@@ -1467,14 +1536,14 @@ function minutesSection(ai: AiView): HTMLElement {
   const advancedMinutes = el(
     "details",
     { className: "advanced-box" },
-    el("summary", { textContent: "Tuỳ chọn nâng cao (Mẫu Word/Excel riêng & Khung biên bản)" }),
+    el("summary", { textContent: "Tuỳ chọn nâng cao (Mẫu Word/Excel riêng & Bố cục tóm tắt)" }),
     el("div", { className: "advanced-body" }, templateBlock, profileBlock),
   );
 
   return el(
     "section",
     {},
-    el("h3", { textContent: "Cách viết & xuất biên bản" }),
+    el("h3", { textContent: "Tóm tắt & xuất file" }),
     styleBlock,
     advancedMinutes,
   );

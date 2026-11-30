@@ -63,6 +63,7 @@ pub mod models;
 pub mod output;
 pub mod summary;
 pub mod transcriber;
+pub use transcriber::TranscriptionStyle;
 pub mod transcript;
 pub mod ve_engine;
 mod ve_font_metrics;

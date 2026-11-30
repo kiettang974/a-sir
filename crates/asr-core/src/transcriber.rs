@@ -25,6 +25,86 @@ const MIN_SPAN_RMS: f32 = 0.0015;
 const MAX_TOKENS_PER_WINDOW: i32 = 224;
 const MAX_PROMPT_CHARS: usize = 600;
 
+/// Local Whisper context presets. These bias recognition vocabulary; they do not call a cloud
+/// model or guarantee rewritten output formatting.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptionStyle {
+    #[default]
+    Standard,
+    Verbatim,
+    CleanReadable,
+    UnclearAudio,
+    InterviewQa,
+    CustomerSupportCall,
+    Technical,
+    Legal,
+    Medical,
+    Financial,
+    Bilingual,
+}
+
+impl TranscriptionStyle {
+    /// Short context hints for Whisper's initial prompt; keep these vocabulary-focused.
+    pub fn prompt_hint(self) -> Option<&'static str> {
+        match self {
+            Self::Standard => None,
+            Self::Verbatim => Some(
+                "Verbatim speech; preserve fillers and repetitions. Lời nói nguyên văn, giữ từ đệm và lặp từ.",
+            ),
+            Self::CleanReadable => Some(
+                "Readable speech; omit non-meaningful fillers, preserve meaning. Câu rõ, hạn chế từ đệm thừa, giữ nguyên ý.",
+            ),
+            Self::UnclearAudio => Some(
+                "Transcribe audible speech; mark unclear words [unintelligible]. Chỉ ghi phần nghe rõ; đánh dấu [không nghe rõ] khi cần.",
+            ),
+            Self::InterviewQa => Some(
+                "Interview Q&A: interviewer, guest, questions, answers. Ngữ cảnh phỏng vấn hỏi đáp.",
+            ),
+            Self::CustomerSupportCall => Some(
+                "Customer support call: orders, account IDs, issues, troubleshooting. Tổng đài, yêu cầu, mã đơn, sự cố, hướng dẫn.",
+            ),
+            Self::Technical => Some(
+                "Technical terms: software, systems, APIs, data, configuration. Kỹ thuật, phần mềm, hệ thống, dữ liệu.",
+            ),
+            Self::Legal => Some(
+                "Legal terms: contracts, clauses, obligations, regulations. Pháp lý, hợp đồng, điều khoản, nghĩa vụ, quy định.",
+            ),
+            Self::Medical => Some(
+                "Medical terms: patients, diagnoses, symptoms, medication, dosage. Y tế, chẩn đoán, triệu chứng, thuốc, liều dùng.",
+            ),
+            Self::Financial => Some(
+                "Financial terms: revenue, costs, budgets, interest, stocks, cash flow. Tài chính, doanh thu, chi phí, ngân sách, lãi suất.",
+            ),
+            Self::Bilingual => Some(
+                "Bilingual and code-switched speech; preserve each language as spoken. Giữ nguyên từng ngôn ngữ được nói.",
+            ),
+        }
+    }
+}
+
+/// Combines the selected context with user glossary terms within Whisper's prompt budget.
+pub fn transcription_prompt(style: TranscriptionStyle, glossary: Option<String>) -> Option<String> {
+    let mut prompt = glossary
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_default();
+    if let Some(hint) = style.prompt_hint() {
+        if !prompt.is_empty() {
+            prompt.push(' ');
+        }
+        prompt.push_str(hint);
+    }
+    if prompt.is_empty() {
+        return None;
+    }
+    let mut end = prompt.len().min(MAX_PROMPT_CHARS);
+    while !prompt.is_char_boundary(end) {
+        end -= 1;
+    }
+    prompt.truncate(end);
+    Some(prompt)
+}
+
 /// Computes an adaptive Whisper encoder context (`n_audio_ctx`) for spans shorter than ~26 s.
 /// Whisper's encoder attention is O(L^2); trimming unused trailing silence (while keeping >= 2.56 s
 /// safety padding and rounding to 256-frame blocks matching ggml's `GGML_PAD(n_audio_ctx, 256)`)

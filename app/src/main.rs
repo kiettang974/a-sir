@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 use audio_server::AudioServer;
@@ -25,7 +26,7 @@ use asr_core::glossary::Term;
 use asr_core::live_capture::{CapturedAudio, LiveRecorder};
 use asr_core::models::{CustomModel, DiscoveredModel, ModelStore, ModelSummary};
 use asr_core::summary::Draft;
-use asr_core::transcriber::{self, ResourceProfile};
+use asr_core::transcriber::{self, ResourceProfile, TranscriptionStyle};
 use asr_core::transcript::Line;
 use asr_core::voice_memos::{self, ListError, Recording};
 use asr_core::workspace::{
@@ -45,7 +46,26 @@ struct App {
     live_recording_type: Mutex<asr_core::RecordingType>,
     live_recording_language: Mutex<String>,
     live_speaker_count: Mutex<Option<u8>>,
+    live_transcription_style: Mutex<TranscriptionStyle>,
+    live_starting: AtomicBool,
     recordings_dir: PathBuf,
+}
+
+struct LiveStartReservation<'a>(&'a AtomicBool);
+
+impl Drop for LiveStartReservation<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn live_recording_active(app: &App) -> bool {
+    app.live_starting.load(Ordering::Acquire)
+        || app
+            .live_recorder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
 }
 
 #[derive(Serialize)]
@@ -78,6 +98,7 @@ fn snapshot(app: State<App>) -> Snapshot {
 /// Adds what it can and says why the rest were skipped.
 #[tauri::command]
 fn enqueue(app: State<App>, paths: Vec<PathBuf>, group: Option<String>) -> Vec<String> {
+    let style = app.workspace.transcription_style();
     paths
         .into_iter()
         .filter_map(|path| {
@@ -87,7 +108,7 @@ fn enqueue(app: State<App>, paths: Vec<PathBuf>, group: Option<String>) -> Vec<S
                 .to_string_lossy()
                 .into_owned();
             app.runner
-                .enqueue_in_group(path, None, group.clone())
+                .enqueue_in_group_with_style(path, None, group.clone(), style)
                 .err()
                 .map(|e| format!("{name}: {e}"))
         })
@@ -170,12 +191,13 @@ struct MemoChoice {
 
 #[tauri::command]
 fn enqueue_voice_memos(app: State<App>, choices: Vec<MemoChoice>) -> Vec<String> {
+    let style = app.workspace.transcription_style();
     choices
         .into_iter()
         .filter_map(|choice| {
             let title = choice.title.clone();
             app.runner
-                .enqueue_titled(choice.path, Some(choice.title))
+                .enqueue_titled_with_style(choice.path, Some(choice.title), style)
                 .err()
                 .map(|e| format!("{title}: {e}"))
         })
@@ -205,11 +227,14 @@ fn cancel(app: State<App>, id: u64) {
 
 #[tauri::command]
 fn start_job(app: State<App>, id: u64) -> Result<(), String> {
+    if live_recording_active(&app) {
+        return Err("hãy dừng ghi âm trực tiếp trước khi bắt đầu chép lời".into());
+    }
     app.runner.start_job(id)
 }
 
 #[tauri::command]
-fn merge_jobs(app: State<App>, ids: [u64; 2]) -> Result<u64, String> {
+fn merge_jobs(app: State<App>, ids: Vec<u64>) -> Result<u64, String> {
     app.runner.merge_sources(ids)
 }
 
@@ -230,6 +255,10 @@ fn start_live_recording(
     language: String,
     speaker_count: Option<u8>,
 ) -> Result<(), String> {
+    app.live_starting
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .map_err(|_| "đang chuẩn bị ghi âm trực tiếp".to_owned())?;
+    let _reservation = LiveStartReservation(&app.live_starting);
     if !matches!(language.as_str(), "auto" | "vi" | "en") {
         return Err("ngôn ngữ ghi âm không hợp lệ".into());
     }
@@ -237,8 +266,13 @@ fn start_live_recording(
         return Err("số người nói tối đa là 16".into());
     }
     let jobs = app.runner.jobs();
-    if jobs.iter().any(|job| job.state.is_active()) {
-        return Err("hãy hoàn tất các việc đang chờ trước khi ghi âm trực tiếp để tránh nạp hai model cùng lúc".into());
+    let running = jobs
+        .iter()
+        .any(|job| matches!(job.state, JobState::Running { .. }));
+    let queued_and_unpaused =
+        !app.runner.is_paused() && jobs.iter().any(|job| matches!(job.state, JobState::Queued));
+    if running || queued_and_unpaused {
+        return Err("hãy tạm dừng hoặc chờ hàng đợi trước khi ghi âm trực tiếp".into());
     }
     let mut recorder = app.live_recorder.lock().unwrap_or_else(|e| e.into_inner());
     if recorder.is_some() {
@@ -255,7 +289,11 @@ fn start_live_recording(
         .unwrap_or_default()
         .as_nanos();
     let path = app.recordings_dir.join(format!("ghi-am-{stamp}.wav"));
-    let prompt = transcriber::glossary_prompt(&app.workspace.glossary());
+    let transcription_style = app.workspace.transcription_style();
+    let prompt = transcriber::transcription_prompt(
+        transcription_style,
+        transcriber::glossary_prompt(&app.workspace.glossary()),
+    );
     let model_id = app.runner.default_model();
     let profile = app.workspace.resource_profile();
     let models = app.models.clone();
@@ -281,6 +319,9 @@ fn start_live_recording(
     *app.live_speaker_count
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = speaker_count;
+    *app.live_transcription_style
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = transcription_style;
     Ok(())
 }
 
@@ -304,6 +345,10 @@ fn stop_live_recording(app: State<App>) -> Result<LiveRecordingResult, String> {
         .clone();
     let speaker_count = *app
         .live_speaker_count
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let transcription_style = *app
+        .live_transcription_style
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let mut speaker_warning = None;
@@ -348,6 +393,7 @@ fn stop_live_recording(app: State<App>) -> Result<LiveRecordingResult, String> {
             recording_type,
             Some(language),
             speaker_count,
+            transcription_style,
         )
         .map_err(|e| e.to_string())?;
     app.runner.start_job(job_id)?;
@@ -380,8 +426,12 @@ fn clear_queue(app: State<App>) -> Vec<u64> {
 }
 
 #[tauri::command]
-fn set_paused(app: State<App>, paused: bool) {
+fn set_paused(app: State<App>, paused: bool) -> Result<(), String> {
+    if !paused && live_recording_active(&app) {
+        return Err("hãy dừng ghi âm trực tiếp trước khi tiếp tục hàng đợi".into());
+    }
     app.runner.set_paused(paused);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1133,6 +1183,7 @@ struct LocalModelView {
 struct LocalModelsView {
     selected: String,
     resource_profile: ResourceProfile,
+    transcription_style: TranscriptionStyle,
     system: SystemInfo,
     models: Vec<LocalModelView>,
 }
@@ -1166,6 +1217,7 @@ fn local_models_view(app: &App) -> LocalModelsView {
     LocalModelsView {
         selected,
         resource_profile: app.workspace.resource_profile(),
+        transcription_style: app.workspace.transcription_style(),
         system,
         models,
     }
@@ -1254,6 +1306,15 @@ fn set_resource_profile(
     Ok(local_models_view(&app))
 }
 
+#[tauri::command]
+fn set_transcription_style(
+    app: State<App>,
+    style: TranscriptionStyle,
+) -> Result<LocalModelsView, String> {
+    app.workspace.set_transcription_style(style)?;
+    Ok(local_models_view(&app))
+}
+
 /// Keeps the machine awake while there is work, or a long job dies when the lid timer fires.
 #[derive(Default)]
 struct KeepAwake(Mutex<Option<Child>>);
@@ -1316,8 +1377,11 @@ fn main() {
                     output: output_dir.clone(),
                 },
                 selected_model,
-                move |model_id, language| {
-                    let prompt = transcriber::glossary_prompt(&load_ws.glossary());
+                move |model_id, language, style| {
+                    let prompt = transcriber::transcription_prompt(
+                        style,
+                        transcriber::glossary_prompt(&load_ws.glossary()),
+                    );
                     load_store.load_with_language(
                         model_id,
                         load_ws.resource_profile(),
@@ -1341,6 +1405,8 @@ fn main() {
                 live_recording_type: Mutex::new(asr_core::RecordingType::Meeting),
                 live_recording_language: Mutex::new("auto".into()),
                 live_speaker_count: Mutex::new(Some(0)),
+                live_transcription_style: Mutex::new(TranscriptionStyle::default()),
+                live_starting: AtomicBool::new(false),
                 recordings_dir,
             });
             Ok(())
@@ -1374,6 +1440,7 @@ fn main() {
             select_local_model,
             delete_local_model,
             set_resource_profile,
+            set_transcription_style,
             list_voice_memos,
             enqueue_voice_memos,
             open_full_disk_settings,

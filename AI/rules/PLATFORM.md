@@ -8,6 +8,7 @@
 - Dùng quy tắc đặt tên của `output` và `transcript` để giữ các tệp chép lời đã có khi xuất thêm bản mới.
 - Khi thay model chép lời, kiểm tra hành vi resume. Checkpoint hiện nhận diện file nguồn bằng kích thước và thời điểm sửa. Một job tiếp tục sau khi đổi model cần giữ cùng model từ đầu hoặc chạy lại các khúc đã chép bằng model khác.
 - Mốc giờ trong bản chép lời và bảng biên bản phục vụ nghe lại. Cấu hình mặc định lấy mốc đoạn từ vùng tiếng nói do VAD phát hiện.
+- Kiểu chép lời mặc định gồm Standard, Verbatim, Clean & Readable, Unclear Audio, Interview / Q&A, Customer Support Call, Technical, Legal, Medical, Financial và Bilingual. Cấu hình lưu trong `asr.json` và được snapshot vào mỗi job mới; prompt context chạy cùng engine local, không gửi audio ra mạng. Retry và rerun giữ kiểu của job.
 
 ## Tóm tắt và tích hợp AI
 

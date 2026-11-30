@@ -36,4 +36,6 @@ Các từ dùng trong code và khi bàn về ASR Studio.
 
 **Summary profile (profile tóm tắt)**: cấu trúc nội dung đầu ra phù hợp với loại buổi ghi, như quyết định và việc cần làm cho Meeting hoặc insight và trích dẫn cho Interview. Khác với **SummaryStyle**, vốn chỉ định văn phong diễn đạt.
 
-**Merged recording (bản ghi ghép)**: audio mới được tạo bằng cách nối theo thứ tự hai file nguồn liên quan. Hai file nguồn được giữ nguyên.
+**Transcription style (kiểu chép lời)**: prompt context cục bộ hướng engine ASR chú ý tới ngữ cảnh và từ vựng, như y tế, pháp lý hoặc song ngữ. Khác với profile tóm tắt; không gửi audio tới dịch vụ AI đám mây.
+
+**Merged recording (bản ghi ghép)**: audio mới được tạo bằng cách nối theo thứ tự từ 2 đến 5 file nguồn liên quan. Các file nguồn được giữ nguyên.

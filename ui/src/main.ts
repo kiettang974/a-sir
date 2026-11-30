@@ -47,6 +47,7 @@ type Job = {
   recordingType?: "meeting" | "interview" | "selfNote" | "lecture" | null;
   language?: "auto" | "vi" | "en" | null;
   speakerCount?: number | null;
+  transcriptionStyle?: "standard" | "verbatim" | "cleanReadable" | "unclearAudio" | "interviewQa" | "customerSupportCall" | "technical" | "legal" | "medical" | "financial" | "bilingual";
   state: JobState;
 };
 type Recording = {
@@ -88,6 +89,7 @@ let searchingQueue = false;
 let queueSearchQuery = "";
 const collapsedGroups = new Set<string>();
 let mergeSelection: number[] = [];
+const MAX_MERGE_SELECTION = 5;
 let selectedGroup: string | null = null;
 let openColorGroup: string | null = null;
 
@@ -143,10 +145,12 @@ let view: "reader" | "memos" | "settings" | "note" | "aiClean" | "diagram" | "li
 let liveRecording = false;
 let liveRecordingType: "meeting" | "interview" | "selfNote" | "lecture" = "meeting";
 let liveLanguage: "auto" | "vi" | "en" = "auto";
-let liveSpeakerCount = 0;
+let liveSpeakerCount: number | null = 0;
 let liveStarting = false;
 let liveOperationText = "";
 let livePreview = "";
+let liveStartedAt = 0;
+let liveClock: ReturnType<typeof setInterval> | undefined;
 let readerTab: "transcript" | "context" = "transcript";
 let pendingSettingsTab: "speech" | "ai" | "minutes" | "glossary" | "storage" | "update" | undefined;
 let memos: MemoList | null = null;
@@ -200,6 +204,10 @@ async function rerunJob(id: number) {
 }
 
 async function runJobAction(job: Job) {
+  if (liveRecording || liveStarting) {
+    await message("Hãy dừng ghi âm trực tiếp trước khi bắt đầu chép lời.", { title: "Đang ghi âm", kind: "info" });
+    return;
+  }
   try {
     if (job.state.kind === "queued") {
       await invoke("start_job", { id: job.id });
@@ -220,8 +228,9 @@ async function runJobAction(job: Job) {
 
 function toggleMergeSelection(id: number, selectedForMerge: boolean) {
   if (selectedForMerge) {
-    if (mergeSelection.length >= 2) {
-      void message("Bạn chỉ có thể chọn hai file để ghép.", { title: "Đã đủ hai file", kind: "info" });
+    if (mergeSelection.length >= MAX_MERGE_SELECTION) {
+      void message("Bạn chỉ có thể chọn tối đa 5 file để ghép.", { title: "Đã đủ 5 file", kind: "info" });
+      refreshQueueOnly();
       return;
     }
     mergeSelection = [...mergeSelection, id];
@@ -232,7 +241,7 @@ function toggleMergeSelection(id: number, selectedForMerge: boolean) {
 }
 
 async function mergeSelectedRecords() {
-  if (mergeSelection.length !== 2) return;
+  if (mergeSelection.length < 2 || mergeSelection.length > MAX_MERGE_SELECTION) return;
   try {
     const id = await invoke<number>("merge_jobs", { ids: mergeSelection });
     mergeSelection = [];
@@ -257,7 +266,7 @@ function jobRow(job: Job): HTMLElement {
       },
     },
     el("span", { className: "job-name", textContent: jobName(job) }),
-    el("span", { className: "job-status", textContent: jobStatusLine(job) }),
+    el("span", { className: `job-status status-${state.kind}`, textContent: jobStatusLine(job) }),
     state.kind === "running"
       ? progressBar(state.percent)
       : null,
@@ -276,43 +285,10 @@ function jobRow(job: Job): HTMLElement {
   }
 
   const summaryId = `job-actions-${job.id}`;
-  const groupFields = groups.length === 0 ? [] : [
-    el(
-      "form",
-      {
-        className: "job-group-form",
-        onsubmit: async (event) => {
-          event.preventDefault();
-          moveButton.disabled = true;
-          if (await moveJobToGroup(job.id, groupSelect.value || null)) {
-            menu.open = false;
-            const focusTarget = document.getElementById(summaryId) ?? document.getElementById("queue-add");
-            if (document.activeElement === document.body || menu.contains(document.activeElement)) {
-              focusTarget?.focus({ preventScroll: true });
-            }
-          } else {
-            moveButton.disabled = false;
-          }
-        },
-      },
-      el("label", { className: "field-label", htmlFor: `job-group-${job.id}`, textContent: "Chuyển nhóm" }),
-    ),
-  ];
-  const groupSelect = el("select", {
-    className: "field",
-    id: `job-group-${job.id}`,
-    onchange: () => { moveButton.disabled = groupSelect.value === (job.group ?? ""); },
-  }, ...["", ...groups].map((group) => el("option", {
-    value: group,
-    textContent: group || "Chưa phân nhóm",
-    selected: group === (job.group ?? ""),
-  })));
-  const moveButton = el("button", { type: "submit", className: "btn-ghost", textContent: "Chuyển", disabled: true });
-  groupFields[0]?.append(groupSelect, moveButton);
   const menu = overflowMenu(`Thao tác cho ${jobName(job)}`, menuItems.map(({ run, ...item }) => ({
     ...item,
     onClick: run,
-  })), ...groupFields);
+  })));
   menu.classList.add("job-menu-wrap");
   const summary = menu.querySelector("summary")!;
   summary.id = summaryId;
@@ -340,6 +316,7 @@ function jobRow(job: Job): HTMLElement {
       el("input", {
         type: "checkbox",
         checked: mergeSelection.includes(job.id),
+        disabled: state.kind === "running",
         ariaLabel: `Chọn ${jobName(job)} để ghép`,
         onchange: (e: Event) => toggleMergeSelection(job.id, (e.target as HTMLInputElement).checked),
       }),
@@ -351,14 +328,15 @@ function jobRow(job: Job): HTMLElement {
       { className: "job-actions" },
       el("button", {
         type: "button",
-        className: `job-transcribe-btn${state.kind === "running" ? " stop" : ""}`,
-        textContent: state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại",
+        className: `job-transcribe-btn icon-btn${state.kind === "running" ? " stop danger" : ""}`,
+        title: `${state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại"} · ${jobName(job)}`,
         ariaLabel: `${state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại"} ${jobName(job)}`,
+        disabled: (liveRecording || liveStarting) && state.kind !== "running",
         onclick: (event: Event) => {
           event.stopPropagation();
           runJobAction(job);
         },
-      }),
+      }, icon(state.kind === "running" ? "stop" : state.kind === "queued" ? "play" : "sync", 13)),
     ),
     menu,
   );
@@ -778,7 +756,8 @@ function queuePane(): HTMLElement {
           "Thêm file",
         ),
       ),
-      el("button", { className: "btn-ghost", textContent: "Ghi âm trực tiếp", onclick: () => { view = "liveRecording"; livePreview = ""; render(); } }),
+      el("div", { className: "queue-tools", ariaLabel: "Công cụ danh sách bản ghi" },
+      el("button", { className: "icon-btn", title: "Ghi âm trực tiếp", ariaLabel: "Ghi âm trực tiếp", onclick: () => { view = "liveRecording"; livePreview = ""; render(); } }, icon("mic", 13)),
       el(
         "button",
         {
@@ -794,7 +773,7 @@ function queuePane(): HTMLElement {
             if (searchingQueue) document.getElementById("queue-search")?.focus();
           },
         },
-        icon("search", 15),
+        icon("search", 13),
       ),
       el(
         "button",
@@ -811,25 +790,27 @@ function queuePane(): HTMLElement {
             if (creatingGroup) document.getElementById("new-group-name")?.focus();
           },
         },
-        icon("folderPlus", 15),
+        icon("folderPlus", 13),
       ),
-      mergeSelection.length === 2
+      mergeSelection.length >= 2
         ? el("button", {
             className: "btn-ghost queue-merge-action",
-            textContent: "Ghép 2 file",
+            title: `Ghép ${mergeSelection.length} file đã chọn`,
+            ariaLabel: `Ghép ${mergeSelection.length} file đã chọn (tối đa 5)`,
             onclick: mergeSelectedRecords,
-          })
+          }, icon("merge", 14), el("span", { className: "merge-count", textContent: `${mergeSelection.length}/5` }))
         : null,
       busy || (paused && jobs.some((j) => j.state.kind === "queued" || j.state.kind === "running"))
         ? el(
             "button",
             {
               className: "icon-btn",
-              title: paused ? "Bắt đầu chép lời" : "Tạm dừng",
-              ariaLabel: paused ? "Bắt đầu chép lời trong hàng chờ" : "Tạm dừng hàng chờ",
+              title: liveRecording || liveStarting ? "Dừng ghi âm trước khi tiếp tục hàng đợi" : paused ? "Bắt đầu chép lời" : "Tạm dừng",
+              ariaLabel: liveRecording || liveStarting ? "Dừng ghi âm trước khi tiếp tục hàng đợi" : paused ? "Bắt đầu chép lời trong hàng chờ" : "Tạm dừng hàng chờ",
+              disabled: (liveRecording || liveStarting) && paused,
               onclick: () => invoke("set_paused", { paused: !paused }),
             },
-            icon(paused ? "play" : "pause", 15),
+            icon(paused ? "play" : "pause", 13),
           )
         : null,
       hasRemovable
@@ -841,9 +822,10 @@ function queuePane(): HTMLElement {
               ariaLabel: "Dọn danh sách bản ghi",
               onclick: clearQueue,
             },
-            icon("trash", 15),
+            icon("trash", 13),
           )
         : null,
+      ),
     ),
     searchingQueue && searchInput
       ? el(
@@ -1520,15 +1502,52 @@ function rightPane(): HTMLElement {
       ["selfNote", "Ghi chú cá nhân", "Ý chính và việc cần nhớ"],
       ["lecture", "Bài giảng", "Chủ đề, khái niệm và điểm cần ôn"],
     ] as const;
-    const speakerCountOptions: [number, string][] = [[0, "Tự nhận diện số người"], ...Array.from({ length: 8 }, (_, i): [number, string] => [i + 1, `${i + 1} người`])];
+    const speakerCountOptions: [number | null, string][] = [[null, "Không tách người nói"], [0, "Tự nhận diện số người"], ...Array.from({ length: 8 }, (_, i): [number, string] => [i + 1, `${i + 1} người`])];
+    const runningJob = busy || jobs.some((job) => job.state.kind === "running");
+    const queuedJob = jobs.some((job) => job.state.kind === "queued");
+    const blockedReason = runningJob
+      ? "Hàng đợi đang chép lời. Hãy đợi xong hoặc tạm dừng trước khi ghi âm."
+      : queuedJob && !paused
+        ? "Hàng đợi đang bật. Hãy tạm dừng hàng đợi trước khi ghi âm."
+        : "";
+    const cannotStart = !liveRecording && Boolean(blockedReason);
     return el("section", { className: "live-recording" },
-      el("header", { className: "pane-header" }, el("button", { className: "btn-ghost", textContent: "← Quay lại", onclick: () => { view = "reader"; render(); } }), el("h1", { textContent: "Ghi âm trực tiếp" })),
-      !liveRecording ? el("label", { className: "live-language-field" }, el("span", { textContent: "Ngôn ngữ" }), el("select", { className: "field", value: liveLanguage, onchange: (event: Event) => { liveLanguage = (event.target as HTMLSelectElement).value as typeof liveLanguage; } }, ...[["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "English"]].map(([value, label]) => el("option", { value, textContent: label, selected: value === liveLanguage })))) : null,
-      !liveRecording ? el("label", { className: "live-language-field" }, el("span", { textContent: "Tách người nói sau khi dừng" }), el("select", { className: "field", value: String(liveSpeakerCount), onchange: (event: Event) => { liveSpeakerCount = Number((event.target as HTMLSelectElement).value); } }, ...speakerCountOptions.map(([value, label]) => el("option", { value: String(value), textContent: label, selected: value === liveSpeakerCount })))) : null,
-      !liveRecording ? el("div", { className: "live-profiles" }, el("h2", { textContent: "Bạn đang ghi âm gì?" }), ...profiles.map(([id, label, description]) => el("button", { className: `live-profile${liveRecordingType === id ? " selected" : ""}`, onclick: () => { liveRecordingType = id; render(); } }, el("strong", { textContent: label }), el("span", { textContent: description })))) : null,
-      liveRecording ? el("p", { className: "live-state", role: "status", textContent: "Đang ghi âm · Bản chép xem trước" }) : el("p", { textContent: liveStarting ? liveOperationText : "Chọn loại bản ghi rồi bấm bắt đầu. Âm thanh được lưu trên máy này." }),
-      el("div", { className: "live-preview", role: "log", textContent: livePreview || "Bản chép tạm thời sẽ hiện ở đây sau khi Whisper xử lý đoạn đầu tiên." }),
-      el("button", { className: liveRecording ? "btn-danger" : "btn-primary", disabled: liveStarting || (!liveRecording && (busy || jobs.some(j => j.state.kind === "queued" || j.state.kind === "running"))), textContent: liveRecording ? "Dừng ghi âm và chép lời" : liveStarting ? "Đang chuẩn bị…" : "Bắt đầu ghi âm", onclick: () => void toggleLiveRecording() }),
+      el("header", { className: "live-header" },
+        el("button", { className: "live-back icon-btn", ariaLabel: "Quay lại", title: "Quay lại", textContent: "←", disabled: liveRecording || liveStarting, onclick: () => { view = "reader"; render(); } }),
+        el("h1", { textContent: "Ghi âm trực tiếp" }),
+        liveRecording ? el("div", { className: "live-header-status" },
+          el("span", { className: "live-state", role: "status" }, el("span", { className: "live-recording-dot" }), "Đang ghi âm"),
+          el("time", { className: "live-timer", id: "live-elapsed", textContent: formatLiveTime() }),
+        ) : null,
+      ),
+      !liveRecording ? el("div", { className: "live-settings" },
+        el("label", { className: "live-language-field" }, el("span", { className: "field-label", textContent: "Ngôn ngữ" }), el("select", { className: "field", value: liveLanguage, onchange: (event: Event) => { liveLanguage = (event.target as HTMLSelectElement).value as typeof liveLanguage; } }, ...[["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "English"]].map(([value, label]) => el("option", { value, textContent: label, selected: value === liveLanguage })))),
+        el("label", { className: "live-language-field" }, el("span", { className: "field-label", textContent: "Người nói sau khi dừng" }), el("select", { className: "field", value: liveSpeakerCount === null ? "none" : String(liveSpeakerCount), onchange: (event: Event) => { const value = (event.target as HTMLSelectElement).value; liveSpeakerCount = value === "none" ? null : Number(value); } }, ...speakerCountOptions.map(([value, label]) => el("option", { value: value === null ? "none" : String(value), textContent: label, selected: value === liveSpeakerCount })))),
+      ) : null,
+      !liveRecording ? el("section", { className: "live-profiles", ariaLabel: "Chọn profile tóm tắt" },
+        el("div", { className: "live-section-heading" }, el("h2", { id: "live-profile-heading", textContent: "Bạn đang ghi âm gì?" })),
+        el("div", { className: "live-profile-grid" }, ...profiles.map(([id, label, description]) => el("button", {
+          type: "button",
+          className: `live-profile${liveRecordingType === id ? " selected" : ""}`,
+          ariaPressed: String(liveRecordingType === id),
+          onclick: () => { liveRecordingType = id; render(); },
+        }, el("strong", { textContent: label }), el("span", { textContent: description }), liveRecordingType === id ? el("span", { className: "live-profile-selected", textContent: "Đang chọn" }) : null))),
+      ) : null,
+      el("section", { className: `live-transcript${liveRecording ? " is-recording" : ""}`, ariaLabel: "Bản chép tạm thời" },
+        el("div", { className: "live-transcript-heading" },
+          el("h2", { id: "live-transcript-heading", textContent: "Bản chép tạm thời" }),
+          !liveRecording ? el("time", { className: "live-timer", textContent: "00:00" }) : null,
+        ),
+        el("div", { className: `live-preview${livePreview ? " has-text" : ""}`, role: "log", ariaLive: "polite", textContent: livePreview || (liveRecording ? "Đang chờ đoạn chép lời đầu tiên…" : "Nhấn ghi âm để bắt đầu chép lời theo thời gian thực.") }),
+        liveRecording ? el("div", { className: "live-audio-status" },
+          el("div", { className: "live-audio-indicator" }, icon("mic", 15), el("span", { className: "live-wave", ariaHidden: "true" }, ...Array.from({ length: 5 }, (_, i) => el("i", { className: `wave-bar wave-bar-${i + 1}` }))), el("span", { textContent: "Đang nhận âm thanh" })),
+          el("span", { className: "live-audio-format", textContent: "16 kHz · WAV" }),
+        ) : null,
+      ),
+      el("div", { className: "live-action-row" },
+        el("button", { className: liveRecording ? "btn-danger" : "btn-primary", disabled: liveStarting || cannotStart, onclick: () => void toggleLiveRecording() }, icon(liveRecording ? "stop" : "mic", 16), liveRecording ? "Dừng ghi âm và chép lời" : liveStarting ? "Đang chuẩn bị ghi âm…" : "Bắt đầu ghi âm"),
+        liveStarting ? el("p", { className: "live-operation", role: "status", textContent: liveOperationText || "Đang chuẩn bị ghi âm…" }) : cannotStart ? el("p", { className: "live-operation", role: "status", textContent: blockedReason }) : null,
+      ),
     );
   }
   if (view === "memos") return memosPane();
@@ -1620,15 +1639,22 @@ async function toggleLiveRecording() {
   try {
     if (!liveRecording) {
       liveStarting = true;
-      liveOperationText = liveSpeakerCount === 0 ? "Đang tải model tách người nói…" : liveSpeakerCount > 0 ? "Đang tải model tách người nói…" : "Đang nạp Whisper…";
+      liveOperationText = liveSpeakerCount === null ? "Đang nạp Whisper…" : "Đang tải model tách người nói…";
       render();
       await invoke("start_live_recording", { recordingType: liveRecordingType, language: liveLanguage, speakerCount: liveSpeakerCount });
       liveRecording = true;
+      liveStartedAt = Date.now();
+      liveClock = setInterval(() => {
+        const timer = document.getElementById("live-elapsed");
+        if (timer) timer.textContent = formatLiveTime();
+      }, 1000);
       liveStarting = false;
     } else {
       liveRecording = false;
+      clearInterval(liveClock);
+      liveClock = undefined;
       liveStarting = true;
-      liveOperationText = "Đang hoàn tất ghi âm và tách người nói…";
+      liveOperationText = liveSpeakerCount === null ? "Đang hoàn tất ghi âm…" : "Đang hoàn tất ghi âm và tách người nói…";
       render();
       const result = await invoke<{ jobId: number; speakerWarning: string | null }>("stop_live_recording");
       selected = result.jobId;
@@ -1637,12 +1663,19 @@ async function toggleLiveRecording() {
     }
   } catch (error) {
     liveRecording = false;
+    clearInterval(liveClock);
+    liveClock = undefined;
     await message(String(error), { title: "Ghi âm trực tiếp", kind: "error" });
   } finally {
     liveStarting = false;
     liveOperationText = "";
   }
   render();
+}
+
+function formatLiveTime(): string {
+  const totalSeconds = Math.max(0, Math.floor((Date.now() - liveStartedAt) / 1000));
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
 function render() {

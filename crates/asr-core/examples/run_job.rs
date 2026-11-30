@@ -18,7 +18,7 @@ fn main() {
             output: work.join("out"),
         },
         DEFAULT_MODEL_ID.to_owned(),
-        move |id, language| {
+        move |id, language, _style| {
             store.load_with_language(id, ResourceProfile::default(), None, language)
         },
         move |queue: &Queue| {

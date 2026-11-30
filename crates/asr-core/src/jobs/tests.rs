@@ -75,15 +75,18 @@ impl Rig {
             data: dir.path().join("data"),
             output: dir.path().join("out"),
         };
-        let runner = JobRunner::start(
-            paths,
-            crate::models::DEFAULT_MODEL_ID.to_owned(),
-            move |_model_id, _language| Ok(Box::new(engine.clone()) as Box<dyn Transcriber>),
-            move |queue: &Queue| {
-                tx.lock().unwrap().send(queue.jobs.to_vec()).ok();
-            },
-        )
-        .unwrap();
+        let runner =
+            JobRunner::start(
+                paths,
+                crate::models::DEFAULT_MODEL_ID.to_owned(),
+                move |_model_id, _language, _style| {
+                    Ok(Box::new(engine.clone()) as Box<dyn Transcriber>)
+                },
+                move |queue: &Queue| {
+                    tx.lock().unwrap().send(queue.jobs.to_vec()).ok();
+                },
+            )
+            .unwrap();
         Self {
             runner,
             fake,
@@ -165,8 +168,7 @@ fn merging_two_finished_jobs_keeps_sources_and_creates_a_waiting_job() {
     rig.wait_state(first, "first source", is_done);
     let second = rig.runner.enqueue(rig.wav("part-b.wav", 2)).unwrap();
     rig.wait_state(second, "second source", is_done);
-
-    let merged = rig.runner.merge_sources([first, second]).unwrap();
+    let merged = rig.runner.merge_sources(vec![first, second]).unwrap();
     let job = rig
         .runner
         .jobs()
@@ -261,7 +263,7 @@ fn the_engine_is_released_when_the_queue_empties_and_loaded_again_for_new_work()
             output: dir.path().join("out"),
         },
         crate::models::DEFAULT_MODEL_ID.to_owned(),
-        move |_model_id, _language| {
+        move |_model_id, _language, _style| {
             live_in.fetch_add(1, Ordering::SeqCst);
             loads_in.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(Counted {
@@ -307,7 +309,7 @@ fn several_queued_jobs_share_one_loaded_engine() {
             output: dir.path().join("out"),
         },
         crate::models::DEFAULT_MODEL_ID.to_owned(),
-        move |_model_id, _language| {
+        move |_model_id, _language, _style| {
             live_in.fetch_add(1, Ordering::SeqCst);
             loads_in.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(Counted {
@@ -425,6 +427,7 @@ fn restarting_requeues_a_job_left_running() {
         recording_type: None,
         language: None,
         speaker_count: None,
+        transcription_style: Default::default(),
         state: JobState::Running {
             percent: 40,
             eta_s: Some(9),
@@ -455,6 +458,7 @@ fn live_recording_metadata_is_persisted_on_its_job() {
             RecordingType::Interview,
             Some("en".into()),
             Some(3),
+            Default::default(),
         )
         .unwrap();
     let job = rig
@@ -666,7 +670,7 @@ fn resuming_a_checkpointed_job_keeps_its_original_model_and_new_jobs_use_the_new
             output: dir.path().join("out"),
         },
         "whisper-large-v3-turbo".to_owned(),
-        move |model_id, _language| {
+        move |model_id, _language, _style| {
             loaded_in.lock().unwrap().push(model_id.to_owned());
             Ok(Box::new(fake_in.clone()) as Box<dyn Transcriber>)
         },

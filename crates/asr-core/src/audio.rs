@@ -155,11 +155,11 @@ pub fn decode_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, String> 
         .or_else(|error| decode_with_afconvert_to_pcm16(source, dest).ok_or(error))
 }
 
-/// Decodes two source files to a single 16 kHz mono PCM WAV, preserving their order.
+/// Decodes two to five source files to a single 16 kHz mono PCM WAV, preserving their order.
 /// The destination is written atomically and must not already exist.
 pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
-    if sources.len() != 2 {
-        return Err("chọn đúng hai file để ghép".into());
+    if !(2..=5).contains(&sources.len()) {
+        return Err("chọn từ 2 đến 5 file để ghép".into());
     }
     if dest.exists() {
         return Err("file audio ghép đã tồn tại".into());
@@ -179,7 +179,7 @@ pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
     }
     let data_bytes = samples.saturating_mul(2);
     if data_bytes > u64::from(u32::MAX) - 36 {
-        return Err("hai file ghép vượt giới hạn dung lượng WAV tiêu chuẩn".into());
+        return Err("các file ghép vượt giới hạn dung lượng WAV tiêu chuẩn".into());
     }
 
     let output = tempfile::NamedTempFile::new_in(parent)

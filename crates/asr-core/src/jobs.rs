@@ -12,7 +12,9 @@ use std::time::{Instant, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::output::{candidates, save_atomic};
-use crate::transcriber::{Control, SAMPLE_RATE, Segment, TranscribeError, Transcriber};
+use crate::transcriber::{
+    Control, SAMPLE_RATE, Segment, TranscribeError, Transcriber, TranscriptionStyle,
+};
 use crate::transcript::{Transcript, companion_paths};
 use crate::{audio, output};
 
@@ -74,6 +76,8 @@ pub struct Job {
     /// `None` disables diarization, `Some(0)` chooses the speaker count automatically.
     #[serde(default)]
     pub speaker_count: Option<u8>,
+    #[serde(default)]
+    pub transcription_style: TranscriptionStyle,
     pub state: JobState,
 }
 
@@ -139,6 +143,8 @@ struct Checkpoint {
     fingerprint: String,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    transcription_style: TranscriptionStyle,
     chunks: Vec<(usize, usize)>,
     done: Vec<Vec<Segment>>,
 }
@@ -233,7 +239,13 @@ impl JobRunner {
         on_change: C,
     ) -> std::io::Result<Self>
     where
-        L: Fn(&str, Option<&str>) -> Result<Box<dyn Transcriber>, TranscribeError> + Send + 'static,
+        L: Fn(
+                &str,
+                Option<&str>,
+                TranscriptionStyle,
+            ) -> Result<Box<dyn Transcriber>, TranscribeError>
+            + Send
+            + 'static,
         C: Fn(&Queue) + Send + Sync + 'static,
     {
         fs::create_dir_all(&paths.data)?;
@@ -421,19 +433,23 @@ impl JobRunner {
         Ok(())
     }
 
-    /// Creates a new retained WAV from two non-running source jobs and queues it.
-    pub fn merge_sources(&self, ids: [u64; 2]) -> Result<u64, String> {
-        if ids[0] == ids[1] {
-            return Err("chọn hai bản ghi khác nhau để ghép".into());
+    /// Creates a new retained WAV from two to five non-running source jobs and queues it.
+    pub fn merge_sources(&self, ids: Vec<u64>) -> Result<u64, String> {
+        if !(2..=5).contains(&ids.len()) {
+            return Err("chọn từ 2 đến 5 bản ghi để ghép".into());
         }
-        let (sources, title) = {
+        let mut unique_ids = std::collections::HashSet::with_capacity(ids.len());
+        if ids.iter().any(|id| !unique_ids.insert(*id)) {
+            return Err("không chọn trùng bản ghi để ghép".into());
+        }
+        let (sources, title, transcription_style) = {
             let state = self.shared.lock();
-            let mut selected = Vec::with_capacity(2);
-            for id in ids {
+            let mut selected = Vec::with_capacity(ids.len());
+            for id in &ids {
                 let job = state
                     .jobs
                     .iter()
-                    .find(|job| job.id == id)
+                    .find(|job| job.id == *id)
                     .ok_or_else(|| "không tìm thấy bản ghi được chọn".to_owned())?;
                 if matches!(job.state, JobState::Running { .. }) {
                     return Err("hãy dừng chép lời trước khi ghép file".into());
@@ -460,7 +476,13 @@ impl JobRunner {
                 })
                 .collect::<Vec<_>>()
                 .join(" + ");
-            (selected, title)
+            let style = state
+                .jobs
+                .iter()
+                .find(|job| job.id == ids[0])
+                .map(|job| job.transcription_style)
+                .unwrap_or_default();
+            (selected, title, style)
         };
         let merged_dir = self.shared.paths.data.join("merged");
         fs::create_dir_all(&merged_dir)
@@ -497,6 +519,7 @@ impl JobRunner {
             recording_type: None,
             language: None,
             speaker_count: None,
+            transcription_style,
             state: JobState::Queued,
         });
         state.paused = true;
@@ -516,6 +539,15 @@ impl JobRunner {
         self.enqueue_in_group(source, title, None)
     }
 
+    pub fn enqueue_titled_with_style(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        transcription_style: TranscriptionStyle,
+    ) -> Result<u64, Rejected> {
+        self.enqueue_in_group_with_style(source, title, None, transcription_style)
+    }
+
     pub fn enqueue_recording(
         &self,
         source: PathBuf,
@@ -523,8 +555,9 @@ impl JobRunner {
         kind: RecordingType,
         language: Option<String>,
         speaker_count: Option<u8>,
+        transcription_style: TranscriptionStyle,
     ) -> Result<u64, Rejected> {
-        let id = self.enqueue_titled(source, title)?;
+        let id = self.enqueue_titled_with_style(source, title, transcription_style)?;
         let mut state = self.shared.lock();
         if let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) {
             job.recording_type = Some(kind);
@@ -540,6 +573,16 @@ impl JobRunner {
         source: PathBuf,
         title: Option<String>,
         group: Option<String>,
+    ) -> Result<u64, Rejected> {
+        self.enqueue_in_group_with_style(source, title, group, TranscriptionStyle::default())
+    }
+
+    pub fn enqueue_in_group_with_style(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        group: Option<String>,
+        transcription_style: TranscriptionStyle,
     ) -> Result<u64, Rejected> {
         if !audio::is_supported(&source) {
             return Err(Rejected::Unsupported);
@@ -573,6 +616,7 @@ impl JobRunner {
             recording_type: None,
             language: None,
             speaker_count: None,
+            transcription_style,
             state: JobState::Queued,
         });
         // Each upload requires an explicit start, even if a previous batch was running.
@@ -647,7 +691,7 @@ impl JobRunner {
     /// Enqueues a fresh job for the same recording using the current default model,
     /// keeping the previous job and its transcript files intact for comparison.
     pub fn rerun(&self, id: u64) -> Result<u64, Rejected> {
-        let (source, title, group, recording_type, language, speaker_count) = {
+        let (source, title, group, recording_type, language, speaker_count, transcription_style) = {
             let state = self.shared.lock();
             let Some(job) = state.jobs.iter().find(|j| j.id == id) else {
                 return Err(Rejected::Unsupported);
@@ -659,9 +703,10 @@ impl JobRunner {
                 job.recording_type,
                 job.language.clone(),
                 job.speaker_count,
+                job.transcription_style,
             )
         };
-        let new_id = self.enqueue_in_group(source, title, group)?;
+        let new_id = self.enqueue_in_group_with_style(source, title, group, transcription_style)?;
         let mut state = self.shared.lock();
         if let Some(job) = state.jobs.iter_mut().find(|j| j.id == new_id) {
             job.recording_type = recording_type;
@@ -709,9 +754,15 @@ impl JobRunner {
 
 fn run_worker<L>(shared: &Arc<Shared>, load: L)
 where
-    L: Fn(&str, Option<&str>) -> Result<Box<dyn Transcriber>, TranscribeError>,
+    L: Fn(&str, Option<&str>, TranscriptionStyle) -> Result<Box<dyn Transcriber>, TranscribeError>,
 {
-    let mut loaded: Option<(String, Option<String>, u64, Box<dyn Transcriber>)> = None;
+    let mut loaded: Option<(
+        String,
+        Option<String>,
+        TranscriptionStyle,
+        u64,
+        Box<dyn Transcriber>,
+    )> = None;
     loop {
         let job = {
             let mut state = shared.lock();
@@ -730,7 +781,8 @@ where
                         shared.publish(&state);
                         break job;
                     }
-                    Some(_) => {}
+                    // A paused queue must not keep a large ASR engine resident while idle.
+                    Some(_) => loaded = None,
                     // The model takes about 1.8 GB and reloads in about a second, so
                     // an idle app shouldn't hold on to it. A paused queue keeps it.
                     None => loaded = None,
@@ -743,26 +795,32 @@ where
             .as_deref()
             .unwrap_or(crate::models::DEFAULT_MODEL_ID);
         let job_language = job.language.clone();
+        let job_style = job.transcription_style;
         let revision = shared.engine_revision.load(Ordering::Acquire);
         if loaded
             .as_ref()
-            .is_some_and(|(id, language, loaded_revision, _)| {
-                id != job_model || *language != job_language || *loaded_revision != revision
+            .is_some_and(|(id, language, style, loaded_revision, _)| {
+                id != job_model
+                    || *language != job_language
+                    || *style != job_style
+                    || *loaded_revision != revision
             })
         {
             loaded = None;
         }
         let outcome = match &loaded {
             Some(_) => Ok(()),
-            None => load(job_model, job_language.as_deref())
-                .map(|e| loaded = Some((job_model.to_owned(), job_language, revision, e)))
+            None => load(job_model, job_language.as_deref(), job_style)
+                .map(|e| {
+                    loaded = Some((job_model.to_owned(), job_language, job_style, revision, e))
+                })
                 .map_err(|e| e.to_string()),
         }
         .and_then(|()| {
             shared.set_running_phase(job.id, JobPhase::PreparingAudio);
             process(
                 shared,
-                loaded.as_ref().expect("loaded above").3.as_ref(),
+                loaded.as_ref().expect("loaded above").4.as_ref(),
                 &job,
                 job_model,
             )
@@ -818,6 +876,7 @@ fn process(
                     .as_deref()
                     .unwrap_or(crate::models::DEFAULT_MODEL_ID)
                     == job_model
+                && c.transcription_style == job.transcription_style
         });
 
     // Reuse cached 16 kHz PCM16 on resume so pausing/restarting skips re-decoding long files.
@@ -840,6 +899,7 @@ fn process(
             Checkpoint {
                 fingerprint,
                 model: Some(job_model.to_owned()),
+                transcription_style: job.transcription_style,
                 chunks: plan_chunks(&pcm.silence_ends()?, pcm.len()),
                 done: Vec::new(),
             }

@@ -19,7 +19,7 @@ use crate::glossary::{self, Term};
 use crate::models;
 use crate::output::save_atomic;
 use crate::summary::{self, Draft, SummaryProfileMode};
-use crate::transcriber::ResourceProfile;
+use crate::transcriber::{ResourceProfile, TranscriptionStyle};
 
 pub const DEFAULT_PROFILE_ID: &str = "ba-open-kit";
 
@@ -74,6 +74,8 @@ struct AsrSettings {
     model_id: String,
     #[serde(default)]
     resource_profile: ResourceProfile,
+    #[serde(default)]
+    transcription_style: TranscriptionStyle,
 }
 
 fn default_model_id() -> String {
@@ -85,6 +87,7 @@ impl Default for AsrSettings {
         Self {
             model_id: default_model_id(),
             resource_profile: ResourceProfile::default(),
+            transcription_style: TranscriptionStyle::default(),
         }
     }
 }
@@ -423,6 +426,16 @@ impl Workspace {
     pub fn set_resource_profile(&self, profile: ResourceProfile) -> Result<(), String> {
         let mut settings = self.load_asr_settings();
         settings.resource_profile = profile;
+        self.save_asr_settings(&settings)
+    }
+
+    pub fn transcription_style(&self) -> TranscriptionStyle {
+        self.load_asr_settings().transcription_style
+    }
+
+    pub fn set_transcription_style(&self, style: TranscriptionStyle) -> Result<(), String> {
+        let mut settings = self.load_asr_settings();
+        settings.transcription_style = style;
         self.save_asr_settings(&settings)
     }
 

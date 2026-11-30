@@ -1426,7 +1426,7 @@ function invite(): HTMLElement {
       el("p", {
         textContent: jobs.length
           ? "Mở bản ghi để xem bản chép, nghe lại hoặc tạo biên bản."
-          : "Kéo file ghi âm vào cửa sổ hoặc chọn file MP3, M4A, WAV. A-Sir chép lời ngay trên máy.",
+          : "Thả file MP3, M4A hoặc WAV vào cửa sổ. A-Sir chép lời ngay trên máy.",
       }),
       el(
         "div",

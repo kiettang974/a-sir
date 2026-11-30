@@ -40,6 +40,8 @@ pub struct SummaryProfile {
     pub description: String,
     pub content: String,
     #[serde(default)]
+    pub builtin: bool,
+    #[serde(default)]
     pub source_file: Option<String>,
 }
 
@@ -141,10 +143,16 @@ impl Workspace {
     }
 
     pub fn summary_profiles(&self) -> ProfilesConfig {
-        fs::read(self.profiles_path())
+        let mut config: ProfilesConfig = fs::read(self.profiles_path())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for preset in recording_summary_profiles() {
+            if !config.custom.iter().any(|profile| profile.id == preset.id) {
+                config.custom.push(preset);
+            }
+        }
+        config
     }
 
     fn save_summary_profiles(&self, cfg: &ProfilesConfig) -> Result<(), String> {
@@ -174,6 +182,13 @@ impl Workspace {
 
     pub fn delete_summary_profile(&self, id: &str) -> Result<ProfilesConfig, String> {
         let mut cfg = self.summary_profiles();
+        if cfg
+            .custom
+            .iter()
+            .any(|profile| profile.id == id && profile.builtin)
+        {
+            return Err("profile tích hợp không thể xoá".into());
+        }
         cfg.custom.retain(|p| p.id != id);
         if cfg.active_id == id {
             cfg.active_id = DEFAULT_PROFILE_ID.to_owned();
@@ -244,6 +259,7 @@ impl Workspace {
             name,
             description,
             content,
+            builtin: false,
             source_file: Some(source_file),
         });
         cfg.active_id = id;
@@ -921,6 +937,15 @@ impl Workspace {
     }
 }
 
+fn recording_summary_profiles() -> [SummaryProfile; 4] {
+    [
+        SummaryProfile { id: "recording-meeting".into(), name: "Họp".into(), description: "Tổng quan, quyết định và việc cần làm".into(), content: "Tóm tắt cuộc họp theo các phần: mục tiêu, chủ đề đã thảo luận, quyết định đã chốt, việc cần làm (người phụ trách và hạn nếu có), câu hỏi còn mở. Chỉ ghi quyết định khi transcript xác nhận rõ.".into(), builtin: true, source_file: None },
+        SummaryProfile { id: "recording-interview".into(), name: "Phỏng vấn".into(), description: "Thông tin chính, trích dẫn và câu hỏi tiếp".into(), content: "Tóm tắt theo bối cảnh, các chủ đề chính, thông tin và quan điểm của từng bên, trích dẫn nguyên văn đáng chú ý, điểm cần xác minh và câu hỏi tiếp theo. Không biến suy đoán thành nhận định về người được phỏng vấn.".into(), builtin: true, source_file: None },
+        SummaryProfile { id: "recording-self-note".into(), name: "Ghi chú cá nhân".into(), description: "Ý chính và việc cần nhớ".into(), content: "Tạo ghi chú cá nhân ngắn gọn: ý tưởng chính, chi tiết cần nhớ, việc bản thân cần làm và điều cần tìm hiểu thêm. Giữ đúng ngôi và ý định của người nói; không tự gán người phụ trách khác.".into(), builtin: true, source_file: None },
+        SummaryProfile { id: "recording-lecture".into(), name: "Bài giảng".into(), description: "Chủ đề, khái niệm và điểm cần ôn".into(), content: "Tổ chức như ghi chú học tập: chủ đề và mục tiêu, khái niệm/định nghĩa, luận điểm và ví dụ, mối liên hệ giữa các ý, điểm chưa rõ và câu hỏi ôn tập. Giữ nguyên thuật ngữ chuyên môn và không thêm kiến thức ngoài transcript.".into(), builtin: true, source_file: None },
+    ]
+}
+
 /// Latest GitHub release metadata compared against the running app version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1180,6 +1205,27 @@ mod tests {
             correct: correct.into(),
             heard_as: heard_as.into(),
             note: String::new(),
+        }
+    }
+
+    #[test]
+    fn recording_summary_profiles_are_built_in_and_cannot_be_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::at(dir.path());
+        let profiles = ws.summary_profiles();
+        for id in [
+            "recording-meeting",
+            "recording-interview",
+            "recording-self-note",
+            "recording-lecture",
+        ] {
+            assert!(
+                profiles
+                    .custom
+                    .iter()
+                    .any(|profile| profile.id == id && profile.builtin)
+            );
+            assert!(ws.delete_summary_profile(id).is_err());
         }
     }
 

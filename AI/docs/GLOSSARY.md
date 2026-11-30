@@ -28,4 +28,12 @@ Các từ dùng trong code và khi bàn về ASR Studio.
 
 **Model chép lời** là Whisper Large V3 Turbo trong cấu hình hiện tại. **Silero VAD** phát hiện các đoạn có tiếng nói. Module `models` tải và kiểm tra SHA-256 của hai tệp trước khi nạp engine. **Model tóm tắt** là model của nhà cung cấp AI trong `Workspace`.
 
-**Recording (ghi âm)**: một mục trong app Ghi âm của macOS; `on_disk = false` nghĩa là còn trên iCloud.
+**Voice Memo (bản ghi Âm thanh)**: một mục trong app Ghi âm của macOS; `on_disk = false` nghĩa là còn trên iCloud.
+
+**Live recording session (phiên ghi âm trực tiếp)**: một phiên do người dùng bắt đầu trong ASR Studio để thu âm tại máy và tạo bản chép lời. Phiên có loại nội dung, ngôn ngữ và tuỳ chọn người nói riêng.
+
+**Recording type (loại buổi ghi)**: Meeting, Interview, Self note hoặc Lecture; xác định cấu trúc summary mặc định cho phiên ghi âm.
+
+**Summary profile (profile tóm tắt)**: cấu trúc nội dung đầu ra phù hợp với loại buổi ghi, như quyết định và việc cần làm cho Meeting hoặc insight và trích dẫn cho Interview. Khác với **SummaryStyle**, vốn chỉ định văn phong diễn đạt.
+
+**Merged recording (bản ghi ghép)**: audio mới được tạo bằng cách nối theo thứ tự hai file nguồn liên quan. Hai file nguồn được giữ nguyên.

@@ -65,7 +65,26 @@ pub struct Job {
     /// Optional user group / subfolder name under the output directory.
     #[serde(default)]
     pub group: Option<String>,
+    /// Summary preset chosen when a live recording was created.
+    #[serde(default)]
+    pub recording_type: Option<RecordingType>,
+    /// Language hint used by transcription for this job (`auto`, `vi`, or `en`).
+    #[serde(default)]
+    pub language: Option<String>,
+    /// `None` disables diarization, `Some(0)` chooses the speaker count automatically.
+    #[serde(default)]
+    pub speaker_count: Option<u8>,
     pub state: JobState,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordingType {
+    #[default]
+    Meeting,
+    Interview,
+    SelfNote,
+    Lecture,
 }
 
 /// What a watcher sees after every change.
@@ -214,7 +233,7 @@ impl JobRunner {
         on_change: C,
     ) -> std::io::Result<Self>
     where
-        L: Fn(&str) -> Result<Box<dyn Transcriber>, TranscribeError> + Send + 'static,
+        L: Fn(&str, Option<&str>) -> Result<Box<dyn Transcriber>, TranscribeError> + Send + 'static,
         C: Fn(&Queue) + Send + Sync + 'static,
     {
         fs::create_dir_all(&paths.data)?;
@@ -402,6 +421,91 @@ impl JobRunner {
         Ok(())
     }
 
+    /// Creates a new retained WAV from two non-running source jobs and queues it.
+    pub fn merge_sources(&self, ids: [u64; 2]) -> Result<u64, String> {
+        if ids[0] == ids[1] {
+            return Err("chọn hai bản ghi khác nhau để ghép".into());
+        }
+        let (sources, title) = {
+            let state = self.shared.lock();
+            let mut selected = Vec::with_capacity(2);
+            for id in ids {
+                let job = state
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == id)
+                    .ok_or_else(|| "không tìm thấy bản ghi được chọn".to_owned())?;
+                if matches!(job.state, JobState::Running { .. }) {
+                    return Err("hãy dừng chép lời trước khi ghép file".into());
+                }
+                if !job.source.is_file() {
+                    return Err(format!(
+                        "không tìm thấy file nguồn: {}",
+                        job.source.display()
+                    ));
+                }
+                selected.push(job.source.clone());
+            }
+            let title = ids
+                .iter()
+                .filter_map(|id| state.jobs.iter().find(|job| job.id == *id))
+                .map(|job| {
+                    job.title.clone().unwrap_or_else(|| {
+                        job.source
+                            .file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" + ");
+            (selected, title)
+        };
+        let merged_dir = self.shared.paths.data.join("merged");
+        fs::create_dir_all(&merged_dir)
+            .map_err(|e| format!("không tạo được thư mục audio ghép: {e}"))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let merged_path = merged_dir.join(format!("merged-{stamp}.wav"));
+        audio::merge_to_wav(&sources, &merged_path)?;
+        let mut state = self.shared.lock();
+        let still_available = ids.iter().all(|id| {
+            state
+                .jobs
+                .iter()
+                .find(|job| job.id == *id)
+                .is_some_and(|job| {
+                    !matches!(job.state, JobState::Running { .. }) && job.source.is_file()
+                })
+        });
+        if !still_available {
+            fs::remove_file(&merged_path).ok();
+            return Err("một file đã bắt đầu chép lời; hãy dừng rồi thử ghép lại".into());
+        }
+        let id = state.next_id;
+        state.next_id += 1;
+        let model = Some(state.default_model.clone());
+        state.jobs.push(Job {
+            id,
+            source: merged_path,
+            title: Some(title),
+            model,
+            group: None,
+            recording_type: None,
+            language: None,
+            speaker_count: None,
+            state: JobState::Queued,
+        });
+        state.paused = true;
+        self.shared.interrupt.store(true, Ordering::Relaxed);
+        self.shared.publish(&state);
+        self.shared.wake.notify_all();
+        Ok(id)
+    }
+
     pub fn enqueue(&self, source: PathBuf) -> Result<u64, Rejected> {
         self.enqueue_titled(source, None)
     }
@@ -410,6 +514,25 @@ impl JobRunner {
     /// running. A finished, failed or cancelled file may be added again.
     pub fn enqueue_titled(&self, source: PathBuf, title: Option<String>) -> Result<u64, Rejected> {
         self.enqueue_in_group(source, title, None)
+    }
+
+    pub fn enqueue_recording(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        kind: RecordingType,
+        language: Option<String>,
+        speaker_count: Option<u8>,
+    ) -> Result<u64, Rejected> {
+        let id = self.enqueue_titled(source, title)?;
+        let mut state = self.shared.lock();
+        if let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) {
+            job.recording_type = Some(kind);
+            job.language = language;
+            job.speaker_count = speaker_count;
+        }
+        self.shared.publish(&state);
+        Ok(id)
     }
 
     pub fn enqueue_in_group(
@@ -447,6 +570,9 @@ impl JobRunner {
             title,
             model,
             group: clean_group,
+            recording_type: None,
+            language: None,
+            speaker_count: None,
             state: JobState::Queued,
         });
         // Each upload requires an explicit start, even if a previous batch was running.
@@ -521,14 +647,29 @@ impl JobRunner {
     /// Enqueues a fresh job for the same recording using the current default model,
     /// keeping the previous job and its transcript files intact for comparison.
     pub fn rerun(&self, id: u64) -> Result<u64, Rejected> {
-        let (source, title, group) = {
+        let (source, title, group, recording_type, language, speaker_count) = {
             let state = self.shared.lock();
             let Some(job) = state.jobs.iter().find(|j| j.id == id) else {
                 return Err(Rejected::Unsupported);
             };
-            (job.source.clone(), job.title.clone(), job.group.clone())
+            (
+                job.source.clone(),
+                job.title.clone(),
+                job.group.clone(),
+                job.recording_type,
+                job.language.clone(),
+                job.speaker_count,
+            )
         };
-        self.enqueue_in_group(source, title, group)
+        let new_id = self.enqueue_in_group(source, title, group)?;
+        let mut state = self.shared.lock();
+        if let Some(job) = state.jobs.iter_mut().find(|j| j.id == new_id) {
+            job.recording_type = recording_type;
+            job.language = language;
+            job.speaker_count = speaker_count;
+        }
+        self.shared.publish(&state);
+        Ok(new_id)
     }
 
     /// Removes a job that isn't running from the list. Transcripts stay on disk.
@@ -568,9 +709,9 @@ impl JobRunner {
 
 fn run_worker<L>(shared: &Arc<Shared>, load: L)
 where
-    L: Fn(&str) -> Result<Box<dyn Transcriber>, TranscribeError>,
+    L: Fn(&str, Option<&str>) -> Result<Box<dyn Transcriber>, TranscribeError>,
 {
-    let mut loaded: Option<(String, u64, Box<dyn Transcriber>)> = None;
+    let mut loaded: Option<(String, Option<String>, u64, Box<dyn Transcriber>)> = None;
     loop {
         let job = {
             let mut state = shared.lock();
@@ -601,24 +742,27 @@ where
             .model
             .as_deref()
             .unwrap_or(crate::models::DEFAULT_MODEL_ID);
+        let job_language = job.language.clone();
         let revision = shared.engine_revision.load(Ordering::Acquire);
         if loaded
             .as_ref()
-            .is_some_and(|(id, loaded_revision, _)| id != job_model || *loaded_revision != revision)
+            .is_some_and(|(id, language, loaded_revision, _)| {
+                id != job_model || *language != job_language || *loaded_revision != revision
+            })
         {
             loaded = None;
         }
         let outcome = match &loaded {
             Some(_) => Ok(()),
-            None => load(job_model)
-                .map(|e| loaded = Some((job_model.to_owned(), revision, e)))
+            None => load(job_model, job_language.as_deref())
+                .map(|e| loaded = Some((job_model.to_owned(), job_language, revision, e)))
                 .map_err(|e| e.to_string()),
         }
         .and_then(|()| {
             shared.set_running_phase(job.id, JobPhase::PreparingAudio);
             process(
                 shared,
-                loaded.as_ref().expect("loaded above").2.as_ref(),
+                loaded.as_ref().expect("loaded above").3.as_ref(),
                 &job,
                 job_model,
             )
@@ -759,7 +903,15 @@ fn process(
         }
     }
 
-    let segments: Vec<Segment> = checkpoint.done.into_iter().flatten().collect();
+    let mut segments: Vec<Segment> = checkpoint.done.into_iter().flatten().collect();
+    let speaker_path = job.source.with_extension("speakers.json");
+    if speaker_path.exists() {
+        let bytes =
+            fs::read(&speaker_path).map_err(|e| format!("không đọc được nhãn người nói: {e}"))?;
+        let ranges: Vec<crate::speaker::SpeakerRange> = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("dữ liệu nhãn người nói không hợp lệ: {e}"))?;
+        apply_speaker_ranges(&mut segments, &ranges);
+    }
     let out_dir = match &job.group {
         Some(g) => {
             let dir = shared.paths.output.join(g);
@@ -772,6 +924,26 @@ fn process(
         .map_err(|e| format!("không ghi được file kết quả: {e}"))?;
     fs::remove_dir_all(&work).ok();
     Ok(JobState::Done { txt, srt })
+}
+
+fn apply_speaker_ranges(segments: &mut [Segment], ranges: &[crate::speaker::SpeakerRange]) {
+    for segment in segments {
+        let speaker = ranges
+            .iter()
+            .map(|range| {
+                let overlap = segment
+                    .end_ms
+                    .min(range.end_ms)
+                    .saturating_sub(segment.start_ms.max(range.start_ms));
+                (range.speaker, overlap)
+            })
+            .filter(|(_, overlap)| *overlap > 0)
+            .max_by_key(|(_, overlap)| *overlap)
+            .map(|(speaker, _)| speaker);
+        if let Some(speaker) = speaker {
+            segment.text = format!("Người nói {}: {}", speaker + 1, segment.text);
+        }
+    }
 }
 
 fn wait_while_paused(shared: &Shared) {

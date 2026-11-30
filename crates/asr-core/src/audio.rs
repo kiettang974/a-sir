@@ -155,6 +155,82 @@ pub fn decode_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, String> 
         .or_else(|error| decode_with_afconvert_to_pcm16(source, dest).ok_or(error))
 }
 
+/// Decodes two source files to a single 16 kHz mono PCM WAV, preserving their order.
+/// The destination is written atomically and must not already exist.
+pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
+    if sources.len() != 2 {
+        return Err("chọn đúng hai file để ghép".into());
+    }
+    if dest.exists() {
+        return Err("file audio ghép đã tồn tại".into());
+    }
+    let parent = dest.parent().ok_or("đường dẫn file ghép không hợp lệ")?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("không tạo được thư mục audio ghép: {e}"))?;
+    let scratch =
+        tempfile::tempdir().map_err(|e| format!("không tạo được vùng giải mã tạm: {e}"))?;
+    let mut decoded = Vec::with_capacity(sources.len());
+    let mut samples = 0u64;
+    for (index, source) in sources.iter().enumerate() {
+        let path = scratch.path().join(format!("part-{index}.pcm"));
+        let pcm = decode_to_pcm16(source, &path)?;
+        samples = samples.saturating_add(pcm.len() as u64);
+        decoded.push(pcm);
+    }
+    let data_bytes = samples.saturating_mul(2);
+    if data_bytes > u64::from(u32::MAX) - 36 {
+        return Err("hai file ghép vượt giới hạn dung lượng WAV tiêu chuẩn".into());
+    }
+
+    let output = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("không tạo được file audio ghép: {e}"))?;
+    let mut writer = BufWriter::new(output.as_file());
+    writer.write_all(b"RIFF").map_err(|e| e.to_string())?;
+    writer
+        .write_all(&((data_bytes as u32) + 36).to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer.write_all(b"WAVEfmt ").map_err(|e| e.to_string())?;
+    writer
+        .write_all(&16u32.to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&1u16.to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&1u16.to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&(SAMPLE_RATE as u32).to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&((SAMPLE_RATE as u32) * 2).to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&2u16.to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&16u16.to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    writer.write_all(b"data").map_err(|e| e.to_string())?;
+    writer
+        .write_all(&(data_bytes as u32).to_le_bytes())
+        .map_err(|e| e.to_string())?;
+    for pcm in &decoded {
+        let mut input =
+            File::open(&pcm.path).map_err(|e| format!("không đọc được phần audio tạm: {e}"))?;
+        std::io::copy(&mut input, &mut writer)
+            .map_err(|e| format!("không ghi được audio ghép: {e}"))?;
+    }
+    writer
+        .flush()
+        .map_err(|e| format!("không hoàn tất được audio ghép: {e}"))?;
+    drop(writer);
+    output
+        .persist_noclobber(dest)
+        .map_err(|e| format!("không lưu được audio ghép: {}", e.error))?;
+    Ok(())
+}
+
 fn decode_with_afconvert_to_pcm16(source: &Path, dest: &Path) -> Option<Pcm16File> {
     if !cfg!(target_os = "macos") {
         return None;
@@ -510,7 +586,7 @@ fn decode_native(path: &Path) -> Result<Vec<f32>, String> {
     resample(mono, rate)
 }
 
-fn resample(input: Vec<f32>, rate: usize) -> Result<Vec<f32>, String> {
+pub(crate) fn resample(input: Vec<f32>, rate: usize) -> Result<Vec<f32>, String> {
     if rate == SAMPLE_RATE {
         return Ok(input);
     }
@@ -616,5 +692,46 @@ mod tests {
         assert_eq!(slice.len(), 32_000);
         assert!((peak_hz(&slice) - 440.0).abs() < 3.0, "{}", peak_hz(&slice));
         assert_eq!(Pcm16File::open_existing(&pcm_path).unwrap().len(), 48_000);
+    }
+
+    #[test]
+    fn merge_wav_preserves_source_order_and_original_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first.wav");
+        let second = dir.path().join("second.wav");
+        for (path, sample) in [(&first, 1000i16), (&second, -2000i16)] {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 16_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer = hound::WavWriter::create(path, spec).unwrap();
+            for _ in 0..16_000 {
+                writer.write_sample(sample).unwrap();
+            }
+            writer.finalize().unwrap();
+        }
+        let merged = dir.path().join("merged.wav");
+        merge_to_wav(&[first.clone(), second.clone()], &merged).unwrap();
+        let result = decode(&merged).unwrap();
+        assert_eq!(result.len(), 32_000);
+        assert!(
+            result[..16_000]
+                .iter()
+                .all(|sample| (*sample - 1000.0 / 32768.0).abs() < 0.001)
+        );
+        assert!(
+            result[16_000..]
+                .iter()
+                .all(|sample| (*sample + 2000.0 / 32768.0).abs() < 0.001)
+        );
+        assert!(first.exists() && second.exists());
+    }
+
+    #[test]
+    fn merge_requires_exactly_two_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(merge_to_wav(&[], &dir.path().join("merged.wav")).is_err());
     }
 }

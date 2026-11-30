@@ -59,6 +59,23 @@ fn rate(dist: usize, ref_len: usize) -> f64 {
     }
 }
 
+fn edit_distance<T: PartialEq>(a: &[T], b: &[T]) -> usize {
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for (i, left) in a.iter().enumerate() {
+        let mut current = Vec::with_capacity(b.len() + 1);
+        current.push(i + 1);
+        for (j, right) in b.iter().enumerate() {
+            current.push(
+                (previous[j + 1] + 1)
+                    .min(current[j] + 1)
+                    .min(previous[j] + usize::from(left != right)),
+            );
+        }
+        previous = current;
+    }
+    previous[b.len()]
+}
+
 fn count_phantoms(text: &str) -> usize {
     let lower = text.to_lowercase();
     [
@@ -110,24 +127,15 @@ fn main() {
     let ref_text = std::fs::read_to_string(&a[4]).unwrap();
     let ref_raw = raw_words(&ref_text);
     let hyp_raw = raw_words(&out);
-    let wer_raw = rate(
-        strsim::generic_levenshtein(&ref_raw, &hyp_raw),
-        ref_raw.len(),
-    );
+    let wer_raw = rate(edit_distance(&ref_raw, &hyp_raw), ref_raw.len());
 
     let ref_norm = normalized_words(&ref_text);
     let hyp_norm = normalized_words(&out);
-    let wer_norm = rate(
-        strsim::generic_levenshtein(&ref_norm, &hyp_norm),
-        ref_norm.len(),
-    );
+    let wer_norm = rate(edit_distance(&ref_norm, &hyp_norm), ref_norm.len());
 
     let ref_chars = normalized_chars(&ref_text);
     let hyp_chars = normalized_chars(&out);
-    let cer_norm = rate(
-        strsim::generic_levenshtein(&ref_chars, &hyp_chars),
-        ref_chars.len(),
-    );
+    let cer_norm = rate(edit_distance(&ref_chars, &hyp_chars), ref_chars.len());
 
     let rtf = if audio_s > 0.0 { run_s / audio_s } else { 0.0 };
     let phantom = count_phantoms(&out);

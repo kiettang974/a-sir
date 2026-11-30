@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.8.2 (2026-11-30)
+
+- Sắp xếp lại không gian làm việc: điều hướng riêng, hàng đợi cạnh bản ghi đang xem và bố cục thích ứng theo kích thước cửa sổ.
+- Thêm tuỳ chọn mức tài nguyên cho chép lời, gợi ý model theo bộ nhớ máy và hiển thị engine cùng số luồng đã chạy gần nhất.
+
 ## v0.8.0 (2026-11-30)
 
 - Thêm ghi âm trực tiếp từ microphone, xem bản chép tạm trong lúc ghi và tạo bản chép cuối sau khi dừng.

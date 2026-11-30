@@ -547,6 +547,10 @@ body.dragging-job {
   font-size: 12px;
 }
 .job-merge-sources time { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.diagram-learning-card { align-items: flex-start; }
+.diagram-learning-list { display: grid; gap: 6px; margin-top: 10px; }
+.diagram-learning-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; align-items: center; gap: 8px; }
+.diagram-learning-row .field { min-width: 0; }
 .job-open:hover { background: var(--hover-wash); }
 .job-name {
   display: block;

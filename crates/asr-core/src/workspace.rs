@@ -13,6 +13,7 @@ use crate::clean::{self, AiCleanProposal};
 use crate::context::ContextStore;
 use crate::deliverable::{self, MeetingRow, TemplateFormat};
 use crate::diagram::{self, DiagramError, ProcessDiagram};
+use crate::diagram_examples::{self, DiagramExample};
 use crate::docx;
 use crate::excel;
 use crate::glossary::{self, Term};
@@ -127,6 +128,70 @@ impl Workspace {
 
     fn glossary_path(&self) -> PathBuf {
         self.dir.join("glossary.json")
+    }
+
+    fn diagram_examples_path(&self) -> PathBuf {
+        self.dir.join("diagram-examples.json")
+    }
+
+    pub fn diagram_examples(&self) -> Vec<DiagramExample> {
+        diagram_examples::load(&self.diagram_examples_path())
+    }
+
+    pub fn save_diagram_examples(&self, examples: &[DiagramExample]) -> Result<(), String> {
+        diagram_examples::save(&self.diagram_examples_path(), examples)
+    }
+
+    pub fn update_diagram_example_domain(&self, id: &str, domain: &str) -> Result<(), String> {
+        diagram_examples::update_domain(&self.diagram_examples_path(), id, domain)
+    }
+
+    pub fn remove_diagram_example(&self, id: &str) -> Result<(), String> {
+        diagram_examples::remove(&self.diagram_examples_path(), id)
+    }
+
+    pub fn record_diagram_export(
+        &self,
+        transcript: &str,
+        initial: serde_json::Value,
+        final_diagram: serde_json::Value,
+        domain: String,
+        format: String,
+    ) -> Result<(), String> {
+        let mut examples = self.diagram_examples();
+        let id = initial
+            .get("exampleId")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                format!(
+                    "{}:{}",
+                    initial
+                        .get("transcriptHash")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("unknown"),
+                    initial
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("raw")
+                )
+            });
+        if let Some(existing) = examples.iter_mut().find(|example| example.id == id) {
+            existing.final_diagram = final_diagram;
+            if !existing.exports.contains(&format) {
+                existing.exports.push(format);
+            }
+        } else {
+            examples.push(DiagramExample {
+                id,
+                domain,
+                transcript: transcript.to_owned(),
+                initial,
+                final_diagram,
+                exports: vec![format],
+            });
+        }
+        self.save_diagram_examples(&examples)
     }
 
     fn template_path(&self, format: TemplateFormat) -> PathBuf {
@@ -745,8 +810,24 @@ impl Workspace {
             return Err(DiagramError::EmptyTranscript);
         }
         let settings = self.ai_settings();
-        let keys = self.keys();
         let glossary = self.glossary();
+        let saved_examples = self.diagram_examples();
+        let fingerprint = diagram::transcript_fingerprint(transcript);
+        if let Some(example) =
+            diagram_examples::exact_match(&fingerprint, strategy, &saved_examples)
+        {
+            if let Ok(mut reused) =
+                serde_json::from_value::<ProcessDiagram>(example.final_diagram.clone())
+            {
+                reused.transcript_hash = Some(fingerprint);
+                if let Some(mode) = uncertainty_mode {
+                    reused.uncertainty_mode = Some(mode.to_owned());
+                }
+                return Ok(reused);
+            }
+        }
+        let keys = self.keys();
+        let nearest_examples = diagram_examples::nearest(transcript, &saved_examples);
         let mut order = vec![settings.default_provider];
         for p in Provider::ALL {
             if !order.contains(&p) {
@@ -776,13 +857,14 @@ impl Workspace {
         let mut tried_fallbacks: Vec<String> = Vec::new();
         for (idx, (cand_provider, cand_model)) in chain.iter().enumerate() {
             let client = self.client(*cand_provider, Some(cand_model))?;
-            match diagram::generate_with_glossary(
+            match diagram::generate_with_examples(
                 &client,
                 cand_model,
                 transcript,
                 strategy,
                 uncertainty_mode,
                 &glossary,
+                &nearest_examples,
             ) {
                 Ok(mut out) => {
                     out.provider = cand_provider.label().to_owned();

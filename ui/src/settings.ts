@@ -188,6 +188,8 @@ type StorageStats = {
   diagrams: StorageBucket;
   transcripts: StorageBucket;
 };
+
+type DiagramLearningExample = { id: string; domain: string; transcript: string; exports: string[] };
 type CleanupTarget = "cache" | "cleaned" | "diagrams" | "transcripts";
 type CleanupOutcome = {
   removedFiles: number;
@@ -2019,6 +2021,7 @@ function storageSection(): HTMLElement {
   const status = el("p", { className: "provider-status status-inline" });
   let busyTarget: CleanupTarget | null = null;
   let currentStats: StorageStats | null = null;
+  let learningExamples: DiagramLearningExample[] = [];
 
   const ITEMS: {
     target: CleanupTarget;
@@ -2138,12 +2141,69 @@ function storageSection(): HTMLElement {
           }),
         );
       }),
+      el("div", { className: "storage-card diagram-learning-card" },
+        el("div", { className: "storage-info" },
+          el("div", { className: "storage-head" },
+            el("strong", { textContent: "Ví dụ học sơ đồ" }),
+            el("span", { className: "storage-meta", textContent: `${learningExamples.length} ví dụ` }),
+          ),
+          el("p", { className: "storage-desc", textContent: "Ví dụ chỉ được thêm sau khi xuất PNG hoặc Draw.io. Transcript và hai phiên bản sơ đồ được giữ trên máy này." }),
+          learningExamples.length
+            ? el("div", { className: "diagram-learning-list" }, ...learningExamples.map((example) => {
+                const domainInput = el("input", {
+                  className: "field",
+                  value: example.domain,
+                  ariaLabel: `Domain cho ví dụ ${example.id}`,
+                  onchange: async () => {
+                    const nextDomain = domainInput.value.trim();
+                    try {
+                      await invoke("update_diagram_example_domain", { id: example.id, domain: nextDomain });
+                      example.domain = nextDomain;
+                      status.textContent = "Đã lưu domain.";
+                    } catch (e) {
+                      status.textContent = `Chưa lưu được domain: ${e}`;
+                      status.className = "provider-status status-inline bad";
+                    }
+                  },
+                }) as HTMLInputElement;
+                return el("div", { className: "diagram-learning-row" },
+                  domainInput,
+                  el("span", { className: "storage-meta", textContent: example.exports.join(" · ") }),
+                  el("button", {
+                    className: "btn-ghost danger-btn",
+                    textContent: "Xoá",
+                    onclick: async () => {
+                      if (!(await ask("Xoá ví dụ này khỏi bộ học cục bộ?", { title: "Xoá ví dụ", kind: "warning", okLabel: "Xoá", cancelLabel: "Huỷ" }))) return;
+                      await invoke("remove_diagram_example", { id: example.id });
+                      learningExamples = learningExamples.filter((item) => item.id !== example.id);
+                      draw();
+                    },
+                  }),
+                );
+              }))
+            : null,
+        ),
+        el("button", {
+          className: "btn-ghost danger-btn",
+          textContent: "Đặt lại bộ học",
+          disabled: learningExamples.length === 0,
+          onclick: async () => {
+            if (!(await ask("Xoá toàn bộ ví dụ học sơ đồ trên máy này?", { title: "Đặt lại bộ học", kind: "warning", okLabel: "Đặt lại", cancelLabel: "Huỷ" }))) return;
+            await invoke("clear_diagram_examples");
+            learningExamples = [];
+            draw();
+          },
+        }),
+      ),
     );
   };
 
   const refresh = async () => {
     try {
-      currentStats = await invoke<StorageStats>("storage_stats");
+      [currentStats, learningExamples] = await Promise.all([
+        invoke<StorageStats>("storage_stats"),
+        invoke<DiagramLearningExample[]>("diagram_examples"),
+      ]);
     } catch (e) {
       status.className = "provider-status status-inline bad";
       status.textContent = `Không đọc được dung lượng: ${e}`;

@@ -323,6 +323,7 @@ export type DiagramUncertainty = {
 
 export type ProcessDiagram = {
   title: string;
+  domain: string;
   summary: string;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
@@ -332,6 +333,8 @@ export type ProcessDiagram = {
   model: string;
   strategy?: string | null;
   uncertaintyMode?: string | null;
+  transcriptHash?: string | null;
+  exampleId?: string;
 };
 
 type RenderedDiagram = {
@@ -397,6 +400,10 @@ type CachedDiagramEntry = {
 type SavedDiagramPayload = ProcessDiagram & {
   variants?: Record<string, ProcessDiagram>;
   activeKey?: string;
+  source?: DiagramSource;
+  initialDiagram?: ProcessDiagram;
+  transcriptHash?: string | null;
+  exampleId?: string;
 };
 
 type DiagramSource = "raw" | "cleaned";
@@ -409,10 +416,13 @@ type JobDiagramState = {
   needsSettings: boolean;
   savedPath: string | null;
   diagram: ProcessDiagram | null;
+  initialDiagram: ProcessDiagram | null;
   rendered: RenderedDiagram | null;
   selectedStrategy: DiagramStrategyId;
   uncertaintyMode: UncertaintyDisplayMode;
   source: DiagramSource;
+  transcriptHash: string | null;
+  loadedDiagramSource: DiagramSource | null;
   cache: Map<string, CachedDiagramEntry>;
   exportError: { format: "png" | "drawio"; message: string } | null;
   exportNotice: string | null;
@@ -446,8 +456,13 @@ function saveDiagramViewSettings(zoom: number, darkTheme: boolean): void {
 const jobStates = new Map<number, JobDiagramState>();
 const jobListeners = new Map<number, Set<() => void>>();
 
-function cacheKey(strategy: DiagramStrategyId, mode: UncertaintyDisplayMode): string {
-  return `${strategy}::${mode}`;
+function cacheKey(
+  strategy: DiagramStrategyId,
+  mode: UncertaintyDisplayMode,
+  source: DiagramSource = "raw",
+  transcriptHash: string | null = null,
+): string {
+  return `${source}::${transcriptHash ?? ""}::${strategy}::${mode}`;
 }
 
 function findVeNodeText(val: unknown, targetId: string): { kind: "node"; text: string } | { kind: "skip" } | null {
@@ -600,15 +615,20 @@ function findEditableNodeText(
 }
 
 function stripVariants(raw: SavedDiagramPayload): ProcessDiagram {
-  const { variants: _v, activeKey: _k, ...clean } = raw;
+  const { variants: _v, activeKey: _k, source: _s, ...clean } = raw;
   return clean;
 }
 
 function hydrateCacheFromSaved(st: JobDiagramState, saved: SavedDiagramPayload): ProcessDiagram {
   if (saved.variants && typeof saved.variants === "object") {
-    for (const [k, v] of Object.entries(saved.variants)) {
-      if (v && typeof v === "object" && !st.cache.has(k)) {
-        st.cache.set(k, { diagram: stripVariants(v as SavedDiagramPayload) });
+    for (const v of Object.values(saved.variants)) {
+      if (v && typeof v === "object") {
+        const variant = stripVariants(v as SavedDiagramPayload);
+        const strategy = findStrategyOption(variant.strategy).id;
+        const mode = findUncertaintyModeOption(variant.uncertaintyMode).id;
+        st.cache.set(cacheKey(strategy, mode, saved.source ?? "raw", saved.transcriptHash ?? null), {
+          diagram: variant,
+        });
       }
     }
   }
@@ -616,7 +636,7 @@ function hydrateCacheFromSaved(st: JobDiagramState, saved: SavedDiagramPayload):
   syncUserNoteColors(active);
   const strategy = findStrategyOption(active.strategy).id;
   const mode = findUncertaintyModeOption(active.uncertaintyMode).id;
-  const key = saved.activeKey || cacheKey(strategy, mode);
+  const key = cacheKey(strategy, mode, saved.source ?? "raw", saved.transcriptHash ?? null);
   if (!st.cache.has(key)) {
     st.cache.set(key, { diagram: active });
   }
@@ -631,7 +651,7 @@ function buildPersistPayload(
   strategy: DiagramStrategyId,
   mode: UncertaintyDisplayMode,
 ): SavedDiagramPayload {
-  const key = cacheKey(strategy, mode);
+  const key = cacheKey(strategy, mode, st.source, st.transcriptHash);
   const cleanActive = stripVariants(active as SavedDiagramPayload);
   const existing = st.cache.get(key);
   st.cache.set(key, { diagram: cleanActive, rendered: existing?.rendered });
@@ -643,18 +663,20 @@ function buildPersistPayload(
     ...cleanActive,
     variants,
     activeKey: key,
+    source: st.source,
+    initialDiagram: st.initialDiagram ?? active,
   };
 }
 
 function hasCachedStrategy(st: JobDiagramState, strategy: DiagramStrategyId): boolean {
   if (st.uncertaintyMode === "off" || st.uncertaintyMode === "footer") {
-    const prefix = `${strategy}::`;
+    const prefix = `${st.source}::${st.transcriptHash ?? ""}::${strategy}::`;
     for (const k of st.cache.keys()) {
       if (k.startsWith(prefix)) return true;
     }
     return false;
   }
-  return st.cache.has(cacheKey(strategy, st.uncertaintyMode));
+  return st.cache.has(cacheKey(strategy, st.uncertaintyMode, st.source, st.transcriptHash));
 }
 
 function getState(id: number): JobDiagramState {
@@ -668,10 +690,13 @@ function getState(id: number): JobDiagramState {
       needsSettings: false,
       savedPath: null,
       diagram: null,
+      initialDiagram: null,
       rendered: null,
       selectedStrategy: "auto",
       uncertaintyMode: "off",
       source: "raw",
+      transcriptHash: null,
+      loadedDiagramSource: null,
       cache: new Map(),
       exportError: null,
       exportNotice: null,
@@ -792,7 +817,12 @@ async function runGeneration(
       strategy: chosen === "auto" ? null : chosen,
       uncertaintyMode: chosenUncertainty,
     };
-    const key = cacheKey(chosen, chosenUncertainty);
+    st.transcriptHash = nextDiagram.transcriptHash ?? null;
+    st.initialDiagram = {
+      ...JSON.parse(JSON.stringify(normalizedDiagram)) as ProcessDiagram,
+      exampleId: crypto.randomUUID(),
+    };
+    const key = cacheKey(chosen, chosenUncertainty, st.source, st.transcriptHash);
     st.cache.set(key, { diagram: normalizedDiagram, rendered: nextRendered });
     const payload = buildPersistPayload(st, normalizedDiagram, chosen, chosenUncertainty);
 
@@ -1083,7 +1113,17 @@ export function diagramPane(
         path: chosen,
         bytes: Array.from(bytes),
       });
-      st.exportNotice = `Đã xuất tệp .${ext}: ${chosen.split(/[\\/]/).pop() ?? chosen}`;
+      try {
+        await invoke("record_diagram_export", {
+          id,
+          initial: { ...(st.initialDiagram ?? st.diagram), source: st.source },
+          finalDiagram: st.diagram,
+          format: ext,
+        });
+        st.exportNotice = `Đã xuất tệp .${ext}: ${chosen.split(/[\\/]/).pop() ?? chosen}`;
+      } catch (e) {
+        st.exportNotice = `Đã xuất file, nhưng chưa lưu được ví dụ học: ${e}`;
+      }
     } catch (e) {
       st.exportError = {
         format,
@@ -1345,7 +1385,7 @@ export function diagramPane(
       entry.rendered && entry.diagram.uncertaintyMode === mode
         ? entry.rendered
         : await invoke<RenderedDiagram>("render_diagram", { diagram });
-    st.cache.set(cacheKey(strategy, mode), { diagram, rendered });
+    st.cache.set(cacheKey(strategy, mode, st.source, st.transcriptHash), { diagram, rendered });
     st.selectedStrategy = strategy;
     st.uncertaintyMode = mode;
     st.diagram = diagram;
@@ -1371,13 +1411,13 @@ export function diagramPane(
       return;
     }
     const mode = st.uncertaintyMode;
-    const exact = st.cache.get(cacheKey(strategy, mode));
+    const exact = st.cache.get(cacheKey(strategy, mode, st.source, st.transcriptHash));
     if (exact) {
       await activateCachedVariant(strategy, mode, exact);
       return;
     }
     if (mode === "off" || mode === "footer") {
-      const prefix = `${strategy}::`;
+      const prefix = `${st.source}::${st.transcriptHash ?? ""}::${strategy}::`;
       for (const [k, entry] of st.cache.entries()) {
         if (k.startsWith(prefix)) {
           await activateCachedVariant(strategy, mode, entry);
@@ -1399,7 +1439,7 @@ export function diagramPane(
     // Modes "off" and "footer" re-render immediately in Rust with zero AI calls.
     // Prefer restoring an existing clean cached variant (e.g. "off") when switching back from PA 2/3.
     if (mode === "off" || mode === "footer") {
-      const exact = st.cache.get(cacheKey(st.selectedStrategy, mode));
+      const exact = st.cache.get(cacheKey(st.selectedStrategy, mode, st.source, st.transcriptHash));
       if (exact) {
         await activateCachedVariant(
           st.selectedStrategy,
@@ -1413,12 +1453,12 @@ export function diagramPane(
       }
       const cleanBase =
         mode === "footer"
-          ? st.cache.get(cacheKey(st.selectedStrategy, "off"))?.diagram ?? st.diagram
+          ? st.cache.get(cacheKey(st.selectedStrategy, "off", st.source, st.transcriptHash))?.diagram ?? st.diagram
           : st.diagram;
       const updated: ProcessDiagram = { ...cleanBase, uncertaintyMode: mode };
       try {
         const nextRendered = await invoke<RenderedDiagram>("render_diagram", { diagram: updated });
-        st.cache.set(cacheKey(st.selectedStrategy, mode), {
+        st.cache.set(cacheKey(st.selectedStrategy, mode, st.source, st.transcriptHash), {
           diagram: updated,
           rendered: nextRendered,
         });
@@ -1437,7 +1477,7 @@ export function diagramPane(
       return;
     }
     // Modes "inline" and "badges-footer": reuse cached variant for this (strategy, mode) if available.
-    const cached = st.cache.get(cacheKey(st.selectedStrategy, mode));
+    const cached = st.cache.get(cacheKey(st.selectedStrategy, mode, st.source, st.transcriptHash));
     if (cached) {
       await activateCachedVariant(st.selectedStrategy, mode, cached);
       return;
@@ -1761,7 +1801,7 @@ export function diagramPane(
         if (st.diagram !== diagram) return;
         const payload = buildPersistPayload({ ...st, cache: new Map(st.cache) }, cloned, strategy, mode);
         st.savedPath = await invoke<string>("save_diagram", { id, diagram: payload });
-        st.cache.set(cacheKey(strategy, mode), { diagram: cloned, rendered: nextRendered });
+        st.cache.set(cacheKey(strategy, mode, st.source, st.transcriptHash), { diagram: cloned, rendered: nextRendered });
         if (st.diagram === diagram) {
           st.diagram = cloned;
           st.rendered = nextRendered;
@@ -1922,8 +1962,19 @@ export function diagramPane(
         ariaLabel: "Nguồn văn bản",
         disabled: st.running,
         onchange: () => {
-          st.source = (sel.value === "cleaned" ? "cleaned" : "raw") as DiagramSource;
+          const nextSource = (sel.value === "cleaned" ? "cleaned" : "raw") as DiagramSource;
+          if (nextSource === st.source) return;
+          st.source = nextSource;
+          st.transcriptHash = null;
+          st.loadedDiagramSource = nextSource;
+          st.diagram = null;
+          st.initialDiagram = null;
+          st.rendered = null;
+          st.error = null;
+          st.exportError = null;
+          st.exportNotice = null;
           draw();
+          triggerGenerate(st.selectedStrategy, st.uncertaintyMode);
           pane.querySelector<HTMLSelectElement>("#diagram-source")?.focus();
         },
       },
@@ -2232,13 +2283,41 @@ export function diagramPane(
       ]);
       ai = settings;
       const st = getState(id);
-      if (!st.diagram && saved) {
+      if (st.diagram && st.transcriptHash) {
+        const currentHash = await invoke<string>("diagram_source_hash", { id, source: st.source });
+        if (currentHash !== st.transcriptHash) {
+          st.diagram = null;
+          st.initialDiagram = null;
+          st.rendered = null;
+          st.transcriptHash = currentHash;
+          st.loadedDiagramSource = st.source;
+          triggerGenerate(st.selectedStrategy, st.uncertaintyMode);
+        }
+      }
+      if (!st.diagram && saved && !st.loadedDiagramSource) {
         try {
+          const savedSource = saved.source ?? "raw";
+          const currentHash = await invoke<string>("diagram_source_hash", { id, source: savedSource });
+          if (saved.transcriptHash !== currentHash) {
+            st.source = savedSource;
+            st.transcriptHash = currentHash;
+            st.loadedDiagramSource = savedSource;
+            st.selectedStrategy = findStrategyOption(saved.strategy).id;
+            st.uncertaintyMode = findUncertaintyModeOption(saved.uncertaintyMode).id;
+            loadedLocal = true;
+            draw();
+            triggerGenerate(st.selectedStrategy, st.uncertaintyMode);
+            return;
+          }
+          st.source = savedSource;
+          st.transcriptHash = currentHash;
           const active = hydrateCacheFromSaved(st, saved);
+          st.loadedDiagramSource = st.source;
           const rendered = await invoke<RenderedDiagram>("render_diagram", { diagram: active });
           st.rendered = rendered;
           st.diagram = active;
-          st.cache.set(cacheKey(st.selectedStrategy, st.uncertaintyMode), {
+          st.initialDiagram = saved.initialDiagram ?? active;
+          st.cache.set(cacheKey(st.selectedStrategy, st.uncertaintyMode, saved.source ?? "raw", currentHash), {
             diagram: active,
             rendered,
           });

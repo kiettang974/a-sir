@@ -32,8 +32,13 @@ pub enum JobState {
         #[serde(default)]
         phase: JobPhase,
     },
-    Done { txt: PathBuf, srt: PathBuf },
-    Failed { message: String },
+    Done {
+        txt: PathBuf,
+        srt: PathBuf,
+    },
+    Failed {
+        message: String,
+    },
     Cancelled,
 }
 
@@ -374,6 +379,29 @@ impl JobRunner {
         Queue::of(&self.shared.lock()).busy
     }
 
+    /// Starts one queued job next, preserving the rest of the queue behind it.
+    pub fn start_job(&self, id: u64) -> Result<(), String> {
+        let mut state = self.shared.lock();
+        let Some(index) = state.jobs.iter().position(|job| job.id == id) else {
+            return Err("không tìm thấy bản ghi trong hàng chờ".into());
+        };
+        if state.jobs[index].state != JobState::Queued {
+            return Err("bản ghi này không còn ở trạng thái chờ".into());
+        }
+        let job = state.jobs.remove(index);
+        let next = state
+            .jobs
+            .iter()
+            .position(|j| j.state == JobState::Queued)
+            .unwrap_or(0);
+        state.jobs.insert(next, job);
+        state.paused = false;
+        self.shared.interrupt.store(false, Ordering::Relaxed);
+        self.shared.publish(&state);
+        self.shared.wake.notify_all();
+        Ok(())
+    }
+
     pub fn enqueue(&self, source: PathBuf) -> Result<u64, Rejected> {
         self.enqueue_titled(source, None)
     }
@@ -666,11 +694,12 @@ fn process(
         _ => {
             shared.set_running_phase(job.id, JobPhase::FindingSilences);
             Checkpoint {
-            fingerprint,
-            model: Some(job_model.to_owned()),
-            chunks: plan_chunks(&pcm.silence_ends()?, pcm.len()),
-            done: Vec::new(),
-        }},
+                fingerprint,
+                model: Some(job_model.to_owned()),
+                chunks: plan_chunks(&pcm.silence_ends()?, pcm.len()),
+                done: Vec::new(),
+            }
+        }
     };
 
     let total = pcm.len().max(1);
@@ -688,11 +717,11 @@ fn process(
     };
 
     while checkpoint.done.len() < checkpoint.chunks.len() {
-        wait_while_paused(shared);
         if is_cancelled(shared, job.id) {
             fs::remove_dir_all(&work).ok();
             return Ok(JobState::Cancelled);
         }
+        wait_while_paused(shared);
         // Whatever interrupted the last attempt has been dealt with above.
         shared.interrupt.store(false, Ordering::Relaxed);
         let index = checkpoint.done.len();

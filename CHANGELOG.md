@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.7.3 (2026-11-30)
+
+- Thêm nút **Chép lời**, **Dừng chép lời** hoặc **Chép lời lại** ngay dưới từng bản ghi âm.
+- Khi bấm **Chép lời**, bản ghi đó được ưu tiên chạy trước trong hàng chờ.
+
 ## v0.7.2 (2026-11-30)
 
 - Yêu cầu bấm Bắt đầu sau mỗi lần thêm file; hàng chờ tự tạm dừng khi xử lý hết các file đã chọn.

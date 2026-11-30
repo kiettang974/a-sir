@@ -517,6 +517,20 @@ body.dragging-job {
   font-variant-numeric: tabular-nums;
 }
 .job.failed .job-status { color: var(--fail); }
+.job-actions { padding: 0 12px 10px; }
+.job-transcribe-btn {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.job-transcribe-btn:hover { background: var(--accent-soft); }
+.job-transcribe-btn.stop { color: var(--fail); }
+.job-transcribe-btn.stop:hover { background: var(--fail-soft); }
 
 .job-menu-wrap { position: absolute; top: 8px; right: 8px; }
 .job-menu-wrap > summary {

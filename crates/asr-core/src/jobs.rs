@@ -26,15 +26,26 @@ const MIN_CHUNK_S: usize = 60;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum JobState {
     Queued,
-    Running { percent: u8, eta_s: Option<u64>, phase: JobPhase },
+    Running {
+        percent: u8,
+        eta_s: Option<u64>,
+        #[serde(default)]
+        phase: JobPhase,
+    },
     Done { txt: PathBuf, srt: PathBuf },
     Failed { message: String },
     Cancelled,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum JobPhase { LoadingModel, PreparingAudio, FindingSilences, Transcribing }
+pub enum JobPhase {
+    #[default]
+    LoadingModel,
+    PreparingAudio,
+    FindingSilences,
+    Transcribing,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
@@ -410,6 +421,9 @@ impl JobRunner {
             group: clean_group,
             state: JobState::Queued,
         });
+        // Each upload requires an explicit start, even if a previous batch was running.
+        state.paused = true;
+        self.shared.interrupt.store(true, Ordering::Relaxed);
         self.shared.publish(&state);
         self.shared.wake.notify_all();
         Ok(id)
@@ -535,7 +549,18 @@ where
             loop {
                 let next = state.jobs.iter().find(|j| j.state == JobState::Queued);
                 match next.cloned() {
-                    Some(job) if !state.paused => break job,
+                    Some(job) if !state.paused => {
+                        *shared.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(job.id);
+                        if let Some(current) = state.jobs.iter_mut().find(|j| j.id == job.id) {
+                            current.state = JobState::Running {
+                                percent: 0,
+                                eta_s: None,
+                                phase: JobPhase::LoadingModel,
+                            };
+                        }
+                        shared.publish(&state);
+                        break job;
+                    }
                     Some(_) => {}
                     // The model takes about 1.8 GB and reloads in about a second, so
                     // an idle app shouldn't hold on to it. A paused queue keeps it.
@@ -544,16 +569,6 @@ where
                 state = shared.wake.wait(state).unwrap_or_else(|e| e.into_inner());
             }
         };
-        *shared.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(job.id);
-        shared.set_state(
-            job.id,
-            JobState::Running {
-                percent: 0,
-                eta_s: None,
-                phase: JobPhase::LoadingModel,
-            },
-        );
-
         let job_model = job
             .model
             .as_deref()
@@ -585,6 +600,11 @@ where
             Ok(done) => shared.set_state(job.id, done),
             Err(_) if is_cancelled(shared, job.id) => {}
             Err(message) => shared.set_state(job.id, JobState::Failed { message }),
+        }
+        let mut state = shared.lock();
+        if !state.jobs.iter().any(|job| job.state == JobState::Queued) {
+            state.paused = true;
+            shared.publish(&state);
         }
     }
 }

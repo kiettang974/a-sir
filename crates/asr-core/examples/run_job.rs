@@ -31,7 +31,7 @@ fn main() {
     runner.enqueue(PathBuf::from(&a[3])).unwrap();
     for state in rx {
         match state {
-            JobState::Running { percent, eta_s } => eprint!("\r{percent}% eta {eta_s:?}s   "),
+            JobState::Running { percent, eta_s, .. } => eprint!("\r{percent}% eta {eta_s:?}s   "),
             JobState::Queued => {}
             other => {
                 println!("\n{other:?} after {:.0}s", t.elapsed().as_secs_f64());

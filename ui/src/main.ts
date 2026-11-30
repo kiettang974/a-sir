@@ -734,7 +734,7 @@ function queuePane(): HTMLElement {
         },
         icon("folderPlus", 15),
       ),
-      busy || (paused && jobs.some((j) => j.state.kind === "queued"))
+      busy || (paused && jobs.some((j) => j.state.kind === "queued" || j.state.kind === "running"))
         ? el(
             "button",
             {
@@ -1150,11 +1150,13 @@ async function playReaderAt(jobId: number, seconds: number) {
   if (!readerAudio.getAttribute("src")) {
     try {
       const src = await invoke<string>("allow_job_audio", { id: jobId });
+      if (readerAudioJobId !== jobId) return;
       readerAudioPendingSeek = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
       readerAudio.src =
         src.startsWith("http://") || src.startsWith("https://") ? src : convertFileSrc(src);
       return;
     } catch (e) {
+      if (readerAudioJobId !== jobId) return;
       readerAudio.hidden = true;
       readerAudioProblem.textContent = String(e);
       return;

@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.7.2 (2026-11-30)
+
+- Yêu cầu bấm Bắt đầu sau mỗi lần thêm file; hàng chờ tự tạm dừng khi xử lý hết các file đã chọn.
+- Sửa race khi huỷ việc đang được worker nhận, đọc được trạng thái việc từ file hàng đợi cũ và hiện nút tiếp tục khi việc đang tạm dừng.
+- Ngăn kết quả cấp quyền phát file cũ gắn vào bản ghi mới khi người dùng chuyển nhanh.
+
 ## v0.7.1 (2026-11-30)
 
 - Chờ người dùng bấm Bắt đầu chép lời trước khi xử lý file mới hoặc file được khôi phục.

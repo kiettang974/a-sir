@@ -112,6 +112,8 @@ impl Rig {
     }
 
     fn wait_state(&self, id: u64, what: &str, want: impl Fn(&JobState) -> bool) -> JobState {
+        // Tests request the next action explicitly by waiting for progress or completion.
+        self.runner.set_paused(false);
         let jobs = self.wait_for(what, |jobs| {
             jobs.iter().any(|j| j.id == id && want(&j.state))
         });
@@ -144,6 +146,16 @@ fn a_job_runs_to_finished_transcripts_with_both_formats() {
             .unwrap()
             .contains("00:00:00,000 --> 00:00:01,000")
     );
+}
+
+#[test]
+fn enqueue_waits_for_an_explicit_start() {
+    let rig = Rig::new();
+    let id = rig.runner.enqueue(rig.wav("waiting.wav", 1)).unwrap();
+    thread::sleep(Duration::from_millis(40));
+    assert!(matches!(rig.runner.jobs()[0].state, JobState::Queued));
+    let state = rig.wait_state(id, "explicit start", is_done);
+    assert!(is_done(&state));
 }
 
 #[test]
@@ -241,9 +253,11 @@ fn the_engine_is_released_when_the_queue_empties_and_loaded_again_for_new_work()
         }
     };
     runner.enqueue(source.clone()).unwrap();
+    runner.set_paused(false);
     settled(1);
     assert_eq!(loads.load(Ordering::SeqCst), 1);
     runner.enqueue(source).unwrap();
+    runner.set_paused(false);
     settled(2);
     assert_eq!(loads.load(Ordering::SeqCst), 2);
 }
@@ -379,9 +393,12 @@ fn restarting_requeues_a_job_left_running() {
         state: JobState::Running {
             percent: 40,
             eta_s: Some(9),
+            phase: JobPhase::Transcribing,
         },
     };
-    fs::write(data.join("jobs.json"), serde_json::to_vec(&[job]).unwrap()).unwrap();
+    let mut saved = serde_json::to_value([job]).unwrap();
+    saved[0]["state"].as_object_mut().unwrap().remove("phase");
+    fs::write(data.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
     let rig = Rig::in_dir(dir, Fake::default());
     rig.wait_state(7, "pickup", is_done);
     assert_eq!(

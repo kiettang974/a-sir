@@ -196,6 +196,11 @@ fn cancel(app: State<App>, id: u64) {
 }
 
 #[tauri::command]
+fn start_job(app: State<App>, id: u64) -> Result<(), String> {
+    app.runner.start_job(id)
+}
+
+#[tauri::command]
 fn retry(app: State<App>, id: u64) {
     app.runner.retry(id);
 }
@@ -1177,6 +1182,7 @@ fn main() {
             set_job_group,
             open_group_dir,
             cancel,
+            start_job,
             retry,
             rerun,
             remove,

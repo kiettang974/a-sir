@@ -188,6 +188,25 @@ async function rerunJob(id: number) {
   }
 }
 
+async function runJobAction(job: Job) {
+  try {
+    if (job.state.kind === "queued") {
+      await invoke("start_job", { id: job.id });
+    } else if (job.state.kind === "running") {
+      await invoke("cancel", { id: job.id });
+    } else if (job.state.kind === "done") {
+      const newId = await invoke<number>("rerun", { id: job.id });
+      await invoke("start_job", { id: newId });
+      select(newId);
+    } else if (job.state.kind === "failed" || job.state.kind === "cancelled") {
+      await invoke("retry", { id: job.id });
+      await invoke("start_job", { id: job.id });
+    }
+  } catch (e) {
+    await message(String(e), { title: "Chưa chạy được bản ghi", kind: "warning" });
+  }
+}
+
 function jobRow(job: Job): HTMLElement {
   const { state } = job;
   const open = el(
@@ -268,7 +287,7 @@ function jobRow(job: Job): HTMLElement {
       className: `job${job.id === selected ? " selected" : ""}${state.kind === "failed" ? " failed" : ""}`,
       onpointerdown: (e: PointerEvent) => {
         if (e.button !== 0 || groups.length === 0) return;
-        if ((e.target as Element | null)?.closest(".job-menu-wrap")) return;
+        if ((e.target as Element | null)?.closest(".job-menu-wrap, .job-actions")) return;
         pointerDrag = {
           jobId: job.id,
           label: jobName(job),
@@ -282,6 +301,20 @@ function jobRow(job: Job): HTMLElement {
       },
     },
     open,
+    el(
+      "div",
+      { className: "job-actions" },
+      el("button", {
+        type: "button",
+        className: `job-transcribe-btn${state.kind === "running" ? " stop" : ""}`,
+        textContent: state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại",
+        ariaLabel: `${state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại"} ${jobName(job)}`,
+        onclick: (event: Event) => {
+          event.stopPropagation();
+          runJobAction(job);
+        },
+      }),
+    ),
     menu,
   );
   return row;

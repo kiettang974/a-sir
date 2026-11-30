@@ -514,6 +514,7 @@ fn a_checkpoint_skips_finished_chunks_and_keeps_their_timing() {
     let checkpoint = Checkpoint {
         fingerprint: fingerprint(&source).unwrap(),
         model: Some(crate::models::DEFAULT_MODEL_ID.to_owned()),
+        transcription_style: Default::default(),
         chunks: vec![(0, 16_000), (16_000, 32_000)],
         done: vec![vec![Segment {
             start_ms: 0,
@@ -553,6 +554,7 @@ fn a_checkpoint_for_a_changed_source_is_ignored() {
     let stale = Checkpoint {
         fingerprint: "khác".into(),
         model: None,
+        transcription_style: Default::default(),
         chunks: vec![(0, 1)],
         done: vec![vec![]],
     };
@@ -688,6 +690,7 @@ fn resuming_a_checkpointed_job_keeps_its_original_model_and_new_jobs_use_the_new
     let checkpoint = Checkpoint {
         fingerprint: fingerprint(&first_src).unwrap(),
         model: Some("whisper-large-v3-turbo".to_owned()),
+        transcription_style: Default::default(),
         chunks: vec![(0, 16_000), (16_000, 32_000)],
         done: vec![vec![Segment {
             start_ms: 0,
@@ -743,6 +746,7 @@ fn a_checkpoint_from_a_different_model_is_ignored() {
     let wrong_model = Checkpoint {
         fingerprint: fingerprint(&source).unwrap(),
         model: Some("phowhisper-medium-q5_0".to_owned()),
+        transcription_style: Default::default(),
         chunks: vec![(0, 16_000), (16_000, 32_000)],
         done: vec![vec![Segment {
             start_ms: 0,

@@ -3,7 +3,7 @@
 **Approved:** 2026-11-26 · **Owner:** `kietta` · **Scope:** All `ui/src/` screens.
 
 ## Aesthetic World
-The cool-slate sidebar (`--paper`) keeps the recording queue distinct from the light canvas (`--sheet`) for reading transcripts and editing meeting notes. White cards (`--card`) and dark slate text (`--ink`) keep the focus on the transcript. Cobalt (`--accent`) marks primary actions, selection, timestamps, and table headers.
+The cool-slate navigation (`--paper`) anchors the app, the recording queue stays visible beside the active record, and the light canvas (`--sheet`) holds transcripts and meeting documents. White cards (`--card`) and dark slate text (`--ink`) keep the focus on the source material. Cobalt (`--accent`) marks primary actions, selection, timestamps, and table headers. Settings, Voice Memos, and live recording use a focused canvas with the queue out of the way; narrow windows reflow navigation and put the queue above the active document.
 
 Dial: ENERGY 1 / RHYTHM 1 / MOTION 1
 

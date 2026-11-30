@@ -34,7 +34,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 type JobState =
   | { kind: "queued" }
-  | { kind: "running"; percent: number; eta_s: number | null }
+  | { kind: "running"; percent: number; eta_s: number | null; phase: "loadingModel" | "preparingAudio" | "findingSilences" | "transcribing" }
   | { kind: "done"; txt: string; srt: string }
   | { kind: "failed"; message: string }
   | { kind: "cancelled" };
@@ -160,8 +160,9 @@ function statusText(state: JobState): string {
       return paused ? "Đang tạm dừng" : "Đang chờ";
     case "running": {
       if (paused) return `Đang tạm dừng ở ${state.percent}%`;
+      const phase = { loadingModel: "Đang nạp model", preparingAudio: "Đang chuẩn bị audio", findingSilences: "Đang phân tích khoảng lặng", transcribing: "Đang chép lời" }[state.phase];
       const eta = state.eta_s === null ? "" : `, còn khoảng ${duration(state.eta_s)}`;
-      return `${state.percent}%${eta}`;
+      return `${phase} · ${state.percent}%${eta}`;
     }
     case "done":
       return "Đã xong";
@@ -733,13 +734,13 @@ function queuePane(): HTMLElement {
         },
         icon("folderPlus", 15),
       ),
-      busy || paused
+      busy || (paused && jobs.some((j) => j.state.kind === "queued"))
         ? el(
             "button",
             {
               className: "icon-btn",
-              title: paused ? "Tiếp tục" : "Tạm dừng",
-              ariaLabel: paused ? "Tiếp tục hàng chờ" : "Tạm dừng hàng chờ",
+              title: paused ? "Bắt đầu chép lời" : "Tạm dừng",
+              ariaLabel: paused ? "Bắt đầu chép lời trong hàng chờ" : "Tạm dừng hàng chờ",
               onclick: () => invoke("set_paused", { paused: !paused }),
             },
             icon(paused ? "play" : "pause", 15),

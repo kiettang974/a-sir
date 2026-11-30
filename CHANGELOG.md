@@ -4,6 +4,8 @@
 
 - Sắp xếp lại không gian làm việc: điều hướng riêng, hàng đợi cạnh bản ghi đang xem và bố cục thích ứng theo kích thước cửa sổ.
 - Thêm tuỳ chọn mức tài nguyên cho chép lời, gợi ý model theo bộ nhớ máy và hiển thị engine cùng số luồng đã chạy gần nhất.
+- Khi bắt đầu chép một file riêng, hàng chờ tự dừng sau file đó; có thể chủ động tiếp tục các file còn lại.
+- Hiển thị thứ tự và thời lượng các file nguồn trong bản ghi ghép, đồng thời cho phép chọn model AI khi kết nối tài khoản trong bước thiết lập ban đầu.
 
 ## v0.8.0 (2026-11-30)
 

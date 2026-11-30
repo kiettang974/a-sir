@@ -509,6 +509,44 @@ body.dragging-job {
   border-radius: var(--radius-md);
   border: 1px solid transparent;
 }
+.job-merge-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.job-merge-badge .ico:last-child { margin-left: 2px; color: var(--ink-soft); }
+.job-merge-sources {
+  margin: 12px 8px 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-strong);
+}
+.job-merge-heading { display: block; margin-bottom: 7px; color: var(--ink-soft); font-size: 12px; }
+.job-merge-sources ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  border-left: 3px solid var(--accent-soft);
+  list-style-position: inside;
+}
+.job-merge-sources li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--card-selected);
+  color: var(--ink);
+  font-size: 12px;
+}
+.job-merge-sources time { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .job-open:hover { background: var(--hover-wash); }
 .job-name {
   display: block;

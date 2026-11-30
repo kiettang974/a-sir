@@ -28,6 +28,24 @@ pub fn is_supported(path: &Path) -> bool {
         .is_some_and(|e| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+pub fn duration_seconds(path: &Path) -> Option<u64> {
+    let file = File::open(path).ok()?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension(path.extension()?.to_str()?);
+    let format = symphonia::default::get_probe()
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?
+        .format;
+    let params = &format.default_track()?.codec_params;
+    Some(params.n_frames? / u64::from(params.sample_rate?))
+}
+
 /// Disk-backed 16 kHz mono signed 16-bit little-endian PCM stream.
 /// Lets long recordings (3–6+ hours) transcribe one 15-minute chunk at a time without
 /// holding the full decoded audio in RAM.

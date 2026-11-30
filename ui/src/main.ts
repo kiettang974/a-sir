@@ -42,6 +42,7 @@ type Job = {
   id: number;
   source: string;
   title: string | null;
+  mergeSources?: { name: string; durationS: number | null }[];
   model?: string | null;
   group?: string | null;
   recordingType?: "meeting" | "interview" | "selfNote" | "lecture" | null;
@@ -194,6 +195,12 @@ function jobStatusLine(job: Job): string {
   return tag ? `${base} · ${tag}` : base;
 }
 
+function formatDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 async function rerunJob(id: number) {
   try {
     const newId = await invoke<number>("rerun", { id });
@@ -265,10 +272,22 @@ function jobRow(job: Job): HTMLElement {
         select(job.id);
       },
     },
+    job.mergeSources?.length
+      ? el("span", { className: "job-merge-badge" }, icon("merge", 13), `Đã ghép · ${job.mergeSources.length} tệp`, icon("chevronDown", 13))
+      : null,
     el("span", { className: "job-name", textContent: jobName(job) }),
     el("span", { className: `job-status status-${state.kind}`, textContent: jobStatusLine(job) }),
     state.kind === "running"
       ? progressBar(state.percent)
+      : null,
+    job.mergeSources?.length
+      ? el("div", { className: "job-merge-sources" },
+          el("span", { className: "job-merge-heading", textContent: "Ghép theo thứ tự từ:" }),
+          el("ol", {}, ...job.mergeSources.map((source) => el("li", {},
+            el("span", { textContent: source.name }),
+            source.durationS != null ? el("time", { textContent: formatDuration(source.durationS) }) : null,
+          ))),
+        )
       : null,
   );
   const menuItems: { label: string; danger?: boolean; run: () => void }[] = [];

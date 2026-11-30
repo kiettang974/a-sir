@@ -108,6 +108,9 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
   let keyVerified = false;
   let keyStatus = "";
   let keyStatusBad = false;
+  let providerModels: string[] = [];
+  let selectedAiModel = "";
+  let loadingProviderModels = false;
 
   let unlistenProgress: (() => void) | null = null;
   const cleanup = () => {
@@ -214,7 +217,19 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       await invoke("set_api_key", { provider: chosenProvider, key: trimmed });
       const freshAi = await invoke<AiView>("ai_settings");
       aiData = freshAi;
-      const model = freshAi.models[chosenProvider] ?? "";
+      let model = selectedAiModel || freshAi.models[chosenProvider] || freshAi.recommendedModels?.[chosenProvider]?.[0] || "";
+      try {
+        loadingProviderModels = true;
+        draw();
+        providerModels = await invoke<string[]>("list_models", { provider: chosenProvider });
+        if (!providerModels.includes(model) && providerModels.length > 0) model = providerModels[0];
+        selectedAiModel = model;
+      } catch {
+        providerModels = [];
+      } finally {
+        loadingProviderModels = false;
+      }
+      freshAi.models[chosenProvider] = model;
       await invoke("save_ai_settings", {
         settings: {
           defaultProvider: chosenProvider,
@@ -225,7 +240,7 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       });
       const res = await invoke<TestConnectionView>("test_provider", {
         provider: chosenProvider,
-        model,
+        model: selectedAiModel || model,
       });
       testingKey = false;
       keyVerified = res.ok;
@@ -366,6 +381,29 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
       textContent: `Lấy API key ${PROVIDER_NAME[chosenProvider]}`,
       onclick: () => void invoke("open_url", { url: PROVIDER_KEY_URL[chosenProvider] }),
     });
+    const modelOptions = [...new Set([
+      ...(aiData?.recommendedModels?.[chosenProvider] ?? []),
+      ...providerModels,
+      aiData?.models[chosenProvider] ?? "",
+    ].filter(Boolean))];
+    if (!selectedAiModel || !modelOptions.includes(selectedAiModel)) {
+      selectedAiModel = aiData?.models[chosenProvider] ?? modelOptions[0] ?? "";
+    }
+    const modelSelect = el(
+      "select",
+      {
+        className: "field",
+        id: "onboarding-ai-model",
+        ariaLabel: `Model AI ${PROVIDER_NAME[chosenProvider]}`,
+        disabled: testingKey || loadingProviderModels || modelOptions.length === 0,
+        onchange: () => { selectedAiModel = modelSelect.value; keyVerified = false; keyStatus = ""; },
+      },
+      ...modelOptions.map((model) => el("option", {
+        value: model,
+        selected: model === selectedAiModel,
+        textContent: model,
+      })),
+    ) as HTMLSelectElement;
     const step2Nodes: (HTMLElement | null)[] = [
       stepper(),
       el("h1", { textContent: "Kết nối tài khoản AI" }),
@@ -392,6 +430,11 @@ export function onboardingPane(onComplete: () => void): HTMLElement {
           getKeyLink,
         ),
         keyInput,
+      ),
+      el("div", { className: "onboarding-key-row" },
+        el("label", { className: "field-label", htmlFor: "onboarding-ai-model", textContent: "Model AI" }),
+        modelSelect,
+        loadingProviderModels ? el("span", { className: "hint", textContent: "Đang tải danh sách model…" }) : null,
       ),
       keyStatus
         ? el("p", {

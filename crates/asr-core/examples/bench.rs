@@ -1,13 +1,13 @@
 //! Engine benchmark: transcribe a 16 kHz mono WAV and report RTF, raw/normalized
 //! Vietnamese WER & CER (keeping diacritics, Unicode NFC), and hallucination count.
 //!
-//! bench <model> <vad> <wav> <reference.txt> <out.txt> [--beam N] [--no-vad] [--pad MS] [--ts]
+//! bench <model> <vad> <wav> <reference.txt> <out.txt> [--profile eco|balanced|max] [--threads N] [--cpu] [--beam N] [--no-vad] [--pad MS] [--ts]
 
 use std::path::Path;
 use std::time::Instant;
 
 use asr_core::output::to_txt;
-use asr_core::transcriber::{Control, Transcriber, WhisperCpp, WhisperOptions};
+use asr_core::transcriber::{Control, ResourceProfile, Transcriber, WhisperCpp, WhisperOptions};
 use asr_core::transcript::lines;
 use unicode_normalization::UnicodeNormalization;
 
@@ -93,16 +93,34 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 6 {
         eprintln!(
-            "Usage: bench <model> <vad> <wav> <reference.txt> <out.txt> [--beam N] [--no-vad] [--pad MS] [--ts]"
+            "Usage: bench <model> <vad> <wav> <reference.txt> <out.txt> [--profile eco|balanced|max] [--threads N] [--cpu] [--beam N] [--no-vad] [--pad MS] [--ts]"
         );
         std::process::exit(1);
     }
     let flag = |name: &str| a.iter().position(|x| x == name);
+    let profile = match flag("--profile")
+        .and_then(|i| a.get(i + 1))
+        .map(String::as_str)
+    {
+        Some("eco") => ResourceProfile::Eco,
+        Some("max") => ResourceProfile::Max,
+        Some("balanced") | None => ResourceProfile::Balanced,
+        Some(other) => {
+            eprintln!("Unknown resource profile: {other}");
+            std::process::exit(2);
+        }
+    };
+    let n_threads = flag("--threads")
+        .and_then(|i| a.get(i + 1))
+        .map(|value| value.parse::<i32>().expect("--threads must be an integer"))
+        .unwrap_or(profile.threads() as i32);
     let options = WhisperOptions {
         beam_size: flag("--beam").map_or(1, |i| a[i + 1].parse().unwrap()),
+        use_gpu: flag("--cpu").is_none(),
         use_vad: flag("--no-vad").is_none(),
         timestamps: flag("--ts").is_some(),
         speech_pad_ms: flag("--pad").map_or(400, |i| a[i + 1].parse().unwrap()),
+        n_threads,
         ..Default::default()
     };
 
@@ -142,8 +160,11 @@ fn main() {
 
     println!(
         "{options:?}\n\
+         backend {} · profile {profile:?} · threads {}\n\
          audio {audio_s:.1}s | load {load_s:.2}s | run {run_s:.1}s | RTF {rtf:.3} ({:.1}x realtime) | {} segments\n\
          words {} vs ref {} | WER(raw) {wer_raw:.2}% | WER(NFC norm) {wer_norm:.2}% | CER(NFC norm) {cer_norm:.2}% | phantom {phantom}",
+        engine.backend_name(),
+        n_threads,
         audio_s / run_s.max(0.001),
         segments.len(),
         hyp_norm.len(),

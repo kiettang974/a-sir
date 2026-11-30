@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use audio_server::AudioServer;
@@ -36,6 +36,14 @@ use asr_core::{Job, JobRunner, JobState, Paths, Queue, audio};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AsrRuntimeInfo {
+    model_id: String,
+    backend: String,
+    threads: usize,
+}
+
 struct App {
     runner: JobRunner,
     workspace: Workspace,
@@ -49,6 +57,7 @@ struct App {
     live_transcription_style: Mutex<TranscriptionStyle>,
     live_starting: AtomicBool,
     recordings_dir: PathBuf,
+    last_asr_runtime: Arc<Mutex<Option<AsrRuntimeInfo>>>,
 }
 
 struct LiveStartReservation<'a>(&'a AtomicBool);
@@ -297,14 +306,22 @@ fn start_live_recording(
     let model_id = app.runner.default_model();
     let profile = app.workspace.resource_profile();
     let models = app.models.clone();
+    let live_runtime = app.last_asr_runtime.clone();
+    let live_model_id = model_id.clone();
     let preview_language = language.clone();
     let preview_handle = handle.clone();
     *recorder = Some(LiveRecorder::start(
         path,
         move || {
-            models
+            let engine = models
                 .load_with_language(&model_id, profile, prompt, Some(&preview_language))
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            *live_runtime.lock().unwrap_or_else(|e| e.into_inner()) = Some(AsrRuntimeInfo {
+                model_id: live_model_id,
+                backend: engine.backend_name().to_owned(),
+                threads: profile.threads(),
+            });
+            Ok(engine)
         },
         move |text| {
             preview_handle.emit("live-transcript", text).ok();
@@ -1055,6 +1072,7 @@ struct SystemInfo {
     arch: &'static str,
     chip: String,
     ram_gb: u64,
+    available_ram_gb: u64,
     cpu_cores: usize,
 }
 
@@ -1080,33 +1098,47 @@ fn detect_system_info() -> &'static SystemInfo {
             arch: std::env::consts::ARCH,
             chip,
             ram_gb,
+            available_ram_gb: 0,
             cpu_cores,
         }
     })
 }
 
 #[cfg(target_os = "macos")]
-fn detect_hw() -> (String, u64) {
-    let chip = Command::new("sysctl")
-        .args(["-n", "machdep.cpu.brand_string"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_default();
-    let ram_bytes = Command::new("sysctl")
-        .args(["-n", "hw.memsize"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse::<u64>().ok())
+fn detect_available_ram_gb() -> u64 {
+    let Ok(output) = Command::new("vm_stat").output() else {
+        return 0;
+    };
+    let Ok(stats) = String::from_utf8(output.stdout) else {
+        return 0;
+    };
+    let page_size = stats
+        .lines()
+        .next()
+        .into_iter()
+        .flat_map(|line| line.split(|c: char| !c.is_ascii_digit()))
+        .find_map(|part| part.parse::<u64>().ok())
         .unwrap_or(0);
-    let ram_gb = (ram_bytes + 536_870_912) / 1_073_741_824;
-    (chip, ram_gb)
+    if page_size == 0 {
+        return 0;
+    }
+    let reclaimable_pages: u64 = stats
+        .lines()
+        .filter(|line| {
+            line.starts_with("Pages free:")
+                || line.starts_with("Pages inactive:")
+                || line.starts_with("Pages speculative:")
+        })
+        .filter_map(|line| {
+            line.split_once(':')
+                .and_then(|(_, value)| value.trim().trim_end_matches('.').parse::<u64>().ok())
+        })
+        .sum();
+    reclaimable_pages.saturating_mul(page_size) / 1_073_741_824
 }
 
 #[cfg(target_os = "windows")]
-fn detect_hw() -> (String, u64) {
+fn windows_memory_bytes() -> Option<(u64, u64)> {
     #[repr(C)]
     struct MemoryStatusEx {
         dw_length: u32,
@@ -1133,12 +1165,57 @@ fn detect_hw() -> (String, u64) {
         ull_avail_virtual: 0,
         ull_avail_extended_virtual: 0,
     };
-    let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
-    let ram_gb = if ok {
-        (status.ull_total_phys + 536_870_912) / 1_073_741_824
-    } else {
-        0
-    };
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+        .then_some((status.ull_total_phys, status.ull_avail_phys))
+}
+
+#[cfg(target_os = "windows")]
+fn detect_available_ram_gb() -> u64 {
+    windows_memory_bytes()
+        .map(|(_, available)| available / 1_073_741_824)
+        .unwrap_or(0)
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+fn detect_available_ram_gb() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|contents| {
+            contents
+                .lines()
+                .find(|line| line.starts_with("MemAvailable:"))
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|value| value.parse::<u64>().ok())
+        })
+        .map(|ram_kb| ram_kb / 1_048_576)
+        .unwrap_or(0)
+}
+
+#[cfg(target_os = "macos")]
+fn detect_hw() -> (String, u64) {
+    let chip = Command::new("sysctl")
+        .args(["-n", "machdep.cpu.brand_string"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    let ram_bytes = Command::new("sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let ram_gb = (ram_bytes + 536_870_912) / 1_073_741_824;
+    (chip, ram_gb)
+}
+
+#[cfg(target_os = "windows")]
+fn detect_hw() -> (String, u64) {
+    let ram_gb = windows_memory_bytes()
+        .map(|(total, _)| (total + 536_870_912) / 1_073_741_824)
+        .unwrap_or(0);
     let chip = std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();
     (chip, ram_gb)
 }
@@ -1186,6 +1263,7 @@ struct LocalModelsView {
     transcription_style: TranscriptionStyle,
     system: SystemInfo,
     models: Vec<LocalModelView>,
+    last_engine: Option<AsrRuntimeInfo>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1197,7 +1275,8 @@ struct LocalModelProgress {
 
 fn local_models_view(app: &App) -> LocalModelsView {
     let selected = app.workspace.asr_model();
-    let system = detect_system_info().clone();
+    let mut system = detect_system_info().clone();
+    system.available_ram_gb = detect_available_ram_gb();
     let models = app
         .models
         .list()
@@ -1220,6 +1299,11 @@ fn local_models_view(app: &App) -> LocalModelsView {
         transcription_style: app.workspace.transcription_style(),
         system,
         models,
+        last_engine: app
+            .last_asr_runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone(),
     }
 }
 
@@ -1371,6 +1455,8 @@ fn main() {
             let awake = KeepAwake::default();
             let load_store = models_store.clone();
             let load_ws = workspace.clone();
+            let last_asr_runtime = Arc::new(Mutex::new(None));
+            let load_runtime = last_asr_runtime.clone();
             let runner = JobRunner::start(
                 Paths {
                     data: data.clone(),
@@ -1378,16 +1464,20 @@ fn main() {
                 },
                 selected_model,
                 move |model_id, language, style| {
+                    let profile = load_ws.resource_profile();
                     let prompt = transcriber::transcription_prompt(
                         style,
                         transcriber::glossary_prompt(&load_ws.glossary()),
                     );
-                    load_store.load_with_language(
-                        model_id,
-                        load_ws.resource_profile(),
-                        prompt,
-                        language,
-                    )
+                    let engine =
+                        load_store.load_with_language(model_id, profile, prompt, language)?;
+                    *load_runtime.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(AsrRuntimeInfo {
+                            model_id: model_id.to_owned(),
+                            backend: engine.backend_name().to_owned(),
+                            threads: profile.threads(),
+                        });
+                    Ok(engine)
                 },
                 move |queue: &Queue| {
                     awake.update(queue.busy);
@@ -1408,6 +1498,7 @@ fn main() {
                 live_transcription_style: Mutex::new(TranscriptionStyle::default()),
                 live_starting: AtomicBool::new(false),
                 recordings_dir,
+                last_asr_runtime,
             });
             Ok(())
         })

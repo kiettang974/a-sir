@@ -60,6 +60,7 @@ type SystemInfo = {
   arch: string;
   chip: string;
   ramGb: number;
+  availableRamGb?: number;
   cpuCores: number;
 };
 
@@ -142,6 +143,7 @@ export type LocalModelsView = {
   transcriptionStyle: TranscriptionStyle;
   system?: SystemInfo;
   models: LocalModelView[];
+  lastEngine?: { modelId: string; backend: string; threads: number } | null;
 };
 
 type SummaryProfile = {
@@ -573,6 +575,7 @@ export function settingsPane(initialTab?: TabId): HTMLElement {
 }
 
 const CURATED_SPEECH_IDS = [
+  "whisper-small",
   "whisper-large-v3-turbo-q5_0",
   "whisper-large-v3-turbo",
   "whisper-large-v3",
@@ -580,6 +583,7 @@ const CURATED_SPEECH_IDS = [
 ];
 
 const SPEECH_PLAIN_DESC: Record<string, string> = {
+  "whisper-small": "Nhẹ, hỗ trợ nhiều ngôn ngữ và phù hợp với máy 4 GB RAM; model lớn thường chính xác hơn.",
   "whisper-large-v3-turbo-q5_0": "Nhanh, ít tốn RAM, phù hợp với máy 8 GB và cuộc họp dài.",
   "whisper-large-v3-turbo": "Cân bằng tốc độ và độ chính xác tiếng Việt & tiếng Anh.",
   "whisper-large-v3": "Chính xác cao nhất cho nhiều thuật ngữ khó (cần máy ≥ 16 GB RAM).",
@@ -588,7 +592,12 @@ const SPEECH_PLAIN_DESC: Record<string, string> = {
 
 function recommendedSpeechId(data: LocalModelsView): string {
   const ram = data.system?.ramGb ?? 8;
-  const preferred = ram <= 8 ? "whisper-large-v3-turbo-q5_0" : "whisper-large-v3-turbo";
+  const available = data.system?.availableRamGb ?? 0;
+  const preferred = ram <= 4 || (available > 0 && available <= 2)
+    ? "whisper-small"
+    : ram <= 8 || (available > 0 && available <= 4)
+      ? "whisper-large-v3-turbo-q5_0"
+      : "whisper-large-v3-turbo";
   if (data.models.some((m) => m.id === preferred && m.compatible !== false)) return preferred;
   return data.models.find((m) => m.compatible !== false)?.id ?? data.selected;
 }
@@ -611,7 +620,14 @@ function speechSection(
   const recId = recommendedSpeechId(data);
   const sys = data.system;
   const hwSummary = sys
-    ? [sys.chip || (OS_LABEL[sys.os] ?? sys.os), sys.ramGb > 0 ? `${sys.ramGb} GB RAM` : ""].filter(Boolean).join(" · ")
+    ? [
+        sys.chip || (OS_LABEL[sys.os] ?? sys.os),
+        sys.ramGb > 0 ? `${sys.ramGb} GB RAM` : "",
+        sys.availableRamGb ? `${sys.availableRamGb} GB RAM khả dụng` : "",
+      ].filter(Boolean).join(" · ")
+    : "";
+  const lastEngineModel = data.lastEngine
+    ? data.models.find((model) => model.id === data.lastEngine?.modelId)?.name ?? data.lastEngine.modelId
     : "";
 
   const speedGroup = el(
@@ -911,6 +927,12 @@ function speechSection(
     {},
     el("h3", { textContent: "Model chép lời" }),
     hwSummary ? el("p", { className: "settings-device", textContent: hwSummary }) : null,
+    data.lastEngine
+      ? el("p", {
+          className: "settings-device",
+          textContent: `Engine chạy gần nhất: ${lastEngineModel} · ${data.lastEngine.backend} · ${data.lastEngine.threads} luồng`,
+        })
+      : null,
     mainModelList,
     transcriptionStyleBox,
     resourceBox,

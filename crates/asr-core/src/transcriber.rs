@@ -202,9 +202,10 @@ impl ResourceProfile {
         {
             let p_cores = Self::performance_cores().min(Self::available_cores());
             match self {
-                ResourceProfile::Eco => (p_cores / 2).max(2).min(p_cores),
-                // Keep Balanced and Max strictly on P-cores when Metal is active.
-                ResourceProfile::Balanced | ResourceProfile::Max => p_cores.max(2),
+                ResourceProfile::Eco => (p_cores * 2 / 5).max(1).min(p_cores),
+                ResourceProfile::Balanced => (p_cores * 7 / 10).max(2).min(p_cores),
+                // Max uses every P-core. E-cores remain excluded to avoid ggml thread-barrier stalls.
+                ResourceProfile::Max => p_cores,
             }
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
@@ -257,12 +258,17 @@ pub trait Transcriber {
         samples: &[f32],
         control: &Control,
     ) -> Result<Vec<Segment>, TranscribeError>;
+
+    fn backend_name(&self) -> &'static str {
+        "CPU"
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct WhisperOptions {
     pub language: Option<String>,
     pub beam_size: i32,
+    pub use_gpu: bool,
     pub use_vad: bool,
     pub speech_pad_ms: i32,
     /// Off = one line per chunk (about 30 s), as faster-whisper's batched pipeline does.
@@ -277,6 +283,7 @@ impl Default for WhisperOptions {
         Self {
             language: Some("vi".into()),
             beam_size: 1,
+            use_gpu: true,
             use_vad: true,
             speech_pad_ms: 250,
             timestamps: false,
@@ -291,6 +298,7 @@ pub struct WhisperCpp {
     state: Mutex<WhisperState>,
     vad_ctx: Option<Mutex<WhisperVadContext>>,
     options: WhisperOptions,
+    backend: &'static str,
 }
 
 impl WhisperCpp {
@@ -315,10 +323,32 @@ impl WhisperCpp {
             WhisperContext::new_with_params(&model_path, params)
                 .and_then(|c| c.create_state().map(|s| (c, s)))
         };
-        let (ctx, state) = try_load(true, true)
-            .or_else(|_| try_load(true, false))
-            .or_else(|_| try_load(false, false))
-            .map_err(engine)?;
+        let gpu_backend = if cfg!(target_os = "macos") {
+            "Metal"
+        } else if cfg!(target_os = "windows") {
+            "Vulkan"
+        } else {
+            "CPU"
+        };
+        let gpu_context = if options.use_gpu && gpu_backend != "CPU" {
+            try_load(true, true).or_else(|_| try_load(true, false)).ok()
+        } else {
+            None
+        };
+        let (ctx, state, backend) = match gpu_context {
+            Some((ctx, state)) => (ctx, state, gpu_backend),
+            None => {
+                let (ctx, state) = try_load(false, false).map_err(engine)?;
+                let backend = if options.use_gpu && gpu_backend != "CPU" {
+                    "CPU (GPU fallback)"
+                } else if !options.use_gpu {
+                    "CPU (forced)"
+                } else {
+                    "CPU"
+                };
+                (ctx, state, backend)
+            }
+        };
         let vad_ctx = if options.use_vad {
             let mut vad_params = WhisperVadContextParams::default();
             vad_params.set_use_gpu(false);
@@ -333,6 +363,7 @@ impl WhisperCpp {
             state: Mutex::new(state),
             vad_ctx,
             options,
+            backend,
         })
     }
 }
@@ -419,6 +450,10 @@ fn merge_spans(spans: &[(usize, usize)], max_len: usize) -> Vec<(usize, usize)> 
 }
 
 impl Transcriber for WhisperCpp {
+    fn backend_name(&self) -> &'static str {
+        self.backend
+    }
+
     fn transcribe(
         &self,
         samples: &[f32],
@@ -547,6 +582,14 @@ impl QwenAsr {
 
 #[cfg(not(unix))]
 impl Transcriber for QwenAsr {
+    fn backend_name(&self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            "CPU (Accelerate)"
+        } else {
+            "CPU"
+        }
+    }
+
     fn transcribe(&self, _: &[f32], _: &Control) -> Result<Vec<Segment>, TranscribeError> {
         Err(TranscribeError::Engine(
             "Qwen3-ASR chưa chạy được trên Windows.".into(),
@@ -648,10 +691,30 @@ impl Transcriber for QwenAsr {
 #[cfg(test)]
 mod tests {
     use super::{
-        SAMPLE_RATE, adaptive_audio_ctx, glossary_prompt, is_audible_span, merge_spans,
-        merge_spans_with_gap,
+        ResourceProfile, SAMPLE_RATE, adaptive_audio_ctx, glossary_prompt, is_audible_span,
+        merge_spans, merge_spans_with_gap,
     };
     use crate::glossary::Term;
+
+    #[test]
+    fn resource_profiles_use_monotonic_cpu_thread_budgets() {
+        let eco = ResourceProfile::Eco.threads();
+        let balanced = ResourceProfile::Balanced.threads();
+        let max = ResourceProfile::Max.threads();
+        assert!(eco <= balanced);
+        assert!(balanced <= max);
+
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            assert_eq!(
+                max,
+                ResourceProfile::performance_cores().min(ResourceProfile::available_cores())
+            );
+            if max >= 3 {
+                assert!(balanced < max);
+            }
+        }
+    }
 
     #[test]
     fn adaptive_audio_ctx_trims_short_spans_and_keeps_full_for_long() {

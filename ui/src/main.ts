@@ -896,46 +896,6 @@ function queuePane(): HTMLElement {
         )
       : null,
     queueList(),
-    el(
-      "footer",
-      { className: "queue-foot" },
-      hasVoiceMemos ? el(
-        "button",
-        {
-          id: "queue-memos",
-          className: `queue-destination${view === "memos" ? " active" : ""}`,
-          ariaCurrent: view === "memos" ? "page" : null,
-          onclick: openMemos,
-        },
-        icon("mic", 15),
-        el("span", { textContent: "Ghi âm" }),
-      ) : null,
-      el(
-        "button",
-        {
-          id: "queue-settings",
-          className: `queue-destination${view === "settings" ? " active" : ""}`,
-          ariaCurrent: view === "settings" ? "page" : null,
-          onclick: () => {
-            view = "settings";
-            selected = null;
-            render();
-          },
-        },
-        icon("sliders", 16),
-        "Cấu hình",
-      ),
-      el(
-        "button",
-        {
-          className: "icon-btn push-right tour-trigger",
-          title: "Hướng dẫn nhanh",
-          ariaLabel: "Xem hướng dẫn nhanh",
-          onclick: (ev) => startOnboardingTour(ev.currentTarget as HTMLButtonElement),
-        },
-        icon("help", 16),
-      ),
-    ),
   );
 }
 
@@ -1494,6 +1454,31 @@ function firstRun(): HTMLElement {
   return activeOnboarding;
 }
 
+function appNav(): HTMLElement {
+  const recordsActive = ["reader", "note", "aiClean", "diagram"].includes(view);
+  const settingsActive = view === "settings";
+  const item = (label: string, glyph: Parameters<typeof icon>[0], active: boolean, action: () => void) =>
+    el("button", {
+      className: `app-nav-item${active ? " active" : ""}`,
+      ariaCurrent: active ? "page" : null,
+      ariaLabel: label,
+      title: label,
+      onclick: action,
+    }, icon(glyph, 17), el("span", { textContent: label }));
+  return el("nav", { className: "app-nav", ariaLabel: "Điều hướng chính" },
+    el("div", { className: "app-brand", title: "ASR Studio" }, el("span", { className: "app-brand-mark", ariaHidden: "true" }, "A"), el("span", { className: "app-brand-name", textContent: "ASR Studio" })),
+    el("div", { className: "app-nav-items" },
+      item("Bản ghi", "fileText", recordsActive, () => { view = "reader"; readerTab = "transcript"; render(); }),
+      item("Ghi âm trực tiếp", "mic", view === "liveRecording", () => { view = "liveRecording"; livePreview = ""; render(); }),
+      hasVoiceMemos ? item("Ghi âm", "mic", view === "memos", () => void openMemos()) : null,
+    ),
+    el("div", { className: "app-nav-bottom" },
+      item("Cấu hình", "sliders", settingsActive, () => { view = "settings"; selected = null; render(); }),
+      el("button", { className: "app-nav-item", title: "Hướng dẫn nhanh", ariaLabel: "Xem hướng dẫn nhanh", onclick: (event) => startOnboardingTour(event.currentTarget as HTMLButtonElement) }, icon("help", 17), el("span", { textContent: "Hướng dẫn" })),
+    ),
+  );
+}
+
 function rightPane(): HTMLElement {
   if (view === "liveRecording") {
     const profiles = [
@@ -1687,7 +1672,7 @@ function render() {
 
   root.replaceChildren(
     modelsReady
-      ? el("div", { className: "layout" }, queuePane(), el("main", {}, rightPane()))
+      ? el("div", { className: `layout${["settings", "memos", "liveRecording"].includes(view) ? " layout-focused" : ""}` }, appNav(), queuePane(), el("main", {}, rightPane()))
       : firstRun(),
   );
   refreshMemoControls();

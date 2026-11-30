@@ -75,13 +75,13 @@ Vị trí file trên máy (đặt trong `app/src/main.rs` `main`):
 
 | File | Dùng để |
 |---|---|
-| `bench.rs` | Đo engine: `bench <model> <vad> <wav> <reference.txt> <out.txt> [--beam N] [--no-vad] [--pad MS] [--ts]`, in tốc độ và độ lệch từ so với bản tham chiếu do engine cũ tạo |
+| `bench.rs` | Đo engine: `bench <model> <vad> <wav> <reference.txt> <out.txt> [--profile eco|balanced|max] [--threads N] [--cpu] [--beam N] [--no-vad] [--pad MS] [--ts]`; so sánh CPU/GPU, số luồng, RTF và WER/CER trên cùng audio |
 | `run_job.rs` | Chạy engine thật qua `JobRunner` thật: `run_job <models dir> <work dir> <audio file>` (env `HOLD_S` để giữ process đo RAM) |
 | `list_memos.rs` | In số bản ghi `voice_memos::list` thấy được |
 
 ### app
 
-`app/src/main.rs`: struct `App { runner, workspace, models_dir, output_dir }` được `manage`; `main` dựng đường dẫn, `JobRunner::start` với `models::load_engine` và callback phát event `"queue"` + `KeepAwake` (chạy `caffeinate` khi `busy`). `off_thread` chạy việc mạng/blocking trên `spawn_blocking`.
+`app/src/main.rs`: struct `App { runner, workspace, models, output_dir, audio_server, live_recorder, last_asr_runtime }` được `manage`; `main` dựng đường dẫn, `JobRunner::start` nạp model và giữ thông tin backend/số luồng gần nhất, callback phát event `"queue"` + `KeepAwake` (chạy `caffeinate` khi `busy`). `off_thread` chạy việc mạng/blocking trên `spawn_blocking`.
 
 | Command | Chuyển tiếp sang |
 |---|---|
@@ -108,7 +108,7 @@ Vị trí file trên máy (đặt trong `app/src/main.rs` `main`):
 | `excel_template` / `import_excel_template(path)` / `reset_excel_template` / `export_note_excel(rows, path)` | `workspace.excel_template_name/import_excel_template/reset_excel_template/export_excel` |
 | `allow_job_audio(id)` | `Transcript::source` + kiểm tra quyền đọc file + đăng ký vào `audio_server::AudioServer` (`http://127.0.0.1:<port>/audio/<id>?token=...`, hỗ trợ HTTP Range 206 cho WKWebView) |
 | `download_models` | `models::download_model` (model đang chọn), phát event `"model-progress"` (off_thread) |
-| `local_models` | `models::CATALOG` + `models::is_ready` + `workspace.asr_model` → `LocalModelsView` |
+| `local_models` | `models::CATALOG` + `models::is_ready` + `workspace.asr_model` + RAM tổng/khả dụng và backend/số luồng ASR gần nhất → `LocalModelsView` |
 | `download_local_model(model_id)` | `models::download_model`, phát event `"local-model-progress"` (off_thread) |
 | `select_local_model(model_id)` | kiểm `models::is_ready` → `workspace.set_asr_model` + `runner.set_default_model` |
 
@@ -129,7 +129,7 @@ Nếu checkout có `ui/mock/`, chạy `pnpm --dir ui preview:mock`. Cấu hình 
 
 | File | Sở hữu | Hàm chính | `invoke` |
 |---|---|---|---|
-| `main.ts` | Entry: state toàn cục, hàng đợi, bản chép lời, merge selection và màn ghi microphone trực tiếp với bốn loại bản ghi | `main` (gồm `listen("live-transcript")`), `rightPane` (reader/memos/settings/note/liveRecording), `toggleLiveRecording`, `mergeSelectedRecords` | `start_live_recording`, `stop_live_recording`, `merge_jobs`, cùng các lệnh hàng đợi hiện có |
+| `main.ts` | Entry: state toàn cục, app navigation, Queue cạnh canvas bản ghi, merge selection và màn ghi microphone trực tiếp với bốn loại bản ghi | `main` (gồm `listen("live-transcript")`), `appNav`, `rightPane` (reader/memos/settings/note/liveRecording), `toggleLiveRecording`, `mergeSelectedRecords` | `start_live_recording`, `stop_live_recording`, `merge_jobs`, cùng các lệnh hàng đợi hiện có |
 | `note.ts` | Pane bảng tóm tắt: form tạo, bảng sửa tại chỗ (contentEditable), mục "Cần xác nhận", nghe lại evidence, tự lưu, HTML email | `notePane(id, name, links)` (bên trong: `showForm`, `drawForm`, `showNote`, `draw`, `save`, `play`), `emailHtml` (bảng gửi đi, style inline), `cleanHtml` (whitelist b/i/br/a http), `plainText`, `fromModelText` (`**bold**`, xuống dòng), `handlePaste`, `editable`; hằng `DEFAULT_INTRO`, `SAVE_DELAY_MS` | `ai_settings`, `summarize_job`, `save_note`, `load_note`, `allow_job_audio` |
 | `context.ts` | Ghi chú, tệp đính kèm và xử lý bản làm sạch theo từng bản ghi | `contextTabBody`, `aiCleanPane`, `getAiCleanButtonState` | `get_meeting_context`, `save_meeting_context_notes`, `add_meeting_context_files`, `remove_meeting_context_file`, `preview_ai_clean`, `save_ai_clean`, `load_ai_clean` |
 | `diagram.ts` | Sơ đồ SVG có thu phóng, mục Cần xác nhận và xuất PNG hoặc `.drawio` | `diagramPane(id, name, hasTranscriptText, links)`, `getDiagramButtonState` | `ai_settings`, `generate_diagram`, `load_diagram`, `save_diagram`, `render_diagram`, `export_diagram_file` |

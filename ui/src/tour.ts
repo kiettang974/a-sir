@@ -11,27 +11,27 @@ type TourStep = {
 const STEPS: TourStep[] = [
   {
     target: "#queue-add",
-    title: "1. Thêm file ghi âm",
+    title: "Thêm file ghi âm",
     body: "Thả file vào cửa sổ hoặc bấm Thêm file trong danh sách bản ghi.",
   },
   {
     target: ".queue .jobs",
-    title: "2. Danh sách bản ghi",
+    title: "Danh sách bản ghi",
     body: "A-Sir chép lời tại máy. Bạn có thể tìm bản ghi theo tên và sắp xếp chúng theo nhóm.",
   },
   {
     target: "#queue-settings",
-    title: "3. Model & API key AI",
+    title: "Model & API key AI",
     body: "Đổi model chép lời, nhập API key hoặc quản lý từ vựng riêng.",
   },
   {
     target: ".layout main",
-    title: "4. Nghe lại & sửa trực tiếp",
+    title: "Nghe lại & sửa trực tiếp",
     body: "Bấm mốc giờ để tua nghe đúng đoạn, bấm thẳng vào chữ để sửa và tự lưu.",
   },
   {
     target: ".layout main",
-    title: "5. Làm sạch, biên bản và sơ đồ",
+    title: "Làm sạch, biên bản và sơ đồ",
     body: "Mở Bản chép, Bản làm sạch, Biên bản hoặc Sơ đồ từ cùng một bản ghi.",
   },
 ];

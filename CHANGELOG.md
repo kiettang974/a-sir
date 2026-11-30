@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.1 (2026-11-30)
+
+- Rút gọn một số câu hướng dẫn lặp trong hướng dẫn nhanh, màn hình trống và trạng thái tạo sơ đồ.
+
 ## v0.9.0 (2026-11-30)
 
 - Tự nhận diện domain cho sơ đồ và dùng các ví dụ đã xuất để gợi ý dạng sơ đồ phù hợp hơn.

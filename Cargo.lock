@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "asr-studio"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "asr-core",
  "serde",

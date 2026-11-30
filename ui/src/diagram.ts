@@ -920,10 +920,9 @@ export function diagramPane(
           className: "diagram-loading-title",
           textContent: st.diagram ? "Đang vẽ lại sơ đồ…" : "Đang tạo sơ đồ…",
         }),
-        el("p", {
-          className: "diagram-loading-sub",
-          textContent: st.statusMessage || "AI đang phân tích nội dung và dựng bố cục sơ đồ.",
-        }),
+        st.statusMessage
+          ? el("p", { className: "diagram-loading-sub", textContent: st.statusMessage })
+          : null,
         el("div", { className: "diagram-loading-bar" }, bar),
         meta,
       ),

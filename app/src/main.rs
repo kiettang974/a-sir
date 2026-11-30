@@ -944,15 +944,27 @@ async fn generate_diagram(
     };
     let workspace = app.workspace.clone();
     off_thread(move || {
-        workspace
+        let mut diagram = workspace
             .generate_diagram_with_options(
                 &transcript,
                 strategy.as_deref(),
                 uncertainty_mode.as_deref(),
             )
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        diagram.transcript_hash = Some(asr_core::diagram::transcript_fingerprint(&transcript));
+        Ok(diagram)
     })
     .await
+}
+
+#[tauri::command]
+fn diagram_source_hash(app: State<App>, id: u64, source: Option<String>) -> Result<String, String> {
+    let transcript = app.runner.transcript(id)?;
+    let text = match source.as_deref() {
+        Some("raw") => transcript.text()?,
+        _ => transcript.text_for_summary()?,
+    };
+    Ok(asr_core::diagram::transcript_fingerprint(&text))
 }
 
 #[tauri::command]
@@ -963,6 +975,52 @@ fn load_diagram(app: State<App>, id: u64) -> Result<Option<serde_json::Value>, S
 #[tauri::command]
 fn save_diagram(app: State<App>, id: u64, diagram: serde_json::Value) -> Result<PathBuf, String> {
     app.runner.transcript(id)?.save_diagram(&diagram)
+}
+
+#[tauri::command]
+fn diagram_examples(app: State<App>) -> Vec<asr_core::diagram_examples::DiagramExample> {
+    app.workspace.diagram_examples()
+}
+
+#[tauri::command]
+fn update_diagram_example_domain(
+    app: State<App>,
+    id: String,
+    domain: String,
+) -> Result<(), String> {
+    app.workspace.update_diagram_example_domain(&id, &domain)
+}
+
+#[tauri::command]
+fn remove_diagram_example(app: State<App>, id: String) -> Result<(), String> {
+    app.workspace.remove_diagram_example(&id)
+}
+
+#[tauri::command]
+fn clear_diagram_examples(app: State<App>) -> Result<(), String> {
+    app.workspace.save_diagram_examples(&[])
+}
+
+#[tauri::command]
+fn record_diagram_export(
+    app: State<App>,
+    id: u64,
+    initial: serde_json::Value,
+    final_diagram: serde_json::Value,
+    format: String,
+) -> Result<(), String> {
+    let transcript = app.runner.transcript(id)?;
+    let text = match initial.get("source").and_then(|v| v.as_str()) {
+        Some("cleaned") => transcript.text_for_summary()?,
+        _ => transcript.text()?,
+    };
+    let domain = initial
+        .get("domain")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_owned();
+    app.workspace
+        .record_diagram_export(&text, initial, final_diagram, domain, format)
 }
 
 #[tauri::command]
@@ -1573,8 +1631,14 @@ fn main() {
             load_note,
             sync_note_glossary,
             generate_diagram,
+            diagram_source_hash,
             load_diagram,
             save_diagram,
+            diagram_examples,
+            update_diagram_example_domain,
+            remove_diagram_example,
+            clear_diagram_examples,
+            record_diagram_export,
             render_diagram,
             export_diagram_file,
             meeting_templates,

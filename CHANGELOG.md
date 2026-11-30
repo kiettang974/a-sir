@@ -1,5 +1,12 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.0 (2026-11-30)
+
+- Tự nhận diện domain cho sơ đồ và dùng các ví dụ đã xuất để gợi ý dạng sơ đồ phù hợp hơn.
+- Lưu bản AI ban đầu cùng bản cuối người dùng xuất PNG/Draw.io; cho phép sửa nhãn domain, xoá từng ví dụ hoặc đặt lại dữ liệu học.
+- Tái sử dụng sơ đồ đã xác nhận khi fingerprint transcript và loại sơ đồ trùng khớp; tự tạo lại khi nội dung transcript nguồn thay đổi.
+- Lưu fingerprint theo bản chép lời để phát hiện thay đổi ở bản gốc/làm sạch và tránh hiển thị sơ đồ cũ.
+
 ## v0.8.2 (2026-11-30)
 
 - Sắp xếp lại không gian làm việc: điều hướng riêng, hàng đợi cạnh bản ghi đang xem và bố cục thích ứng theo kích thước cửa sổ.

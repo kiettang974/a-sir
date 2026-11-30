@@ -5,9 +5,11 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::ai::{AiError, LlmClient};
 use crate::clean;
+use crate::diagram_examples::DiagramExample;
 use crate::glossary::Term;
 use crate::transcript;
 use crate::ve_engine;
@@ -54,6 +56,8 @@ pub struct DiagramUncertainty {
 pub struct ProcessDiagram {
     pub title: String,
     #[serde(default)]
+    pub domain: String,
+    #[serde(default)]
     pub summary: String,
     #[serde(default)]
     pub caption: String,
@@ -83,6 +87,8 @@ pub struct ProcessDiagram {
     pub strategy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncertainty_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
@@ -95,6 +101,10 @@ pub enum DiagramError {
     InvalidDiagram(String),
     #[error("{}", format_ai_error(.0))]
     Ai(#[from] AiError),
+}
+
+pub fn transcript_fingerprint(transcript: &str) -> String {
+    format!("{:x}", Sha256::digest(transcript.as_bytes()))
 }
 
 fn format_insufficient(reason: &str) -> String {
@@ -265,6 +275,7 @@ fn schema() -> Value {
             "sufficient": { "type": "boolean" },
             "insufficientReason": text,
             "title": text,
+            "domain": text,
             "summary": text,
             "caption": text,
             "reader": text,
@@ -288,6 +299,7 @@ fn schema() -> Value {
             "sufficient",
             "insufficientReason",
             "title",
+            "domain",
             "summary",
             "caption",
             "reader",
@@ -550,10 +562,14 @@ fn build_user_prompt(
     strategy: Option<&str>,
     uncertainty_mode: Option<&str>,
     terms: &[Term],
+    examples: &[&DiagramExample],
 ) -> String {
     let mut prompt = String::from(
-        "Hãy phân tích toàn bộ bản chép lời sau đây và tạo sơ đồ trực quan theo đúng JSON schema đã khai báo.",
+        "Hãy phân tích toàn bộ bản chép lời sau đây, gán một nhãn domain ngắn cho chủ đề, rồi tạo sơ đồ trực quan theo đúng JSON schema đã khai báo.",
     );
+    if strategy.is_none() {
+        prompt.push_str("\n\nTính nhất quán khi tạo lại: chọn đúng một dạng sơ đồ phù hợp nhất với bản chép lời và giữ lựa chọn đó xuyên suốt lần phân tích. Không đổi sang dạng khác chỉ để làm mới cách trình bày. Ưu tiên một luồng quy trình chính, chỉ thêm nhánh khi bản chép có điều kiện hoặc kết quả khác nhau. Dùng số lượng nút, cạnh và mức chi tiết tối thiểu để diễn đạt đầy đủ nguồn. Nếu bản chép không đổi thì giữ nguyên chiến lược và cấu trúc sơ đồ giữa các lần tạo.");
+    }
     if let Some(hint) = strategy_instruction(strategy) {
         prompt.push_str("\n\nYêu cầu bắt buộc về dạng sơ đồ:\n");
         prompt.push_str(hint);
@@ -572,6 +588,18 @@ fn build_user_prompt(
         prompt.push_str("\n\nDanh sách thuật ngữ dự án (dùng đúng chính tả trên sơ đồ):\n");
         prompt.push_str(&glossary);
     }
+    if !examples.is_empty() {
+        prompt.push_str("\n\nVí dụ đã được người dùng xác nhận bằng cách xuất file, chọn ví dụ gần nội dung nhất. Nhãn domain và cặp sơ đồ ban đầu/cuối chỉ là gợi ý về cách chọn dạng và chỉnh sửa. Ưu tiên dữ kiện transcript hiện tại; không sao chép nội dung cũ. Trả về domain ngắn, nhất quán cho chủ đề hiện tại.\n");
+        for example in examples {
+            prompt.push_str("\n<confirmed-example>\nDomain: ");
+            prompt.push_str(&example.domain);
+            prompt.push_str("\nBản AI ban đầu: ");
+            prompt.push_str(&example.initial.to_string());
+            prompt.push_str("\nBản người dùng xuất: ");
+            prompt.push_str(&example.final_diagram.to_string());
+            prompt.push_str("\n</confirmed-example>\n");
+        }
+    }
     let compact = strip_timestamps_for_diagram(transcript);
     prompt.push_str("\n\n<transcript>\n");
     prompt.push_str(&compact);
@@ -587,6 +615,8 @@ struct ModelResponse {
     insufficient_reason: String,
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    domain: String,
     #[serde(default)]
     summary: String,
     #[serde(default)]
@@ -674,6 +704,7 @@ fn parse_and_validate_with_lint(
         .collect();
 
     let summary = parsed.summary.trim().to_owned();
+    let domain = parsed.domain.trim().to_owned();
     let caption = if parsed.caption.trim().is_empty() {
         summary.clone()
     } else {
@@ -747,6 +778,7 @@ fn parse_and_validate_with_lint(
             return Ok((
                 ProcessDiagram {
                     title,
+                    domain,
                     summary,
                     caption,
                     reader,
@@ -762,6 +794,7 @@ fn parse_and_validate_with_lint(
                     model: model.trim().to_owned(),
                     strategy: response_strategy,
                     uncertainty_mode: None,
+                    transcript_hash: None,
                 },
                 render_issues,
             ));
@@ -822,6 +855,7 @@ fn parse_and_validate_with_lint(
     Ok((
         ProcessDiagram {
             title,
+            domain,
             summary,
             caption,
             reader,
@@ -837,6 +871,7 @@ fn parse_and_validate_with_lint(
             model: model.trim().to_owned(),
             strategy: response_strategy,
             uncertainty_mode: None,
+            transcript_hash: None,
         },
         Vec::new(),
     ))
@@ -1019,10 +1054,30 @@ pub fn generate_with_glossary(
     uncertainty_mode: Option<&str>,
     terms: &[Term],
 ) -> Result<ProcessDiagram, DiagramError> {
+    generate_with_examples(
+        client,
+        model,
+        transcript,
+        strategy,
+        uncertainty_mode,
+        terms,
+        &[],
+    )
+}
+
+pub fn generate_with_examples(
+    client: &dyn LlmClient,
+    model: &str,
+    transcript: &str,
+    strategy: Option<&str>,
+    uncertainty_mode: Option<&str>,
+    terms: &[Term],
+    examples: &[&DiagramExample],
+) -> Result<ProcessDiagram, DiagramError> {
     if transcript.trim().is_empty() {
         return Err(DiagramError::EmptyTranscript);
     }
-    let user = build_user_prompt(transcript, strategy, uncertainty_mode, terms);
+    let user = build_user_prompt(transcript, strategy, uncertainty_mode, terms, examples);
     let schema_val = schema();
     let strategy_tag = strategy
         .map(str::trim)

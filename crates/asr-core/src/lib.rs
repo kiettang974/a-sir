@@ -54,6 +54,7 @@ pub mod clean;
 pub mod context;
 pub mod deliverable;
 pub mod diagram;
+pub mod diagram_examples;
 pub mod diagram_render;
 pub mod docx;
 pub mod excel;

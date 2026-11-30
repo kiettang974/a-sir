@@ -2110,6 +2110,7 @@ mod tests {
     fn news_feed_diagram() -> ProcessDiagram {
         ProcessDiagram {
             title: "Kiến trúc News Feed (Đường ghi & Đường đọc)".into(),
+            domain: String::new(),
             summary: "So sánh đường ghi (fan-out) và đường đọc (fan-in tác giả lớn).".into(),
             caption: String::new(),
             reader: String::new(),
@@ -2188,6 +2189,7 @@ mod tests {
             model: "local".into(),
             strategy: None,
             uncertainty_mode: None,
+            transcript_hash: None,
         }
     }
 
@@ -2195,6 +2197,7 @@ mod tests {
     fn uncertainty_modes_preserve_source_spec_and_only_footer_adds_card() {
         let base = ProcessDiagram {
             title: "Quy trình mẫu".into(),
+            domain: String::new(),
             summary: String::new(),
             caption: String::new(),
             reader: String::new(),
@@ -2237,6 +2240,7 @@ mod tests {
             model: "test".into(),
             strategy: Some("process-flow".into()),
             uncertainty_mode: Some("inline".into()),
+            transcript_hash: None,
         };
 
         let inline_out = render_diagram(&base).unwrap();
@@ -2297,6 +2301,7 @@ mod tests {
     fn payment_approval_with_cycle_and_diamond_has_zero_overlaps() {
         let diagram = ProcessDiagram {
             title: "Quy trình duyệt thanh toán".into(),
+            domain: String::new(),
             summary: String::new(),
             caption: String::new(),
             reader: String::new(),
@@ -2336,6 +2341,7 @@ mod tests {
             model: String::new(),
             strategy: None,
             uncertainty_mode: None,
+            transcript_hash: None,
         };
         let layout = layout_diagram(&diagram).unwrap();
         assert_zero_overlaps(&layout);
@@ -2345,6 +2351,7 @@ mod tests {
     fn dense_four_way_decision_fanout_has_zero_label_overlaps() {
         let diagram = ProcessDiagram {
             title: "Phân loại yêu cầu hỗ trợ".into(),
+            domain: String::new(),
             summary: String::new(),
             caption: String::new(),
             reader: String::new(),
@@ -2378,6 +2385,7 @@ mod tests {
             model: String::new(),
             strategy: None,
             uncertainty_mode: None,
+            transcript_hash: None,
         };
         let layout = layout_diagram(&diagram).unwrap();
         assert_zero_overlaps(&layout);

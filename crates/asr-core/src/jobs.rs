@@ -26,11 +26,15 @@ const MIN_CHUNK_S: usize = 60;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum JobState {
     Queued,
-    Running { percent: u8, eta_s: Option<u64> },
+    Running { percent: u8, eta_s: Option<u64>, phase: JobPhase },
     Done { txt: PathBuf, srt: PathBuf },
     Failed { message: String },
     Cancelled,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JobPhase { LoadingModel, PreparingAudio, FindingSilences, Transcribing }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
@@ -161,6 +165,17 @@ impl Shared {
         self.publish(&state);
     }
 
+    fn set_running_phase(&self, id: u64, phase: JobPhase) {
+        let mut state = self.lock();
+        if let Some(job) = state.jobs.iter_mut().find(|j| j.id == id)
+            && let JobState::Running { phase: current, .. } = &mut job.state
+            && *current != phase
+        {
+            *current = phase;
+            self.publish(&state);
+        }
+    }
+
     fn work_dir(&self, id: u64) -> PathBuf {
         self.paths.data.join("work").join(id.to_string())
     }
@@ -211,7 +226,8 @@ impl JobRunner {
             state: Mutex::new(State {
                 jobs,
                 groups,
-                paused: false,
+                // New and recovered jobs wait for an explicit user action.
+                paused: true,
                 next_id,
                 default_model,
             }),
@@ -534,6 +550,7 @@ where
             JobState::Running {
                 percent: 0,
                 eta_s: None,
+                phase: JobPhase::LoadingModel,
             },
         );
 
@@ -555,6 +572,7 @@ where
                 .map_err(|e| e.to_string()),
         }
         .and_then(|()| {
+            shared.set_running_phase(job.id, JobPhase::PreparingAudio);
             process(
                 shared,
                 loaded.as_ref().expect("loaded above").2.as_ref(),
@@ -625,12 +643,14 @@ fn process(
 
     let mut checkpoint = match saved_checkpoint {
         Some(cp) if cp.chunks.last().map(|&(_, end)| end) == Some(pcm.len()) => cp,
-        _ => Checkpoint {
+        _ => {
+            shared.set_running_phase(job.id, JobPhase::FindingSilences);
+            Checkpoint {
             fingerprint,
             model: Some(job_model.to_owned()),
             chunks: plan_chunks(&pcm.silence_ends()?, pcm.len()),
             done: Vec::new(),
-        },
+        }},
     };
 
     let total = pcm.len().max(1);
@@ -656,6 +676,7 @@ fn process(
         // Whatever interrupted the last attempt has been dealt with above.
         shared.interrupt.store(false, Ordering::Relaxed);
         let index = checkpoint.done.len();
+        shared.set_running_phase(job.id, JobPhase::Transcribing);
         let (start, end) = checkpoint.chunks[index];
         let chunk_samples = pcm.read_range(start, end)?;
         let control = Control {
@@ -725,12 +746,17 @@ fn report_progress(
             let rate = done_now as f64 / started.elapsed().as_secs_f64().max(0.001);
             ((total - done.min(total)) as f64 / rate) as u64
         });
-        let percent = (done * 100 / total) as u8;
+        let percent = if done > 0 {
+            (done.saturating_mul(100) / total).max(1).min(100) as u8
+        } else {
+            0
+        };
         let mut state = shared.lock();
         if let Some(job) = state.jobs.iter_mut().find(|j| j.id == id)
             && let JobState::Running {
                 percent: old,
                 eta_s: old_eta,
+                ..
             } = &mut job.state
             && *old != percent
         {

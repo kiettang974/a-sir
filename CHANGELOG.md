@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.7.1 (2026-11-30)
+
+- Chờ người dùng bấm Bắt đầu chép lời trước khi xử lý file mới hoặc file được khôi phục.
+- Hiển thị giai đoạn nạp model, chuẩn bị audio, phân tích khoảng lặng và chép lời trong hàng chờ.
+
 ## v0.7.0 (2026-11-29)
 
 - Hiện thanh phát ở chân tab Bản làm sạch khi bấm mốc giờ hoặc đoạn gốc. Thanh phát vẫn hiển thị khi cuộn qua các đoạn sửa.

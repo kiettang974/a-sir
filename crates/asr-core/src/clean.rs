@@ -313,9 +313,27 @@ fn is_safe_clean_edit(before: &str, after: &str) -> bool {
         return false;
     }
     if before_words.len() >= 6 {
-        let min_allowed = (before_words.len() * 60) / 100; // cannot drop > 40% of words
-        let max_allowed = (before_words.len() * 165).div_ceil(100); // cannot inflate > 1.65x
-        if after_words.len() < min_allowed || after_words.len() > max_allowed {
+        let shorter = before_words.len().min(after_words.len());
+        let longer = before_words.len().max(after_words.len());
+        if shorter * 4 < longer * 3 {
+            return false;
+        }
+        // Keep most original words in order. This accepts isolated recognition/spelling
+        // corrections while rejecting plausible-sounding paraphrases and invented clauses.
+        let mut previous = vec![0usize; after_words.len() + 1];
+        let mut current = vec![0usize; after_words.len() + 1];
+        for before_word in &before_words {
+            for (j, after_word) in after_words.iter().enumerate() {
+                current[j + 1] = if before_word == after_word {
+                    previous[j] + 1
+                } else {
+                    current[j].max(previous[j + 1])
+                };
+            }
+            std::mem::swap(&mut previous, &mut current);
+            current.fill(0);
+        }
+        if previous[after_words.len()] * 4 < longer * 3 {
             return false;
         }
     }
@@ -553,6 +571,20 @@ mod tests {
     #[test]
     fn repeats_match_across_case_and_punctuation() {
         assert_eq!(collapse_repeats("Dạ, dạ dạ. dạ dạ"), "Dạ, [dạ ×5]");
+    }
+
+    #[test]
+    fn ai_clean_rejects_rewrites_that_replace_most_of_a_long_line() {
+        let original = "bây giờ đến yêu cầu giao là giao như thế nào cái này đúng rồi";
+        let rewrite = "bây giờ chúng ta sẽ bàn về kế hoạch giao hàng và thống nhất quy trình";
+        assert!(!is_safe_clean_edit(original, rewrite));
+    }
+
+    #[test]
+    fn ai_clean_allows_a_small_correction_that_keeps_the_original_sentence() {
+        let original = "bây giờ đến yêu cầu giao là giao như thế nào cái này đúng rồi";
+        let corrected = "bây giờ đến yêu cầu giao là giao như thế nào, cái này đúng rồi.";
+        assert!(is_safe_clean_edit(original, corrected));
     }
 
     #[test]

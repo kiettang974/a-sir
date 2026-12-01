@@ -365,6 +365,8 @@ function jobRow(job: Job): HTMLElement {
 async function forget(id: number) {
   try {
     await invoke("remove", { id });
+    mergeSelection = mergeSelection.filter((selectedId) => selectedId !== id);
+    refreshQueueOnly();
   } catch (e) {
     await message(String(e), { title: "Chưa xoá được bản ghi", kind: "warning" });
   }
@@ -485,6 +487,9 @@ async function clearQueue() {
   if (!yes) return;
   try {
     await invoke("clear_queue");
+    const removedIds = new Set(removable.map((job) => job.id));
+    mergeSelection = mergeSelection.filter((id) => !removedIds.has(id));
+    refreshQueueOnly();
   } catch (e) {
     await message(String(e), { title: "Chưa dọn được danh sách", kind: "warning" });
   }
@@ -1728,6 +1733,8 @@ async function main() {
   await listen<Queue>("queue", ({ payload }) => {
     const wasDone = jobs.find((j) => j.id === selected)?.state.kind === "done";
     jobs = payload.jobs;
+    const currentJobIds = new Set(jobs.map((job) => job.id));
+    mergeSelection = mergeSelection.filter((id) => currentJobIds.has(id));
     groups = payload.groups ?? [];
     paused = payload.paused;
     busy = payload.busy;

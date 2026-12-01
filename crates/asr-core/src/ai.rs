@@ -188,7 +188,7 @@ impl HttpClient {
         }
     }
 
-    /// Spends a few tokens to check the key and the model name (fail-fast: single attempt, 6s timeout).
+    /// Spends a few tokens to check the key and model, retrying temporary provider errors.
     pub fn ping(&self) -> Result<(), AiError> {
         let max_tokens = match self.provider {
             Provider::ChatGpt => 16,
@@ -196,7 +196,7 @@ impl HttpClient {
             Provider::Gemini => 8,
         };
         let (url, headers, body) = self.request("Reply OK", "ping", None, max_tokens);
-        self.send_once(&url, &headers, &body, PING_TIMEOUT)
+        self.send(&url, &headers, &body, PING_TIMEOUT)
             .map(|_| ())
     }
 
@@ -634,40 +634,6 @@ impl HttpClient {
             .build()
             .map_err(network)?;
         self.send_with_retries(&client, url, headers, body, 3)
-    }
-
-    fn send_once(
-        &self,
-        url: &str,
-        headers: &[(&'static str, String)],
-        body: &Value,
-        timeout: Duration,
-    ) -> Result<Value, AiError> {
-        let provider_label = self.provider.label();
-        let model_name = self.model.as_str();
-        let network = |e: reqwest::Error| {
-            if e.is_timeout() {
-                AiError::Network(format!(
-                    "Quá thời gian chờ phản hồi từ {provider_label} ({model_name}). Kiểm tra mạng hoặc thử model nhanh hơn."
-                ))
-            } else if e.is_connect() {
-                AiError::Network(format!(
-                    "Không kết nối được tới máy chủ {provider_label}. Kiểm tra Internet, VPN, proxy hoặc tường lửa. (Chi tiết: {})",
-                    e.without_url()
-                ))
-            } else {
-                AiError::Network(format!(
-                    "{provider_label} ({model_name}): {}",
-                    e.without_url()
-                ))
-            }
-        };
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(timeout)
-            .build()
-            .map_err(network)?;
-        self.send_with_retries(&client, url, headers, body, 0)
     }
 
     fn send_with(
@@ -1929,8 +1895,9 @@ mod tests {
     }
 
     #[test]
-    fn ping_fails_fast_without_retrying_503() {
+    fn ping_retries_temporary_overload_and_recovers() {
         let (url, seen) = serve_many(vec![
+            (503, json!({ "error": { "message": "high demand" } })),
             (503, json!({ "error": { "message": "high demand" } })),
             (
                 200,
@@ -1938,13 +1905,12 @@ mod tests {
             ),
         ]);
         let client = HttpClient::with_base_url(Provider::Gemini, "gemini-3.8-flash", "k", &url);
-        let err = client.ping().unwrap_err();
-        assert!(err.is_transient());
+        client.ping().unwrap();
         let mut count = 0;
         while seen.try_recv().is_ok() {
             count += 1;
         }
-        assert_eq!(count, 1, "ping must fail fast with 0 retries");
+        assert_eq!(count, 3, "ping retries temporary errors");
     }
 
     #[test]

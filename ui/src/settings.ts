@@ -1691,7 +1691,7 @@ function providerBlock(
     }
   };
 
-  /** Single fail-fast completion ping (6s timeout, 0 retries). */
+  /** Short completion ping; temporary provider errors use the shared retry policy. */
   const runTestConnection = async () => {
     if (!hint || testingConn) return;
     testingConn = true;
@@ -1766,7 +1766,7 @@ function providerBlock(
     className: "btn-ghost",
     textContent: "Thử kết nối",
     disabled: !hint,
-    title: hint ? `Gọi nhanh 1 yêu cầu tới ${name} (timeout 6s)` : "Lưu API key trước",
+    title: hint ? `Gọi thử ${name}; tự thử lại nếu lỗi tạm thời` : "Lưu API key trước",
     onclick: () => void runTestConnection(),
   }) as HTMLButtonElement;
 

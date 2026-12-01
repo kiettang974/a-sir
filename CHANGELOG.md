@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.2 (2026-12-01)
+
+- Sửa lỗi danh sách ghép còn giữ bản ghi đã xoá và khôi phục bố cục điều hướng theo ảnh mẫu.
+- Giữ tiêu đề biên bản dễ đọc ở cửa sổ hẹp và loại đề xuất làm sạch AI thay đổi quá nhiều từ gốc.
+- Tự thử lại kết nối AI khi nhà cung cấp gặp lỗi tạm thời.
+
 ## v0.9.1 (2026-11-30)
 
 - Rút gọn một số câu hướng dẫn lặp trong hướng dẫn nhanh, màn hình trống và trạng thái tạo sơ đồ.

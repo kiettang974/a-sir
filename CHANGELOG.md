@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.4 (2026-12-02)
+
+- Làm rõ nút sơ đồ được liên kết khi xem một mục cần xác nhận.
+
 ## v0.9.3 (2026-12-02)
 
 - Sửa lỗi xuất sơ đồ PNG trên macOS.

@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.3 (2026-12-02)
+
+- Sửa lỗi xuất sơ đồ PNG trên macOS.
+
 ## v0.9.2 (2026-12-02)
 
 - Cải thiện hàng đợi bản ghi và nhóm file ghép; thêm đổi tên nhanh và mở vị trí file.

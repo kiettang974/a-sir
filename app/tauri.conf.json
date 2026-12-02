@@ -1,6 +1,6 @@
 {
   "productName": "A-Sir",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "identifier": "com.asir.app",
   "build": {
     "beforeDevCommand": { "script": "pnpm dev", "cwd": "../ui" },
@@ -13,7 +13,7 @@
       { "label": "main", "title": "A-Sir", "width": 1120, "height": 760, "minWidth": 600, "minHeight": 460 }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src asset: http://asset.localhost http://127.0.0.1:*; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src asset: http://asset.localhost http://127.0.0.1:*; connect-src ipc: http://ipc.localhost",
       "assetProtocol": { "enable": true, "scope": [] }
     }
   },

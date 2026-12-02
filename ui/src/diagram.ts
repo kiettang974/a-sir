@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -1345,42 +1346,98 @@ export function diagramPane(
     extraClass = "",
   ): HTMLElement | null => {
     if (diagram.uncertainties.length === 0) return null;
+    const copyUncertainty = async (text: string, button: HTMLButtonElement) => {
+      try {
+        await writeText(text);
+        button.classList.add("copied");
+        button.dataset.tip = "Đã chép";
+        button.setAttribute("aria-label", "Đã chép");
+        window.setTimeout(() => {
+          if (!button.isConnected) return;
+          button.classList.remove("copied");
+          button.dataset.tip = "Sao chép";
+          button.setAttribute("aria-label", "Sao chép");
+        }, 1400);
+      } catch {
+        button.dataset.tip = "Lỗi sao chép";
+        button.setAttribute("aria-label", "Lỗi sao chép");
+      }
+    };
+    const uncertaintyText = (u: DiagramUncertainty, idx: number) =>
+      `?${idx + 1} ${u.item || "Chi tiết chưa rõ"}${u.reason ? `: ${u.reason}` : ""}`;
+
     return el(
-      "details",
-      { className: `diagram-uncertainties${extraClass ? ` ${extraClass}` : ""}` },
+      "div",
+      { className: `diagram-uncertainties-wrap${extraClass ? ` ${extraClass}` : ""}` },
       el(
-        "summary",
-        { className: "diagram-uncertainties-summary" },
-        el("span", { textContent: `Cần xác nhận (${diagram.uncertainties.length})` }),
-        el("span", { className: "diagram-uncertainties-toggle", ariaHidden: "true" }, icon("chevronDown", 20)),
+        "details",
+        { className: "diagram-uncertainties" },
+        el(
+          "summary",
+          { className: "diagram-uncertainties-summary" },
+          el("span", { textContent: `Cần xác nhận (${diagram.uncertainties.length})` }),
+          el("span", { className: "diagram-uncertainties-toggle", ariaHidden: "true" }, icon("chevronDown", 20)),
+        ),
+        el(
+          "ul",
+          { className: "diagram-uncertainty-list" },
+          ...diagram.uncertainties.map((u, idx) => {
+            const hasTarget =
+              mode !== "off" &&
+              svgEl !== null &&
+              findUncertaintyTarget(svgEl, diagram, u, idx, mode) !== null;
+            const copyButton = el(
+              "button",
+              {
+                className: "icon-btn-sm diagram-uncertainty-copy",
+                type: "button",
+                title: "Sao chép",
+                onclick: (ev: MouseEvent) => {
+                  ev.stopPropagation();
+                  void copyUncertainty(uncertaintyText(u, idx), ev.currentTarget as HTMLButtonElement);
+                },
+              },
+              icon("copy", 15),
+            );
+            copyButton.setAttribute("aria-label", "Sao chép");
+            return el(
+              "li",
+              {},
+              el("span", { className: "diagram-q-badge", textContent: `?${idx + 1}` }),
+              el("strong", { textContent: u.item || "Chi tiết chưa rõ" }),
+              u.reason ? el("span", { textContent: `: ${u.reason}` }) : null,
+              hasTarget
+                ? el("button", {
+                    className: "link diagram-jump-link",
+                    textContent: mode === "footer" ? "Xem ở khung chú giải" : "Xem trên biểu đồ",
+                    onclick: (ev: MouseEvent) => {
+                      ev.preventDefault();
+                      onJump(u, idx);
+                    },
+                  })
+                : null,
+              copyButton,
+            );
+          }),
+        ),
       ),
-      el(
-        "ul",
-        { className: "diagram-uncertainty-list" },
-        ...diagram.uncertainties.map((u, idx) => {
-          const hasTarget =
-            mode !== "off" &&
-            svgEl !== null &&
-            findUncertaintyTarget(svgEl, diagram, u, idx, mode) !== null;
-          return el(
-            "li",
-            {},
-            el("span", { className: "diagram-q-badge", textContent: `?${idx + 1}` }),
-            el("strong", { textContent: u.item || "Chi tiết chưa rõ" }),
-            u.reason ? el("span", { textContent: `: ${u.reason}` }) : null,
-            hasTarget
-              ? el("button", {
-                  className: "link diagram-jump-link",
-                  textContent: mode === "footer" ? "Xem ở khung chú giải" : "Xem trên biểu đồ",
-                  onclick: (ev: MouseEvent) => {
-                    ev.preventDefault();
-                    onJump(u, idx);
-                  },
-                })
-              : null,
-          );
-        }),
-      ),
+      (() => {
+        const button = el(
+          "button",
+          {
+            className: "icon-btn diagram-uncertainties-copy-all",
+            type: "button",
+            title: "Sao chép tất cả",
+            onclick: () => {
+              const text = diagram.uncertainties.map(uncertaintyText).join("\n");
+              void copyUncertainty(text, button);
+            },
+          },
+          icon("copy", 15),
+        );
+        button.setAttribute("aria-label", "Sao chép tất cả");
+        return button;
+      })(),
     );
   };
 

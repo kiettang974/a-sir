@@ -1909,9 +1909,12 @@ fn m_start(e: &Value) -> Result<Vec<Value>, String> {
     let x = req_f64(e, "x", "start")?;
     let y = req_f64(e, "y", "start")?;
     let d = f64_at(e, "d", 22.0);
+    let marker_color = str_at(e, "color")
+        .filter(|color| !matches!(*color, "warn" | "fill-warn"))
+        .unwrap_or("ink");
     let mut o = json!({
         "t": "ellipse", "x": x, "y": y, "w": d, "h": d,
-        "color": str_at(e, "color").unwrap_or("ink"), "fill": "ink", "rough": 0
+        "color": marker_color, "fill": "ink", "rough": 0
     });
     if let Some(id) = str_at(e, "id") {
         o.as_object_mut().unwrap().insert("id".into(), json!(id));
@@ -1923,7 +1926,10 @@ fn m_end(e: &Value) -> Result<Vec<Value>, String> {
     let x = req_f64(e, "x", "end")?;
     let y = req_f64(e, "y", "end")?;
     let d = f64_at(e, "d", 26.0);
-    let c = str_at(e, "color").unwrap_or("ink");
+    // Warning color belongs on unresolved steps, not on the terminal marker.
+    let c = str_at(e, "color")
+        .filter(|color| !matches!(*color, "warn" | "fill-warn"))
+        .unwrap_or("ink");
     let mut outer = json!({
         "t": "ellipse", "x": x, "y": y, "w": d, "h": d, "color": c
     });

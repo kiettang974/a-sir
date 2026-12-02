@@ -1,8 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
-## v0.9.2 (2026-12-01)
+## v0.9.2 (2026-12-02)
 
-- Sửa lỗi danh sách ghép còn giữ bản ghi đã xoá và khôi phục bố cục điều hướng theo ảnh mẫu.
+- Cải thiện hàng đợi bản ghi và nhóm file ghép; thêm đổi tên nhanh và mở vị trí file.
+- Ghi âm trực tiếp tự nhận dạng tiếng Việt, tiếng Anh và lời nói pha trộn; không dịch nội dung sang tiếng Anh.
+- Hoàn tất ghi âm ở luồng nền để giao diện không bị khóa; dùng đoạn có tiếng nói làm ngữ cảnh nhận dạng, tránh khoảng lặng dài.
+- Giảm kích thước hình thoi trong sơ đồ quy trình và sửa lỗi danh sách ghép còn giữ bản ghi đã xoá.
 - Giữ tiêu đề biên bản dễ đọc ở cửa sổ hẹp và loại đề xuất làm sạch AI thay đổi quá nhiều từ gốc.
 - Tự thử lại kết nối AI khi nhà cung cấp gặp lỗi tạm thời.
 

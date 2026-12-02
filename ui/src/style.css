@@ -2018,16 +2018,6 @@ select.field { appearance: auto; }
   pointer-events: none;
   animation: diagram-focus-pulse 0.7s ease-in-out 3;
 }
-.diagram-focus-label { pointer-events: none; }
-.diagram-focus-label rect {
-  fill: var(--paper);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-.diagram-focus-label text {
-  fill: var(--ink);
-  font: 600 12px/1.4 var(--ui);
-}
 @keyframes diagram-focus-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.25; }

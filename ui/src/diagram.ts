@@ -775,6 +775,7 @@ async function runGeneration(
   modelName: string,
   strategy?: DiagramStrategyId,
   uncertaintyMode?: UncertaintyDisplayMode,
+  force = false,
 ) {
   const st = getState(id);
   if (st.running) return;
@@ -803,6 +804,7 @@ async function runGeneration(
       strategy: chosen === "auto" ? null : chosen,
       uncertaintyMode: chosenUncertainty,
       source: st.source,
+      force,
     });
     let nextRendered: RenderedDiagram;
     try {
@@ -1272,7 +1274,6 @@ export function diagramPane(
     });
 
     svgEl.querySelectorAll(".diagram-focus-ring").forEach((n) => n.remove());
-    svgEl.querySelectorAll(".diagram-focus-label").forEach((n) => n.remove());
     svgEl.querySelectorAll(".diagram-focus-shake").forEach((n) => n.classList.remove("diagram-focus-shake"));
 
     const shakeNodes: Element[] = [target];
@@ -1303,51 +1304,7 @@ export function diagramPane(
       ring.setAttribute("height", String(bbox.height + padY * 2));
       ring.setAttribute("rx", "12");
       svgEl.append(ring);
-      const node = targetId ? findVeNodeText(diagram.veElements, targetId) : null;
-      const hasVisibleText = Boolean(
-        target.textContent?.trim() || (targetId && findElementByDataId(svgEl, `${targetId}~txt`)),
-      );
-      if (node?.kind === "node" && node.text.trim() && !hasVisibleText) {
-        const lines = node.text.trim().split(/\s+/).reduce<string[]>((result, word) => {
-          const last = result.at(-1) ?? "";
-          if (last.length + word.length + (last ? 1 : 0) > 42) result.push(word);
-          else result[result.length - 1] = last ? `${last} ${word}` : word;
-          return result;
-        }, [""]);
-        const boxWidth = Math.min(360, Math.max(132, Math.max(...lines.map((line) => line.length)) * 7.2 + 24));
-        const boxHeight = lines.length * 17 + 14;
-        const viewBox = svgEl.viewBox.baseVal;
-        let boxX = bbox.x + bbox.width + 12;
-        if (boxX + boxWidth > viewBox.width - 8) boxX = bbox.x - boxWidth - 12;
-        boxX = Math.max(8, Math.min(viewBox.width - boxWidth - 8, boxX));
-        const boxY = Math.max(8, Math.min(viewBox.height - boxHeight - 8, bbox.y + bbox.height / 2 - boxHeight / 2));
-        const label = document.createElementNS("http://www.w3.org/2000/svg", "g");
-        label.setAttribute("class", "diagram-focus-label");
-        label.setAttribute("aria-label", node.text);
-        const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-        bg.setAttribute("x", String(boxX));
-        bg.setAttribute("y", String(boxY));
-        bg.setAttribute("width", String(boxWidth));
-        bg.setAttribute("height", String(boxHeight));
-        bg.setAttribute("rx", "8");
-        label.append(bg);
-        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        text.setAttribute("x", String(boxX + 12));
-        text.setAttribute("y", String(boxY + 20));
-        lines.forEach((line, index) => {
-          const tspan = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
-          tspan.setAttribute("x", String(boxX + 12));
-          if (index > 0) tspan.setAttribute("dy", "17");
-          tspan.textContent = line;
-          text.append(tspan);
-        });
-        label.append(text);
-        svgEl.append(label);
-      }
-      window.setTimeout(() => {
-        ring.remove();
-        svgEl.querySelectorAll(".diagram-focus-label").forEach((n) => n.remove());
-      }, 2200);
+      window.setTimeout(() => ring.remove(), 2200);
     } catch {
       // Ignore getBBox errors on detached SVGs.
     }
@@ -1404,6 +1361,7 @@ export function diagramPane(
   const triggerGenerate = (
     strategy?: DiagramStrategyId,
     uncertaintyMode?: UncertaintyDisplayMode,
+    force = false,
   ) => {
     if (!hasTranscriptText) return;
     const picked = activeAi();
@@ -1414,7 +1372,7 @@ export function diagramPane(
       draw();
       return;
     }
-    void runGeneration(id, picked.name, picked.model, strategy, uncertaintyMode);
+    void runGeneration(id, picked.name, picked.model, strategy, uncertaintyMode, force);
   };
 
   const activateCachedVariant = async (
@@ -2061,7 +2019,7 @@ export function diagramPane(
             ? el("button", {
                 className: "link",
                 textContent: "Thử lại",
-                onclick: () => triggerGenerate(),
+                onclick: () => triggerGenerate(undefined, undefined, true),
               })
             : null,
         ),
@@ -2154,7 +2112,7 @@ export function diagramPane(
               title: picked
                 ? `Gửi văn bản đến ${picked.name}${picked.model ? ` (${picked.model})` : ""} để tạo lại`
                 : "Tạo lại sơ đồ bằng AI đã cấu hình",
-              onclick: () => triggerGenerate(),
+              onclick: () => triggerGenerate(undefined, undefined, true),
             },
             icon("sync", 15),
             el("span", { textContent: st.running ? "Đang tạo lại…" : "Tạo lại" }),
@@ -2284,7 +2242,7 @@ export function diagramPane(
             el("div", { className: "actions wrap task-actions" }, el("button", {
               className: "btn-primary",
               textContent: st.error ? "Thử tạo lại" : "Tạo sơ đồ",
-              onclick: () => triggerGenerate(),
+              onclick: () => triggerGenerate(undefined, undefined, Boolean(st.error)),
             })),
           )
         : null,

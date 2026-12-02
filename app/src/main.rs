@@ -1043,6 +1043,7 @@ async fn generate_diagram(
     strategy: Option<String>,
     uncertainty_mode: Option<String>,
     source: Option<String>,
+    force: bool,
 ) -> Result<ProcessDiagram, String> {
     let t = app.runner.transcript(id)?;
     let transcript = match source.as_deref() {
@@ -1052,10 +1053,11 @@ async fn generate_diagram(
     let workspace = app.workspace.clone();
     off_thread(move || {
         let mut diagram = workspace
-            .generate_diagram_with_options(
+            .generate_diagram_with_options_and_force(
                 &transcript,
                 strategy.as_deref(),
                 uncertainty_mode.as_deref(),
+                force,
             )
             .map_err(|e| e.to_string())?;
         diagram.transcript_hash = Some(asr_core::diagram::transcript_fingerprint(&transcript));

@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.5 (2026-12-02)
+
+- Nút Tạo lại luôn tạo sơ đồ mới thay vì dùng lại bản đã xuất trước đó.
+
 ## v0.9.4 (2026-12-02)
 
 - Làm rõ nút sơ đồ được liên kết khi xem một mục cần xác nhận.

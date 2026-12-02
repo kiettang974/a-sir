@@ -1,6 +1,6 @@
 {
   "productName": "A-Sir",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "identifier": "com.asir.app",
   "build": {
     "beforeDevCommand": { "script": "pnpm dev", "cwd": "../ui" },

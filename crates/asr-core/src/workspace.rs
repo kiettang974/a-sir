@@ -806,6 +806,18 @@ impl Workspace {
         strategy: Option<&str>,
         uncertainty_mode: Option<&str>,
     ) -> Result<ProcessDiagram, DiagramError> {
+        self.generate_diagram_with_options_and_force(transcript, strategy, uncertainty_mode, false)
+    }
+
+    /// Generates a diagram, optionally bypassing an exact previously exported example when the
+    /// user explicitly asks to create a fresh version.
+    pub fn generate_diagram_with_options_and_force(
+        &self,
+        transcript: &str,
+        strategy: Option<&str>,
+        uncertainty_mode: Option<&str>,
+        force: bool,
+    ) -> Result<ProcessDiagram, DiagramError> {
         if transcript.trim().is_empty() {
             return Err(DiagramError::EmptyTranscript);
         }
@@ -813,8 +825,9 @@ impl Workspace {
         let glossary = self.glossary();
         let saved_examples = self.diagram_examples();
         let fingerprint = diagram::transcript_fingerprint(transcript);
-        if let Some(example) =
-            diagram_examples::exact_match(&fingerprint, strategy, &saved_examples)
+        if !force
+            && let Some(example) =
+                diagram_examples::exact_match(&fingerprint, strategy, &saved_examples)
         {
             if let Ok(mut reused) =
                 serde_json::from_value::<ProcessDiagram>(example.final_diagram.clone())

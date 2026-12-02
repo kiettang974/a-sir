@@ -14,6 +14,7 @@ import { diagramPane, getDiagramButtonState } from "./diagram";
 import { el } from "./dom";
 import { icon } from "./icons";
 import {
+  type MenuAction,
   type LocalModelProgress,
   overflowMenu,
   progressBar,
@@ -42,13 +43,15 @@ type Job = {
   id: number;
   source: string;
   title: string | null;
-  mergeSources?: { name: string; durationS: number | null }[];
+  titleCustomized?: boolean;
+  mergeSources?: { name: string; durationS?: number | null; durationMs?: number }[];
   model?: string | null;
   group?: string | null;
   recordingType?: "meeting" | "interview" | "selfNote" | "lecture" | null;
   language?: "auto" | "vi" | "en" | null;
   speakerCount?: number | null;
   transcriptionStyle?: "standard" | "verbatim" | "cleanReadable" | "unclearAudio" | "interviewQa" | "customerSupportCall" | "technical" | "legal" | "medical" | "financial" | "bilingual";
+  mergedSources?: { name: string; durationMs?: number; durationS?: number | null }[];
   state: JobState;
 };
 type Recording = {
@@ -89,7 +92,13 @@ let newGroupName = "";
 let searchingQueue = false;
 let queueSearchQuery = "";
 const collapsedGroups = new Set<string>();
+const collapsedMergedSources = new Set<number>();
 let mergeSelection: number[] = [];
+let mergeInProgress = false;
+let renamingJobId: number | null = null;
+let renamingJobName = "";
+let renamingJobTarget: "queue" | "header" = "queue";
+let pendingJobTitleClick: { id: number; timer: number } | null = null;
 const MAX_MERGE_SELECTION = 5;
 let selectedGroup: string | null = null;
 let openColorGroup: string | null = null;
@@ -105,6 +114,13 @@ const GROUP_COLORS: { id: GroupColor; label: string }[] = [
   { id: "yellow", label: "Vàng" },
   { id: "none", label: "Không màu" },
 ];
+
+function groupFolderIcon(color: GroupColor, size = 19): SVGSVGElement {
+  const folder = icon("folder", size);
+  folder.classList.add("group-folder-icon");
+  if (color !== "none") folder.classList.add(color);
+  return folder;
+}
 const GROUP_COLOR_KEY = "asr-group-colors";
 function loadGroupColors(): Record<string, GroupColor> {
   try {
@@ -145,8 +161,8 @@ let readerNote = "";
 let view: "reader" | "memos" | "settings" | "note" | "aiClean" | "diagram" | "liveRecording" = "reader";
 let liveRecording = false;
 let liveRecordingType: "meeting" | "interview" | "selfNote" | "lecture" = "meeting";
-let liveLanguage: "auto" | "vi" | "en" = "auto";
-let liveSpeakerCount: number | null = 0;
+const LIVE_LANGUAGE = "auto" as const;
+const LIVE_SPEAKER_COUNT = 0;
 let liveStarting = false;
 let liveOperationText = "";
 let livePreview = "";
@@ -160,6 +176,13 @@ const memoChosen = new Set<string>();
 let download: { percent: number } | { error: string } | null = null;
 
 const jobName = (job: Job) => job.title ?? baseName(job.source);
+function markCleanTitleLocally(id: number) {
+  const job = jobs.find((item) => item.id === id);
+  if (!job || job.titleCustomized) return;
+  const suffix = " (Đã làm sạch)";
+  const title = jobName(job);
+  if (!title.endsWith(suffix)) job.title = `${title}${suffix}`;
+}
 
 const baseName = (path: string) => path.split("/").pop() ?? path;
 
@@ -195,18 +218,20 @@ function jobStatusLine(job: Job): string {
   return tag ? `${base} · ${tag}` : base;
 }
 
-function formatDuration(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
 async function rerunJob(id: number) {
   try {
     const newId = await invoke<number>("rerun", { id });
     select(newId);
   } catch (e) {
     await message(String(e), { title: "Chưa chạy lại được", kind: "warning" });
+  }
+}
+
+async function openJobLocation(job: Job) {
+  try {
+    await revealItemInDir(job.source);
+  } catch (error) {
+    await message(String(error), { title: "Không mở được vị trí", kind: "warning" });
   }
 }
 
@@ -248,77 +273,236 @@ function toggleMergeSelection(id: number, selectedForMerge: boolean) {
 }
 
 async function mergeSelectedRecords() {
-  if (mergeSelection.length < 2 || mergeSelection.length > MAX_MERGE_SELECTION) return;
+  if (mergeInProgress || mergeSelection.length < 2 || mergeSelection.length > MAX_MERGE_SELECTION) return;
+  const ids = [...mergeSelection];
+  mergeInProgress = true;
+  refreshQueueOnly();
   try {
-    const id = await invoke<number>("merge_jobs", { ids: mergeSelection });
-    mergeSelection = [];
+    const id = await invoke<number>("merge_jobs", { ids });
+    mergeSelection = mergeSelection.filter((selectedId) => !ids.includes(selectedId));
     await select(id);
-    refreshQueueOnly();
   } catch (e) {
     await message(String(e), { title: "Chưa ghép được file", kind: "warning" });
+  } finally {
+    mergeInProgress = false;
+    refreshQueueOnly();
   }
+}
+
+async function saveJobName(id: number, focusAfter = false) {
+  const target = renamingJobTarget;
+  const title = renamingJobName.trim();
+  renamingJobId = null;
+  renamingJobName = "";
+  if (!title) {
+    if (target === "header") render();
+    else refreshQueueOnly();
+    return;
+  }
+  try {
+    await invoke("rename_job", { id, title });
+    if (view === "reader" && selected === id) render();
+    else refreshQueueOnly();
+    if (focusAfter) {
+      const focusId = target === "header" ? `job-header-title-${id}` : `job-open-${id}`;
+      document.getElementById(focusId)?.focus({ preventScroll: true });
+    }
+  } catch (e) {
+    renamingJobId = id;
+    renamingJobName = title;
+    renamingJobTarget = target;
+    if (target === "header") render();
+    else refreshQueueOnly();
+    const inputId = target === "header" ? `job-header-rename-input-${id}` : `job-rename-input-${id}`;
+    document.getElementById(inputId)?.focus({ preventScroll: true });
+    await message(String(e), { title: "Chưa đổi được tên", kind: "warning" });
+  }
+}
+
+function saveRenameWhenClickingOutside(event: MouseEvent) {
+  const id = renamingJobId;
+  if (id === null) return;
+  const form = root.querySelector<HTMLElement>(".job-rename-form");
+  if (form && event.target instanceof Node && form.contains(event.target)) return;
+  window.setTimeout(() => {
+    if (renamingJobId === id) void saveJobName(id);
+  }, 0);
+}
+
+function beginJobRename(job: Job, target: "queue" | "header" = "queue") {
+  if (pendingJobTitleClick) window.clearTimeout(pendingJobTitleClick.timer);
+  pendingJobTitleClick = null;
+  renamingJobId = job.id;
+  renamingJobName = jobName(job);
+  renamingJobTarget = target;
+  if (target === "header") render();
+  else refreshQueueOnly();
+  const inputId = target === "header" ? `job-header-rename-input-${job.id}` : `job-rename-input-${job.id}`;
+  const input = document.getElementById(inputId) as HTMLInputElement | null;
+  input?.focus({ preventScroll: true });
+  input?.select();
+}
+
+function jobRenameForm(job: Job, target: "queue" | "header"): HTMLFormElement {
+  const inputId = target === "header" ? `job-header-rename-input-${job.id}` : `job-rename-input-${job.id}`;
+  const focusId = target === "header" ? `job-header-title-${job.id}` : `job-open-${job.id}`;
+  return el(
+    "form",
+    {
+      className: "job-rename-form",
+      onsubmit: (event: SubmitEvent) => {
+        event.preventDefault();
+        void saveJobName(job.id, true);
+      },
+    },
+    el("input", {
+      id: inputId,
+      className: "field job-rename-input",
+      value: renamingJobName,
+      ariaLabel: "Tên bản ghi",
+      oninput: (event: Event) => { renamingJobName = (event.target as HTMLInputElement).value; },
+      onkeydown: (event: KeyboardEvent) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void saveJobName(job.id, true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          renamingJobId = null;
+          renamingJobName = "";
+          if (target === "header") render();
+          else refreshQueueOnly();
+          document.getElementById(focusId)?.focus({ preventScroll: true });
+        }
+      },
+    }),
+  ) as HTMLFormElement;
+}
+
+function activateJobTitle(job: Job, event: MouseEvent) {
+  if (suppressClickOnce) return;
+  if (event.detail === 0) {
+    select(job.id);
+    return;
+  }
+  if (pendingJobTitleClick?.id === job.id) {
+    window.clearTimeout(pendingJobTitleClick.timer);
+    pendingJobTitleClick = null;
+    beginJobRename(job);
+    return;
+  }
+  if (pendingJobTitleClick) window.clearTimeout(pendingJobTitleClick.timer);
+  pendingJobTitleClick = {
+    id: job.id,
+    timer: window.setTimeout(() => { pendingJobTitleClick = null; }, 500),
+  };
+  select(job.id);
 }
 
 function jobRow(job: Job): HTMLElement {
   const { state } = job;
+  const mergedSources = (job.mergedSources ?? job.mergeSources ?? []).map((source) => ({
+    name: source.name,
+    durationMs: source.durationMs || (source.durationS ?? 0) * 1000,
+  }));
+  const hasMergedSources = mergedSources.length > 0;
+  const sourcesExpanded = hasMergedSources && !collapsedMergedSources.has(job.id);
+  const sourcesToggleId = `job-sources-${job.id}`;
   const open = el(
     "button",
     {
       id: `job-open-${job.id}`,
       className: "job-open",
       ariaCurrent: job.id === selected ? "true" : null,
-      onclick: () => {
-        if (suppressClickOnce) return;
-        select(job.id);
-      },
+      title: "Nhấp đúp để đổi tên",
+      onclick: (event: MouseEvent) => activateJobTitle(job, event),
     },
-    job.mergeSources?.length
-      ? el("span", { className: "job-merge-badge" }, icon("merge", 13), `Đã ghép · ${job.mergeSources.length} tệp`, icon("chevronDown", 13))
-      : null,
     el("span", { className: "job-name", textContent: jobName(job) }),
-    el("span", { className: `job-status status-${state.kind}`, textContent: jobStatusLine(job) }),
-    state.kind === "running"
-      ? progressBar(state.percent)
-      : null,
-    job.mergeSources?.length
-      ? el("div", { className: "job-merge-sources" },
-          el("span", { className: "job-merge-heading", textContent: "Ghép theo thứ tự từ:" }),
-          el("ol", {}, ...job.mergeSources.map((source) => el("li", {},
-            el("span", { textContent: source.name }),
-            source.durationS != null ? el("time", { textContent: formatDuration(source.durationS) }) : null,
-          ))),
-        )
-      : null,
   );
-  const menuItems: { label: string; danger?: boolean; run: () => void }[] = [];
+  const menuItems: MenuAction[] = [];
+  menuItems.push({
+    label: "Đổi tên",
+    onClick: () => beginJobRename(job),
+  });
+  menuItems.push({ label: "Mở vị trí", onClick: () => openJobLocation(job) });
   if (state.kind === "running") {
-    menuItems.push({ label: "Huỷ", danger: true, run: () => invoke("cancel", { id: job.id }) });
+    menuItems.push({ label: "Dừng chép lời", danger: true, onClick: () => invoke("cancel", { id: job.id }) });
   } else if (state.kind === "queued") {
-    menuItems.push({ label: "Xoá", danger: true, run: () => forget(job.id) });
+    menuItems.push({ label: "Chép lời", disabled: liveRecording || liveStarting, onClick: () => runJobAction(job) });
+    menuItems.push({ label: "Xoá", danger: true, onClick: () => forget(job.id) });
   } else if (state.kind === "failed" || state.kind === "cancelled") {
-    menuItems.push({ label: "Thử lại", run: () => invoke("retry", { id: job.id }) });
-    menuItems.push({ label: "Xoá", danger: true, run: () => forget(job.id) });
+    menuItems.push({ label: "Thử lại", onClick: () => invoke("retry", { id: job.id }) });
+    menuItems.push({ label: "Chép lời lại ngay", disabled: liveRecording || liveStarting, onClick: () => runJobAction(job) });
+    menuItems.push({ label: "Xoá", danger: true, onClick: () => forget(job.id) });
   } else {
-    menuItems.push({ label: "Chuyển lại văn bản", run: () => rerunJob(job.id) });
-    menuItems.push({ label: "Xoá", danger: true, run: () => forget(job.id) });
+    menuItems.push({ label: "Chép lời lại", disabled: liveRecording || liveStarting, onClick: () => runJobAction(job) });
+    menuItems.push({ label: "Xoá", danger: true, onClick: () => forget(job.id) });
   }
 
   const summaryId = `job-actions-${job.id}`;
-  const menu = overflowMenu(`Thao tác cho ${jobName(job)}`, menuItems.map(({ run, ...item }) => ({
-    ...item,
-    onClick: run,
-  })));
+  const menu = overflowMenu(`Thao tác cho ${jobName(job)}`, menuItems);
   menu.classList.add("job-menu-wrap");
   const summary = menu.querySelector("summary")!;
   summary.id = summaryId;
+  const renameForm = renamingJobId === job.id && renamingJobTarget === "queue"
+    ? jobRenameForm(job, "queue")
+    : null;
+
+  const mergedToggle = hasMergedSources
+    ? el("button", {
+        id: sourcesToggleId,
+        type: "button",
+        className: "job-merged-toggle",
+        title: sourcesExpanded ? "Thu gọn file nguồn" : "Hiện file nguồn",
+        ariaLabel: `${sourcesExpanded ? "Ẩn" : "Hiện"} ${mergedSources.length} file nguồn của ${jobName(job)}`,
+        ariaExpanded: String(sourcesExpanded),
+        onclick: (event: Event) => {
+          event.stopPropagation();
+          if (sourcesExpanded) collapsedMergedSources.add(job.id);
+          else collapsedMergedSources.delete(job.id);
+          refreshQueueOnly();
+          document.getElementById(sourcesToggleId)?.focus({ preventScroll: true });
+        },
+      },
+        icon("merge", 13),
+        el("span", { textContent: `Đã ghép · ${mergedSources.length} tệp` }),
+        icon(sourcesExpanded ? "chevronDown" : "chevronRight", 12),
+      )
+    : null;
+
+  const mergedSourceList = sourcesExpanded
+    ? el(
+        "div",
+        { className: "job-merged-source-list", ariaLabel: `File nguồn đã ghép theo thứ tự của ${jobName(job)}` },
+        el("p", { className: "job-source-heading", textContent: "Ghép theo thứ tự từ:" }),
+        el(
+          "ol",
+          { className: "job-source-items" },
+          ...mergedSources.map((source, index) =>
+            el(
+              "li",
+              { className: "job-source-item" },
+              el("span", { className: "job-source-index", textContent: `${index + 1}.` }),
+              el("span", { className: "job-source-name", title: source.name, textContent: source.name }),
+              el("time", { className: "job-source-duration", textContent: formatSourceDuration(source.durationMs) }),
+            ),
+          ),
+        ),
+      )
+    : null;
 
   const row = el(
     "li",
     {
-      className: `job${job.id === selected ? " selected" : ""}${state.kind === "failed" ? " failed" : ""}`,
+      className: `job${job.id === selected ? " selected" : ""}${state.kind === "failed" ? " failed" : ""}${hasMergedSources ? " merged" : ""}`,
+      onclick: (event: MouseEvent) => {
+        const target = event.target;
+        if (target instanceof Element && target.closest(".job-open, .job-merge-select, .job-menu-wrap, .job-merged-toggle, .job-rename-form")) return;
+        if (suppressClickOnce) return;
+        select(job.id);
+      },
       onpointerdown: (e: PointerEvent) => {
         if (e.button !== 0 || groups.length === 0) return;
-        if ((e.target as Element | null)?.closest(".job-menu-wrap, .job-actions, .job-merge-select")) return;
+        if ((e.target as Element | null)?.closest(".job-menu-wrap, .job-actions, .job-merge-select, .job-merged-toggle, .job-rename-form")) return;
         pointerDrag = {
           jobId: job.id,
           label: jobName(job),
@@ -331,35 +515,42 @@ function jobRow(job: Job): HTMLElement {
         };
       },
     },
-    el("label", { className: "job-merge-select", onclick: (e: Event) => e.stopPropagation() },
-      el("input", {
-        type: "checkbox",
-        checked: mergeSelection.includes(job.id),
-        disabled: state.kind === "running",
-        ariaLabel: `Chọn ${jobName(job)} để ghép`,
-        onchange: (e: Event) => toggleMergeSelection(job.id, (e.target as HTMLInputElement).checked),
-      }),
-      el("span", { textContent: "Chọn ghép" }),
-    ),
-    open,
     el(
       "div",
-      { className: "job-actions" },
-      el("button", {
-        type: "button",
-        className: `job-transcribe-btn icon-btn${state.kind === "running" ? " stop danger" : ""}`,
-        title: `${state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại"} · ${jobName(job)}`,
-        ariaLabel: `${state.kind === "running" ? "Dừng chép lời" : state.kind === "queued" ? "Chép lời" : "Chép lời lại"} ${jobName(job)}`,
-        disabled: (liveRecording || liveStarting) && state.kind !== "running",
-        onclick: (event: Event) => {
-          event.stopPropagation();
-          runJobAction(job);
-        },
-      }, icon(state.kind === "running" ? "stop" : state.kind === "queued" ? "play" : "sync", 13)),
+      { className: "job-top-row" },
+      el("label", { className: "job-merge-select", onclick: (e: Event) => e.stopPropagation() },
+        el("input", {
+          type: "checkbox",
+          checked: mergeSelection.includes(job.id),
+          disabled: mergeInProgress || state.kind === "running",
+          ariaLabel: `Chọn ${jobName(job)} để ghép`,
+          onchange: (e: Event) => toggleMergeSelection(job.id, (e.target as HTMLInputElement).checked),
+        }),
+      ),
+      renameForm ?? open,
+      el(
+        "div",
+        { className: "job-actions" },
+        menu,
+      ),
     ),
-    menu,
+    el(
+      "div",
+      { className: "job-info-row" },
+      mergedToggle,
+      el("span", { className: `job-status status-${state.kind}`, textContent: jobStatusLine(job) }),
+      state.kind === "running" ? progressBar(state.percent) : null,
+    ),
+    mergedSourceList,
   );
   return row;
+}
+
+function formatSourceDuration(durationMs: number): string {
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
 async function forget(id: number) {
@@ -369,6 +560,29 @@ async function forget(id: number) {
     refreshQueueOnly();
   } catch (e) {
     await message(String(e), { title: "Chưa xoá được bản ghi", kind: "warning" });
+  }
+}
+
+async function forgetSelected() {
+  const ids = mergeSelection.filter((id) => jobs.some((job) => job.id === id && job.state.kind !== "running"));
+  if (ids.length === 0) return;
+  const yes = await ask(
+    `Xoá ${ids.length} bản ghi đã chọn khỏi danh sách? File đã lưu trên máy vẫn được giữ nguyên.`,
+    { title: "Xoá bản ghi đã chọn?", kind: "warning", okLabel: "Xoá", cancelLabel: "Giữ lại" },
+  );
+  if (!yes) return;
+  const failed: number[] = [];
+  for (const id of ids) {
+    try {
+      await invoke("remove", { id });
+    } catch {
+      failed.push(id);
+    }
+  }
+  mergeSelection = mergeSelection.filter((id) => !ids.includes(id) || failed.includes(id));
+  refreshQueueOnly();
+  if (failed.length) {
+    await message(`Chưa xoá được ${failed.length} bản ghi.`, { title: "Chưa xoá hết", kind: "warning" });
   }
 }
 
@@ -417,11 +631,17 @@ function refreshQueueOnly() {
   if (!q) return;
   const active = document.activeElement;
   const focusedId = active instanceof HTMLElement && q.contains(active) ? active.id : "";
+  const openMenuId = q.querySelector<HTMLDetailsElement>(".job-menu-wrap[open] summary")?.id ?? "";
   const listTop = q.querySelector(".jobs")?.scrollTop ?? 0;
   const next = queuePane();
   q.replaceWith(next);
   const list = next.querySelector(".jobs");
   if (list) list.scrollTop = listTop;
+  if (openMenuId) {
+    const summary = next.querySelector<HTMLElement>(`#${CSS.escape(openMenuId)}`);
+    const details = summary?.closest("details");
+    if (details) details.open = true;
+  }
   if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
 }
 
@@ -440,11 +660,32 @@ async function submitNewGroup() {
   const trimmed = newGroupName.trim();
   if (!trimmed) return;
   try {
-    await invoke<string>("create_group", { name: trimmed });
+    const createdName = await invoke<string>("create_group", { name: trimmed });
+    const selectedIds = [...mergeSelection];
+    const failedIds: number[] = [];
+    let moveError = "";
+    for (const id of selectedIds) {
+      try {
+        await invoke("set_job_group", { id, group: createdName });
+      } catch (error) {
+        failedIds.push(id);
+        moveError ||= String(error);
+      }
+    }
+    mergeSelection = failedIds;
+    selectedGroup = null;
+    collapsedGroups.delete(createdName);
     creatingGroup = false;
     newGroupName = "";
     refreshQueueOnly();
-    document.getElementById("queue-create-group")?.focus();
+    document.getElementById("queue-create-group-toggle")?.focus();
+    if (failedIds.length > 0) {
+      const failedNames = jobs.filter((job) => failedIds.includes(job.id)).map(jobName).join(", ");
+      await message(
+        `Đã tạo nhóm “${createdName}”, nhưng chưa chuyển được ${failedIds.length} bản ghi: ${failedNames}. ${moveError}`,
+        { title: "Chưa chuyển hết bản ghi vào nhóm", kind: "warning" },
+      );
+    }
   } catch (e) {
     await message(String(e), { title: "Chưa tạo được nhóm", kind: "warning" });
   }
@@ -538,13 +779,11 @@ function queueList(): HTMLElement {
       (j) => j.group === name,
     );
     const isActive = selectedGroup === name;
-    const collapsed = !isActive && !hasQuery && collapsedGroups.has(name);
+    const collapsed = !hasQuery && collapsedGroups.has(name);
     const color = groupColorOf(name);
+    const folderIcon = groupFolderIcon(color);
     const groupKey = encodeURIComponent(name);
     const colorToggleId = `group-color-${groupKey}`;
-    const colorDot = el("span", {
-      className: `group-dot${color === "none" ? "" : ` ${color}`}`,
-    });
     const colorPicker =
       openColorGroup === name
         ? el(
@@ -571,7 +810,7 @@ function queueList(): HTMLElement {
                     document.getElementById(colorToggleId)?.focus();
                   },
                 },
-                el("span", { className: `group-dot${c.id === "none" ? "" : ` ${c.id}`}` }),
+                groupFolderIcon(c.id, 18),
               ),
             ),
           )
@@ -583,31 +822,29 @@ function queueList(): HTMLElement {
       el(
         "div",
         { className: `group-head${isActive ? " group-active" : ""}` },
-        !isActive
-          ? el(
-              "button",
-              {
-                id: `group-collapse-${groupKey}`,
-                className: "group-chevron",
-                title: collapsed ? "Mở rộng nhóm" : "Thu gọn nhóm",
-                ariaLabel: collapsed ? `Mở rộng nhóm ${name}` : `Thu gọn nhóm ${name}`,
-                ariaExpanded: String(!collapsed),
-                onclick: (e: MouseEvent) => {
-                  e.stopPropagation();
-                  if (collapsed) collapsedGroups.delete(name);
-                  else collapsedGroups.add(name);
-                  refreshQueueOnly();
-                },
-              },
-              icon(collapsed ? "chevronRight" : "chevronDown", 13),
-            )
-          : null,
+        el(
+          "button",
+          {
+            id: `group-collapse-${groupKey}`,
+            className: "group-chevron",
+            title: collapsed ? "Mở rộng nhóm" : "Thu gọn nhóm",
+            ariaLabel: collapsed ? `Mở rộng nhóm ${name}` : `Thu gọn nhóm ${name}`,
+            ariaExpanded: String(!collapsed),
+            onclick: (e: MouseEvent) => {
+              e.stopPropagation();
+              if (collapsed) collapsedGroups.delete(name);
+              else collapsedGroups.add(name);
+              refreshQueueOnly();
+            },
+          },
+          icon(collapsed ? "chevronRight" : "chevronDown", 13),
+        ),
         el(
           "button",
           {
             id: colorToggleId,
-            className: "group-dot-btn",
-            title: `Chọn màu nhãn cho nhóm "${name}"`,
+            className: "group-color-btn",
+            title: "Chọn màu nhóm",
             ariaLabel: `Chọn màu nhãn cho nhóm ${name}`,
             ariaExpanded: String(openColorGroup === name),
             onclick: (e: MouseEvent) => {
@@ -616,7 +853,7 @@ function queueList(): HTMLElement {
               refreshQueueOnly();
             },
           },
-          colorDot,
+          folderIcon,
         ),
         el(
           "button",
@@ -626,6 +863,7 @@ function queueList(): HTMLElement {
             ariaPressed: String(isActive),
             title: isActive ? "Bấm để xem lại tất cả nhóm" : `Lọc xem riêng nhóm "${name}"`,
             onclick: () => {
+              if (!isActive) collapsedGroups.delete(name);
               selectedGroup = isActive ? null : name;
               openColorGroup = null;
               refreshQueueOnly();
@@ -641,7 +879,7 @@ function queueList(): HTMLElement {
             "button",
             {
               className: "icon-btn-sm",
-              title: `Thêm file vào nhóm "${name}"`,
+              title: "Thêm file",
               ariaLabel: `Thêm file vào nhóm ${name}`,
               onclick: () => addFiles(name),
             },
@@ -651,7 +889,7 @@ function queueList(): HTMLElement {
             "button",
             {
               className: "icon-btn-sm",
-              title: `Mở thư mục "${name}" trong Finder`,
+              title: "Mở thư mục",
               ariaLabel: `Mở thư mục ${name}`,
               onclick: () => invoke("open_group_dir", { name }),
             },
@@ -729,7 +967,7 @@ function queuePane(): HTMLElement {
           creatingGroup = false;
           newGroupName = "";
           refreshQueueOnly();
-          document.getElementById("queue-create-group")?.focus();
+          document.getElementById("queue-create-group-toggle")?.focus();
         }
       },
     });
@@ -751,12 +989,69 @@ function queuePane(): HTMLElement {
         if (e.key === "Escape") {
           searchingQueue = false;
           queueSearchQuery = "";
-          refreshQueueOnly();
-          document.getElementById("queue-search-toggle")?.focus();
+          render();
+          document.getElementById("nav-search-toggle")?.focus();
         }
       },
     }) as HTMLInputElement;
   }
+
+  const canPauseQueue = busy || (paused && jobs.some((job) => job.state.kind === "queued" || job.state.kind === "running"));
+  const toggleGroupCreation = () => {
+    creatingGroup = !creatingGroup;
+    if (!creatingGroup) newGroupName = "";
+    refreshQueueOnly();
+    if (creatingGroup) document.getElementById("new-group-name")?.focus();
+  };
+  const queueHeaderActions = el(
+    "div",
+    { className: "queue-header-actions" },
+    el(
+      "button",
+      {
+        id: "queue-create-group-toggle",
+        className: "btn-ghost queue-create-group",
+        title: creatingGroup ? "Đóng tạo nhóm" : "Tạo nhóm",
+        ariaLabel: creatingGroup ? "Đóng tạo nhóm" : "Tạo nhóm",
+        onclick: toggleGroupCreation,
+      },
+      icon(creatingGroup ? "close" : "folderPlus", 16),
+    ),
+    mergeSelection.length
+      ? el("button", {
+          className: "btn-ghost danger-btn queue-header-action",
+          title: "Xoá đã chọn",
+          ariaLabel: `Xoá ${mergeSelection.length} bản ghi đã chọn`,
+          disabled: mergeSelection.every((id) => jobs.find((job) => job.id === id)?.state.kind === "running"),
+          onclick: () => void forgetSelected(),
+        }, icon("trash", 16))
+      : hasRemovable
+        ? el("button", {
+            className: "btn-ghost danger-btn queue-header-action",
+            title: "Dọn danh sách",
+            ariaLabel: "Dọn danh sách bản ghi",
+            onclick: () => void clearQueue(),
+          }, icon("trash", 16))
+        : null,
+    mergeSelection.length
+      ? el("button", {
+          className: "btn-primary queue-header-action",
+          title: "Ghép file đã chọn",
+          ariaLabel: `Ghép ${mergeSelection.length} file đã chọn`,
+          disabled: mergeInProgress || mergeSelection.length < 2 || mergeSelection.length > MAX_MERGE_SELECTION,
+          onclick: () => void mergeSelectedRecords(),
+        }, icon("merge", 16))
+      : null,
+    canPauseQueue
+      ? el("button", {
+          className: "btn-ghost queue-header-action",
+          title: paused ? "Tiếp tục hàng chờ" : "Tạm dừng hàng chờ",
+          ariaLabel: paused ? "Tiếp tục chép lời trong hàng chờ" : "Tạm dừng chép lời trong hàng chờ",
+          disabled: (liveRecording || liveStarting) && paused,
+          onclick: () => { void invoke("set_paused", { paused: !paused }); },
+        }, icon(paused ? "play" : "pause", 16))
+      : null,
+  );
 
   return el(
     "aside",
@@ -768,89 +1063,12 @@ function queuePane(): HTMLElement {
         "div",
         { className: "queue-title" },
         el("h1", { textContent: "Bản ghi" }),
-        el(
-          "button",
-          {
-            id: "queue-add",
-            className: "btn-ghost queue-add",
-            title: selectedGroup ? `Thêm file vào nhóm “${selectedGroup}”` : "Chọn file ghi âm",
-            onclick: () => addFiles(selectedGroup ?? undefined),
-          },
-          icon("plus", 15),
-          "Thêm file",
-        ),
-      ),
-      el("div", { className: "queue-tools", ariaLabel: "Công cụ danh sách bản ghi" },
-      el("button", { className: "icon-btn", title: "Ghi âm trực tiếp", ariaLabel: "Ghi âm trực tiếp", onclick: () => { view = "liveRecording"; livePreview = ""; render(); } }, icon("mic", 13)),
-      el(
-        "button",
-        {
-          id: "queue-search-toggle",
-          className: `icon-btn${searchingQueue ? " active" : ""}`,
-          title: "Tìm bản ghi âm",
-          ariaLabel: "Tìm bản ghi âm",
-          ariaExpanded: String(searchingQueue),
-          onclick: () => {
-            searchingQueue = !searchingQueue;
-            if (!searchingQueue) queueSearchQuery = "";
-            refreshQueueOnly();
-            if (searchingQueue) document.getElementById("queue-search")?.focus();
-          },
-        },
-        icon("search", 13),
-      ),
-      el(
-        "button",
-        {
-          id: "queue-create-group",
-          className: `icon-btn${creatingGroup ? " active" : ""}`,
-          title: "Tạo nhóm",
-          ariaLabel: "Tạo nhóm",
-          ariaExpanded: String(creatingGroup),
-          onclick: () => {
-            creatingGroup = !creatingGroup;
-            if (!creatingGroup) newGroupName = "";
-            refreshQueueOnly();
-            if (creatingGroup) document.getElementById("new-group-name")?.focus();
-          },
-        },
-        icon("folderPlus", 13),
-      ),
-      mergeSelection.length >= 2
-        ? el("button", {
-            className: "btn-ghost queue-merge-action",
-            title: `Ghép ${mergeSelection.length} file đã chọn`,
-            ariaLabel: `Ghép ${mergeSelection.length} file đã chọn (tối đa 5)`,
-            onclick: mergeSelectedRecords,
-          }, icon("merge", 14), el("span", { className: "merge-count", textContent: `${mergeSelection.length}/5` }))
-        : null,
-      busy || (paused && jobs.some((j) => j.state.kind === "queued" || j.state.kind === "running"))
-        ? el(
-            "button",
-            {
-              className: "icon-btn",
-              title: liveRecording || liveStarting ? "Dừng ghi âm trước khi tiếp tục hàng đợi" : paused ? "Bắt đầu chép lời" : "Tạm dừng",
-              ariaLabel: liveRecording || liveStarting ? "Dừng ghi âm trước khi tiếp tục hàng đợi" : paused ? "Bắt đầu chép lời trong hàng chờ" : "Tạm dừng hàng chờ",
-              disabled: (liveRecording || liveStarting) && paused,
-              onclick: () => invoke("set_paused", { paused: !paused }),
-            },
-            icon(paused ? "play" : "pause", 13),
-          )
-        : null,
-      hasRemovable
-        ? el(
-            "button",
-            {
-              className: "icon-btn danger",
-              title: "Dọn danh sách",
-              ariaLabel: "Dọn danh sách bản ghi",
-              onclick: clearQueue,
-            },
-            icon("trash", 13),
-          )
-        : null,
+        queueHeaderActions,
       ),
     ),
+    mergeInProgress
+      ? el("p", { className: "queue-operation-status", role: "status", textContent: `Đang ghép ${mergeSelection.length || 2} file…` })
+      : null,
     searchingQueue && searchInput
       ? el(
           "div",
@@ -870,8 +1088,8 @@ function queuePane(): HTMLElement {
               onclick: () => {
                 searchingQueue = false;
                 queueSearchQuery = "";
-                refreshQueueOnly();
-                document.getElementById("queue-search-toggle")?.focus();
+                render();
+                document.getElementById("nav-search-toggle")?.focus();
               },
             },
             icon("close", 13),
@@ -892,7 +1110,7 @@ function queuePane(): HTMLElement {
               creatingGroup = false;
               newGroupName = "";
               refreshQueueOnly();
-              document.getElementById("queue-create-group")?.focus();
+              document.getElementById("queue-create-group-toggle")?.focus();
             },
           }),
         )
@@ -904,9 +1122,7 @@ function queuePane(): HTMLElement {
           el(
             "span",
             { className: "group-filter-label" },
-            el("span", {
-              className: `group-dot${groupColorOf(selectedGroup) === "none" ? "" : ` ${groupColorOf(selectedGroup)}`}`,
-            }),
+            groupFolderIcon(groupColorOf(selectedGroup), 19),
             el("span", { textContent: selectedGroup }),
           ),
           el("button", {
@@ -1315,7 +1531,7 @@ function readerPane(): HTMLElement {
     el(
       "header",
       { className: "reader-head record-head" },
-      el("div", { className: "reader-head-top" }, el("h2", { textContent: jobName(job) })),
+      el("div", { className: "reader-head-top" }, readerJobTitle(job)),
       readerTab === "transcript" ? el(
         "div",
         { className: "reader-actions" },
@@ -1337,7 +1553,7 @@ function readerPane(): HTMLElement {
           "button",
           {
             className: "btn-ghost",
-            title: "Chuyển lại văn bản bằng model đang chọn, vẫn giữ bản cũ",
+            title: "Chép lời lại",
             onclick: () => rerunJob(job.id),
           },
           icon("sync", 15),
@@ -1347,7 +1563,7 @@ function readerPane(): HTMLElement {
           "button",
           {
             className: "btn-ghost",
-            title: "Mở thư mục chứa file văn bản",
+            title: "Mở thư mục",
             onclick: () => revealItemInDir(state.txt),
           },
           icon("folder", 15),
@@ -1369,6 +1585,23 @@ function readerPane(): HTMLElement {
           ),
           readerPlayerDock,
         ),
+  );
+}
+
+function readerJobTitle(job: Job): HTMLElement {
+  if (renamingJobId === job.id && renamingJobTarget === "header") {
+    return jobRenameForm(job, "header");
+  }
+  return el(
+    "h2",
+    {},
+    el("button", {
+      id: `job-header-title-${job.id}`,
+      className: "reader-title-edit",
+      type: "button",
+      title: "Bấm để đổi tên",
+      onclick: () => beginJobRename(job, "header"),
+    }, jobName(job)),
   );
 }
 
@@ -1489,12 +1722,30 @@ function appNav(): HTMLElement {
       title: label,
       onclick: action,
     }, icon(glyph, 17), el("span", { textContent: label }));
+  const utility = (id: string, label: string, glyph: Parameters<typeof icon>[0], active: boolean, action: () => void, title = label) =>
+    el("button", {
+      id,
+      className: `app-nav-item app-nav-utility${active ? " active" : ""}`,
+      ariaCurrent: active ? "page" : null,
+      ariaExpanded: id === "nav-search-toggle" ? String(searchingQueue) : null,
+      ariaLabel: label,
+      title,
+      onclick: action,
+    }, icon(glyph, 17), el("span", { textContent: label }));
   return el("nav", { className: "app-nav", ariaLabel: "Điều hướng chính" },
-    el("div", { className: "app-brand", title: "ASR Studio" }, el("span", { className: "app-brand-mark", ariaHidden: "true" }, "A"), el("span", { className: "app-brand-name", textContent: "ASR Studio" })),
+    el("div", { className: "app-nav-utilities" },
+      utility("nav-add-files", "Thêm file", "plus", false, () => addFiles(selectedGroup ?? undefined), selectedGroup ? `Thêm file vào nhóm “${selectedGroup}”` : "Thêm file"),
+      utility("nav-search-toggle", "Tìm bản ghi", "search", searchingQueue, () => {
+        searchingQueue = !searchingQueue;
+        if (!searchingQueue) queueSearchQuery = "";
+        render();
+        if (searchingQueue) document.getElementById("queue-search")?.focus();
+      }),
+    ),
     el("div", { className: "app-nav-items" },
       item("Bản ghi", "fileText", recordsActive, () => { view = "reader"; readerTab = "transcript"; render(); }),
       item("Ghi âm trực tiếp", "mic", view === "liveRecording", () => { view = "liveRecording"; livePreview = ""; render(); }),
-      hasVoiceMemos ? item("Ghi âm", "mic", view === "memos", () => void openMemos()) : null,
+      hasVoiceMemos ? item("Ghi âm", "folder", view === "memos", () => void openMemos()) : null,
     ),
     el("div", { className: "app-nav-bottom" },
       item("Cấu hình", "sliders", settingsActive, () => { view = "settings"; selected = null; render(); }),
@@ -1506,12 +1757,11 @@ function appNav(): HTMLElement {
 function rightPane(): HTMLElement {
   if (view === "liveRecording") {
     const profiles = [
-      ["meeting", "Họp", "Tổng quan, quyết định và việc cần làm"],
-      ["interview", "Phỏng vấn", "Thông tin chính, trích dẫn và câu hỏi tiếp"],
-      ["selfNote", "Ghi chú cá nhân", "Ý chính và việc cần nhớ"],
-      ["lecture", "Bài giảng", "Chủ đề, khái niệm và điểm cần ôn"],
+      ["meeting", "Họp", "Tổng quan, quyết định và việc cần làm", "summary"],
+      ["interview", "Phỏng vấn", "Thông tin chính, trích dẫn và câu hỏi tiếp", "mic"],
+      ["selfNote", "Ghi chú cá nhân", "Ý chính và việc cần nhớ", "fileText"],
+      ["lecture", "Bài giảng", "Chủ đề, khái niệm và điểm cần ôn", "diagram"],
     ] as const;
-    const speakerCountOptions: [number | null, string][] = [[null, "Không tách người nói"], [0, "Tự nhận diện số người"], ...Array.from({ length: 8 }, (_, i): [number, string] => [i + 1, `${i + 1} người`])];
     const runningJob = busy || jobs.some((job) => job.state.kind === "running");
     const queuedJob = jobs.some((job) => job.state.kind === "queued");
     const blockedReason = runningJob
@@ -1529,18 +1779,14 @@ function rightPane(): HTMLElement {
           el("time", { className: "live-timer", id: "live-elapsed", textContent: formatLiveTime() }),
         ) : null,
       ),
-      !liveRecording ? el("div", { className: "live-settings" },
-        el("label", { className: "live-language-field" }, el("span", { className: "field-label", textContent: "Ngôn ngữ" }), el("select", { className: "field", value: liveLanguage, onchange: (event: Event) => { liveLanguage = (event.target as HTMLSelectElement).value as typeof liveLanguage; } }, ...[["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "English"]].map(([value, label]) => el("option", { value, textContent: label, selected: value === liveLanguage })))),
-        el("label", { className: "live-language-field" }, el("span", { className: "field-label", textContent: "Người nói sau khi dừng" }), el("select", { className: "field", value: liveSpeakerCount === null ? "none" : String(liveSpeakerCount), onchange: (event: Event) => { const value = (event.target as HTMLSelectElement).value; liveSpeakerCount = value === "none" ? null : Number(value); } }, ...speakerCountOptions.map(([value, label]) => el("option", { value: value === null ? "none" : String(value), textContent: label, selected: value === liveSpeakerCount })))),
-      ) : null,
       !liveRecording ? el("section", { className: "live-profiles", ariaLabel: "Chọn profile tóm tắt" },
         el("div", { className: "live-section-heading" }, el("h2", { id: "live-profile-heading", textContent: "Bạn đang ghi âm gì?" })),
-        el("div", { className: "live-profile-grid" }, ...profiles.map(([id, label, description]) => el("button", {
+        el("div", { className: "live-profile-grid" }, ...profiles.map(([id, label, description, glyph]) => el("button", {
           type: "button",
           className: `live-profile${liveRecordingType === id ? " selected" : ""}`,
           ariaPressed: String(liveRecordingType === id),
           onclick: () => { liveRecordingType = id; render(); },
-        }, el("strong", { textContent: label }), el("span", { textContent: description }), liveRecordingType === id ? el("span", { className: "live-profile-selected", textContent: "Đang chọn" }) : null))),
+        }, el("span", { className: "live-profile-title" }, icon(glyph, 19), el("strong", { textContent: label })), el("span", { textContent: description }), liveRecordingType === id ? el("span", { className: "live-profile-selected", textContent: "Đang chọn" }) : null))),
       ) : null,
       el("section", { className: `live-transcript${liveRecording ? " is-recording" : ""}`, ariaLabel: "Bản chép tạm thời" },
         el("div", { className: "live-transcript-heading" },
@@ -1550,7 +1796,6 @@ function rightPane(): HTMLElement {
         el("div", { className: `live-preview${livePreview ? " has-text" : ""}`, role: "log", ariaLive: "polite", textContent: livePreview || (liveRecording ? "Đang chờ đoạn chép lời đầu tiên…" : "Nhấn ghi âm để bắt đầu chép lời theo thời gian thực.") }),
         liveRecording ? el("div", { className: "live-audio-status" },
           el("div", { className: "live-audio-indicator" }, icon("mic", 15), el("span", { className: "live-wave", ariaHidden: "true" }, ...Array.from({ length: 5 }, (_, i) => el("i", { className: `wave-bar wave-bar-${i + 1}` }))), el("span", { textContent: "Đang nhận âm thanh" })),
-          el("span", { className: "live-audio-format", textContent: "16 kHz · WAV" }),
         ) : null,
       ),
       el("div", { className: "live-action-row" },
@@ -1610,6 +1855,8 @@ function rightPane(): HTMLElement {
   }
   if (view === "aiClean" && job) {
     return aiCleanPane(job.id, jobName(job), {
+      currentTitle: () => jobName(jobs.find((item) => item.id === job.id) ?? job),
+      onCleaned: () => markCleanTitleLocally(job.id),
       openSettings: () => {
         view = "settings";
         selected = null;
@@ -1631,6 +1878,7 @@ function rightPane(): HTMLElement {
         render();
       },
       onSaved: (path) => {
+        markCleanTitleLocally(job.id);
         view = "reader";
         readerTab = "transcript";
         readerNote = `Đã lưu bản làm sạch: ${baseName(path)} (cùng thư mục với bản gốc).`;
@@ -1648,9 +1896,9 @@ async function toggleLiveRecording() {
   try {
     if (!liveRecording) {
       liveStarting = true;
-      liveOperationText = liveSpeakerCount === null ? "Đang nạp Whisper…" : "Đang tải model tách người nói…";
+      liveOperationText = "Đang nạp Whisper và model tách người nói…";
       render();
-      await invoke("start_live_recording", { recordingType: liveRecordingType, language: liveLanguage, speakerCount: liveSpeakerCount });
+      await invoke("start_live_recording", { recordingType: liveRecordingType, language: LIVE_LANGUAGE, speakerCount: LIVE_SPEAKER_COUNT });
       liveRecording = true;
       liveStartedAt = Date.now();
       liveClock = setInterval(() => {
@@ -1663,7 +1911,7 @@ async function toggleLiveRecording() {
       clearInterval(liveClock);
       liveClock = undefined;
       liveStarting = true;
-      liveOperationText = liveSpeakerCount === null ? "Đang hoàn tất ghi âm…" : "Đang hoàn tất ghi âm và tách người nói…";
+      liveOperationText = "Đang hoàn tất ghi âm và tách người nói…";
       render();
       const result = await invoke<{ jobId: number; speakerWarning: string | null }>("stop_live_recording");
       selected = result.jobId;
@@ -1709,10 +1957,7 @@ function render() {
 }
 
 async function main() {
-  await listen<number>("speaker-model-progress", ({ payload }) => {
-    liveOperationText = `Đang tải model tách người nói: ${payload}%`;
-    if (view === "liveRecording") render();
-  });
+  document.addEventListener("click", saveRenameWhenClickingOutside, true);
   await listen<string>("live-transcript", ({ payload }) => {
     livePreview = [livePreview, payload].filter(Boolean).join("\n");
     if (view === "liveRecording") render();
@@ -1733,6 +1978,10 @@ async function main() {
   await listen<Queue>("queue", ({ payload }) => {
     const wasDone = jobs.find((j) => j.id === selected)?.state.kind === "done";
     jobs = payload.jobs;
+    const mergedJobIds = new Set(jobs.filter((job) => job.mergedSources?.length).map((job) => job.id));
+    for (const id of collapsedMergedSources) {
+      if (!mergedJobIds.has(id)) collapsedMergedSources.delete(id);
+    }
     const currentJobIds = new Set(jobs.map((job) => job.id));
     mergeSelection = mergeSelection.filter((id) => currentJobIds.has(id));
     groups = payload.groups ?? [];
@@ -1755,6 +2004,8 @@ async function main() {
       select(selected);
     } else if (document.activeElement?.id === "queue-search") {
       refreshQueueListOnly();
+    } else if (view === "reader" && readerTab === "transcript") {
+      refreshQueueOnly();
     } else if (modelsReady && (view !== "reader" || readerTab === "context" || wasDone)) {
       refreshQueueOnly();
       refreshMemoControls();

@@ -174,8 +174,9 @@ pub fn decode_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, String> 
 }
 
 /// Decodes two to five source files to a single 16 kHz mono PCM WAV, preserving their order.
-/// The destination is written atomically and must not already exist.
-pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
+/// Returns each decoded source duration in milliseconds. The destination is written atomically
+/// and must not already exist.
+pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<Vec<u64>, String> {
     if !(2..=5).contains(&sources.len()) {
         return Err("chọn từ 2 đến 5 file để ghép".into());
     }
@@ -188,10 +189,12 @@ pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
     let scratch =
         tempfile::tempdir().map_err(|e| format!("không tạo được vùng giải mã tạm: {e}"))?;
     let mut decoded = Vec::with_capacity(sources.len());
+    let mut durations_ms = Vec::with_capacity(sources.len());
     let mut samples = 0u64;
     for (index, source) in sources.iter().enumerate() {
         let path = scratch.path().join(format!("part-{index}.pcm"));
         let pcm = decode_to_pcm16(source, &path)?;
+        durations_ms.push((pcm.len() as u64).saturating_mul(1000) / SAMPLE_RATE as u64);
         samples = samples.saturating_add(pcm.len() as u64);
         decoded.push(pcm);
     }
@@ -246,7 +249,7 @@ pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
     output
         .persist_noclobber(dest)
         .map_err(|e| format!("không lưu được audio ghép: {}", e.error))?;
-    Ok(())
+    Ok(durations_ms)
 }
 
 fn decode_with_afconvert_to_pcm16(source: &Path, dest: &Path) -> Option<Pcm16File> {

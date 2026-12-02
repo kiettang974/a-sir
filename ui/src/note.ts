@@ -1,5 +1,4 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { writeHtml } from "@tauri-apps/plugin-clipboard-manager";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
@@ -8,6 +7,8 @@ import { el, whenViewRemoved } from "./dom";
 import { icon } from "./icons";
 import {
   type AiView,
+  ensureMenuDismissListeners,
+  formatProgressMeta,
   type MeetingTemplates,
   pickAndImportTemplate,
   PROVIDER_NAME,
@@ -145,14 +146,6 @@ function htmlToText(html: string, preserveBreaks = true): string {
   const cleaned = cleanHtml(html);
   holder.innerHTML = preserveBreaks ? cleaned.replace(/<br\s*\/?>/gi, "\n") : cleaned;
   return holder.textContent ?? "";
-}
-
-function plainText(note: Note): string {
-  const rows = note.rows.map(
-    (r, i) =>
-      `${i + 1}. ${htmlToText(r.title)}\n${htmlToText(r.agreed)}${r.note ? `\nGhi chú: ${htmlToText(r.note)}` : ""}`,
-  );
-  return [htmlToText(note.greeting), htmlToText(note.intro), ...rows].join("\n\n");
 }
 
 function isUrl(text: string): boolean {
@@ -446,6 +439,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
 
   function showRunning(run: NoteRunState) {
     stopRunningTimer();
+    scroll.classList.add("process-loading-scroll");
     head.replaceChildren(el("div", { className: "reader-head-top" }, el("h2", { textContent: name })));
     const fill = el("i");
     const bar = el("div", { className: "bar" }, fill);
@@ -456,8 +450,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       const pct = Math.min(94, Math.max(8, Math.round((elapsedS / EST_NOTE_SECS) * 90) + 6));
       fill.style.width = `${pct}%`;
       const remain = EST_NOTE_SECS - elapsedS;
-      meta.textContent =
-        remain > 2 ? `${elapsedS}s · Ước tính còn ~${remain}s` : `${elapsedS}s · Sắp hoàn tất…`;
+      meta.textContent = formatProgressMeta(elapsedS, remain);
     };
     tick();
     runningTimer = window.setInterval(() => {
@@ -470,7 +463,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
 
     const body = el(
       "div",
-      { className: "note-form" },
+      { className: "note-form process-loading-form" },
       el(
         "div",
         { className: "ai-loading-stage", role: "status", ariaLive: "polite" },
@@ -502,6 +495,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
     suggestedModel?: { provider: Provider; model: string },
   ) {
     stopRunningTimer();
+    scroll.classList.remove("process-loading-scroll");
     head.replaceChildren(el("div", { className: "reader-head-top" }, el("h2", { textContent: name })));
     const body = el("div", { className: "note-form task-setup" }, el("p", {
       className: "hint",
@@ -590,23 +584,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       checked: selectedUseContext ?? ctxInfo.hasAny,
       disabled: !ctxInfo.hasAny,
     }) as HTMLInputElement;
-    const notice = () => {
-      const pName = PROVIDER_NAME[select.value as Provider];
-      const parts = ["nội dung bản ghi", "từ vựng riêng"];
-      if (useCtxBox.checked && ctxInfo.hasAny) {
-        if (ctx.notes.trim()) parts.push("ghi chú cuộc họp");
-        if (ctx.attachments.length > 0) parts.push(`${ctx.attachments.length} tệp đính kèm`);
-      }
-      const fallback = ai.autoFallback ? " Nếu quá tải, A-Sir có thể thử nhà cung cấp khác đã cài key." : "";
-      return `A-Sir gửi ${parts.join(", ")} đến ${pName}.${fallback}`;
-    };
-    const sending = el("p", { className: "sending", role: "status", textContent: notice() });
     const start = el("button", { className: "btn-primary", textContent: "Tạo biên bản" });
-    const syncNotice = () => {
-      sending.textContent = notice();
-    };
-    select.onchange = syncNotice;
-    useCtxBox.onchange = syncNotice;
     start.onclick = () => {
       const provider = select.value as Provider;
       const profileId = profileSelect.value;
@@ -668,7 +646,6 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             }),
           )
         : null,
-      sending,
       el(
         "div",
         { className: "actions wrap task-actions" },
@@ -705,6 +682,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
   }
 
   function showNote(note: Note, autoSyncGlossary = false) {
+    scroll.classList.remove("process-loading-scroll");
     let showEmailIntro =
       htmlToText(note.greeting, false).trim().length > 0 ||
       htmlToText(note.intro, false).trim().length > 0;
@@ -718,7 +696,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       save(note);
       draw();
     };
-    const syncGlossary = async (announceWhenNone: boolean) => {
+    const syncGlossary = async () => {
       try {
         const res = await invoke<GlossarySyncResult>("sync_note_glossary", { draft: note });
         if (!pane.isConnected) return;
@@ -736,11 +714,9 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
               ? `Đã đồng bộ ${res.replacements} từ vựng (${res.discussionReplacements} trong ${labelsForProfile(note.profileId).discussion}).`
               : `Đã đồng bộ ${res.replacements} từ vựng trong biên bản.`;
           setStatus(detail);
-        } else if (announceWhenNone) {
-          setStatus("Biên bản đã khớp với Từ vựng riêng.");
         }
       } catch (e) {
-        if (announceWhenNone) setStatus(`Chưa đồng bộ được từ vựng: ${e}`, true);
+        console.warn("Không đồng bộ được Từ vựng riêng:", e);
       }
     };
     invoke<MeetingTemplates>("meeting_templates")
@@ -758,8 +734,93 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
         fields: r.fields ?? {},
       }));
 
+    const exportExcel = async () => {
+      await save(note);
+      const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
+      const path = await saveDialog({
+        defaultPath: `${safeName}.xlsx`,
+        filters: [{ name: "Excel", extensions: ["xlsx"] }],
+      });
+      if (!path) return;
+      try {
+        const rows = exportRows();
+        const saved = await invoke<string>("export_note_excel", { rows, path });
+        const left = note.pending.length;
+        setStatus(
+          left
+            ? `Đã xuất Excel (${rows.length} mục đã chốt; ${left} mục cần xác nhận không xuất).`
+            : `Đã xuất Excel (${rows.length} mục).`,
+        );
+        revealItemInDir(saved).catch(() => {});
+      } catch (e) {
+        setStatus(`Xuất Excel thất bại: ${e}`, true);
+      }
+    };
+
+    const exportWord = async () => {
+      await save(note);
+      const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
+      const path = await saveDialog({
+        defaultPath: `${safeName}.docx`,
+        filters: [{ name: "Word", extensions: ["docx"] }],
+      });
+      if (!path) return;
+      try {
+        const rows = exportRows();
+        const saved = await invoke<string>("export_note_docx", {
+          title: name,
+          greeting: htmlToText(note.greeting),
+          intro: htmlToText(note.intro),
+          rows,
+          path,
+        });
+        const left = note.pending.length;
+        setStatus(
+          left
+            ? `Đã xuất Word (${rows.length} mục đã chốt; ${left} mục cần xác nhận không xuất).`
+            : `Đã xuất Word (${rows.length} mục).`,
+        );
+        revealItemInDir(saved).catch(() => {});
+      } catch (e) {
+        setStatus(`Xuất Word thất bại: ${e}`, true);
+      }
+    };
+
+    ensureMenuDismissListeners();
+    const exportMenu = el(
+      "details",
+      { className: "more-menu note-export-menu" },
+      el(
+        "summary",
+        { className: "btn-ghost note-export-trigger", title: "Xuất biên bản", ariaLabel: "Xuất biên bản" },
+        icon("fileText", 16),
+        el("span", { textContent: "Xuất" }),
+        icon("chevronDown", 14),
+      ),
+      el(
+        "div",
+        { className: "more-menu-panel" },
+        el("button", {
+          className: "more-menu-item note-export-item",
+          title: "Xuất Excel",
+          onclick: (event: MouseEvent) => {
+            (event.currentTarget as HTMLElement).closest("details")!.open = false;
+            void exportExcel();
+          },
+        }, icon("table", 16), el("span", { textContent: "Excel (.xlsx)" })),
+        el("button", {
+          className: "more-menu-item note-export-item",
+          title: "Xuất Word",
+          onclick: (event: MouseEvent) => {
+            (event.currentTarget as HTMLElement).closest("details")!.open = false;
+            void exportWord();
+          },
+        }, icon("fileText", 16), el("span", { textContent: "Word (.docx)" })),
+      ),
+    );
+
     head.replaceChildren(
-      el("div", { className: "reader-head-top" }, el("h2", { textContent: name }), status),
+      el("div", { className: "reader-head-top note-header-top" }, el("h2", { textContent: name }), status),
       el(
         "div",
         { className: "reader-actions" },
@@ -767,120 +828,24 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
           "button",
           {
             className: "btn-primary",
-            title: "Chọn lại cấu hình và tạo biên bản mới",
+            title: "Tạo lại biên bản",
             onclick: () => showForm("", note),
           },
-          icon("summary", 15),
+          icon("summary", 16),
           el("span", { textContent: "Tạo lại biên bản" }),
         ),
+        exportMenu,
         el(
           "button",
           {
             className: "btn-ghost",
-            title: `Áp dụng Từ vựng riêng vào ${labelsForProfile(note.profileId).discussion} và toàn bộ biên bản`,
-            onclick: () => void syncGlossary(true),
-          },
-          icon("sync", 15),
-          el("span", { textContent: "Đồng bộ từ vựng" }),
-        ),
-        el(
-          "button",
-          {
-            className: "btn-ghost",
-            title: "Chép bảng để dán vào email",
-            onclick: async () => {
-              await save(note);
-              await writeHtml(emailHtml(note), plainText(note));
-              const left = note.pending.length;
-              setStatus(
-                left
-                  ? `Đã chép bảng. Còn ${left} mục cần xác nhận chưa đưa vào.`
-                  : "Đã chép bảng.",
-              );
-            },
-          },
-          icon("copy", 15),
-          el("span", { textContent: "Chép email" }),
-        ),
-        el(
-          "button",
-          {
-            className: "btn-ghost",
-            title: "Xuất file Excel (.xlsx)",
-            onclick: async () => {
-              await save(note);
-              const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
-              const path = await saveDialog({
-                defaultPath: `${safeName}.xlsx`,
-                filters: [{ name: "Excel", extensions: ["xlsx"] }],
-              });
-              if (!path) return;
-              try {
-                const rows = exportRows();
-                const saved = await invoke<string>("export_note_excel", { rows, path });
-                const left = note.pending.length;
-                setStatus(
-                  left
-                    ? `Đã xuất Excel (${rows.length} mục đã chốt; ${left} mục cần xác nhận không xuất).`
-                    : `Đã xuất Excel (${rows.length} mục).`,
-                );
-                revealItemInDir(saved).catch(() => {});
-              } catch (e) {
-                setStatus(`Xuất Excel thất bại: ${e}`, true);
-              }
-            },
-          },
-          icon("table", 15),
-          el("span", { textContent: "Excel" }),
-        ),
-        el(
-          "button",
-          {
-            className: "btn-ghost",
-            title: "Xuất file Word (.docx)",
-            onclick: async () => {
-              await save(note);
-              const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
-              const path = await saveDialog({
-                defaultPath: `${safeName}.docx`,
-                filters: [{ name: "Word", extensions: ["docx"] }],
-              });
-              if (!path) return;
-              try {
-                const rows = exportRows();
-                const saved = await invoke<string>("export_note_docx", {
-                  title: name,
-                  greeting: htmlToText(note.greeting),
-                  intro: htmlToText(note.intro),
-                  rows,
-                  path,
-                });
-                const left = note.pending.length;
-                setStatus(
-                  left
-                    ? `Đã xuất Word (${rows.length} mục đã chốt; ${left} mục cần xác nhận không xuất).`
-                    : `Đã xuất Word (${rows.length} mục).`,
-                );
-                revealItemInDir(saved).catch(() => {});
-              } catch (e) {
-                setStatus(`Xuất Word thất bại: ${e}`, true);
-              }
-            },
-          },
-          icon("fileText", 15),
-          el("span", { textContent: "Word" }),
-        ),
-        el(
-          "button",
-          {
-            className: "btn-ghost",
-            title: "Mở thư mục chứa file biên bản đã lưu",
+            title: "Mở thư mục",
             onclick: async () => {
               await save(note);
               if (savedPage) revealItemInDir(savedPage);
             },
           },
-          icon("folder", 15),
+          icon("folder", 16),
           el("span", { textContent: "Mở thư mục" }),
         ),
       ),
@@ -894,7 +859,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
           el(
             "button",
             { className: "time", title: "Nghe lại từ đoạn này", onclick: () => play(e.seconds) },
-            icon("playSm", 11),
+            icon("playSm", 14),
             el("span", { textContent: e.time }),
           ),
           el("span", { textContent: `“${e.quote}”` }),
@@ -994,7 +959,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                 el("button", {
                   className: "link",
                   textContent: "Từ vựng riêng",
-                  title: "Mở Cấu hình → Từ vựng riêng để thêm hoặc điều chỉnh thuật ngữ",
+                  title: "Mở Từ vựng riêng",
                   onclick: links.openGlossary,
                 }),
                 el("button", {
@@ -1041,7 +1006,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                         changed();
                       },
                     },
-                    icon("trash", 13),
+                    icon("trash", 16),
                   ),
                 );
               }),
@@ -1082,7 +1047,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
                           title: "Nghe lại từ đoạn này",
                           onclick: () => play(e.seconds),
                         },
-                        icon("playSm", 11),
+                        icon("playSm", 14),
                         el("span", { textContent: e.time }),
                       ),
                       el("span", { textContent: `“${e.quote}”` }),
@@ -1237,7 +1202,7 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
     }
     draw();
     if (autoSyncGlossary) {
-      void syncGlossary(false);
+      void syncGlossary();
     }
   }
 

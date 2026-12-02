@@ -10,9 +10,9 @@ type TourStep = {
 
 const STEPS: TourStep[] = [
   {
-    target: "#queue-add",
-    title: "Thêm file ghi âm",
-    body: "Thả file vào cửa sổ hoặc bấm Thêm file trong danh sách bản ghi.",
+    target: "#nav-add-files",
+    title: "1. Thêm file ghi âm",
+    body: "Thả file vào cửa sổ hoặc bấm Thêm file trên thanh điều hướng.",
   },
   {
     target: ".queue .jobs",

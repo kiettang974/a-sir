@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import { el, whenViewRemoved } from "./dom";
-import { type AiView, progressBar, PROVIDER_NAME, PROVIDERS, type RecordFlowNav, recordFlowTabs } from "./ipc";
+import { type AiView, formatProgressMeta, progressBar, PROVIDER_NAME, PROVIDERS, type RecordFlowNav, recordFlowTabs } from "./ipc";
 
 export type ContextAttachment = {
   id: string;
@@ -158,7 +158,7 @@ export function contextTabBody(jobId: number): HTMLElement {
                 el("button", {
                   className: "link danger-link",
                   textContent: "Gỡ",
-                  title: `Gỡ "${att.name}" khỏi bản ghi này (không xoá tệp gốc trên máy)`,
+                  title: "Gỡ",
                   onclick: async () => {
                     try {
                       const updated = await invoke<MeetingContextView>(
@@ -228,6 +228,8 @@ export function contextTabBody(jobId: number): HTMLElement {
 }
 
 type AiCleanCallbacks = {
+  currentTitle?: () => string;
+  onCleaned?: () => void;
   back: () => void;
   openSettings: () => void;
   openContext: () => void;
@@ -264,14 +266,6 @@ const cleanStartedAt = new Map<number, number>();
 const cleanEstimatedSecs = new Map<number, number>();
 const cleanErrorCache = new Map<number, string>();
 const cleanListeners = new Map<number, Set<() => void>>();
-
-function formatCleanEta(elapsedS: number, estS: number): string {
-  const remain = Math.max(0, estS - elapsedS);
-  if (remain > 0) {
-    return `${elapsedS}s · Ước tính còn ~${remain}s`;
-  }
-  return `${elapsedS}s · Sắp xong…`;
-}
 
 function estimateCleanSeconds(charCount: number): number {
   return Math.max(10, Math.min(90, Math.round(charCount / 400) + 8));
@@ -311,7 +305,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
 
   const renderHead = (canRerun = false) => {
     head.replaceChildren(
-      el("div", { className: "reader-head-top" }, el("h2", { textContent: title })),
+      el("div", { className: "reader-head-top" }, el("h2", { textContent: cb.currentTitle?.() ?? title })),
     );
     if (canRerun) head.append(el(
         "div",
@@ -329,6 +323,8 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
   };
 
   const renderSaved = (saved: SavedAiClean) => {
+    scroll.classList.remove("process-loading-scroll");
+    body.classList.remove("process-loading-form");
     renderHead(true);
     const diffNodes =
       saved.edits.length === 0
@@ -351,7 +347,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
                     type: "button",
                     className: "model-badge clean-diff-time",
                     textContent: edit.time ? `${edit.time} · Dòng ${edit.line}` : `Dòng ${edit.line}`,
-                    title: edit.time ? `Nghe lại từ ${edit.time}` : "Không có mốc thời gian để phát lại",
+                    title: edit.time ? `Nghe lại ${edit.time}` : "Không có mốc phát lại",
                     disabled: !edit.time,
                     onclick: () => { if (edit.time) cb.onPlayAt(edit.time); },
                   }),
@@ -362,7 +358,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
                 el("p", {
                   className: "clean-diff-old clean-diff-replayable",
                   textContent: edit.original,
-                  title: edit.time ? `Bấm để nghe lại từ ${edit.time}` : "Không có mốc thời gian để phát lại",
+                  title: edit.time ? `Nghe lại ${edit.time}` : "Không có mốc phát lại",
                   role: edit.time ? "button" : undefined,
                   tabIndex: edit.time ? 0 : undefined,
                   onclick: () => { if (edit.time) cb.onPlayAt(edit.time); },
@@ -377,7 +373,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
                   const suggested = el("p", {
                     className: "clean-diff-new clean-diff-editable",
                     textContent: edit.suggested || "(đã loại bỏ)",
-                    title: "Bấm để chỉnh sửa câu đã làm sạch",
+                    title: "Sửa câu",
                     role: "button",
                     tabIndex: 0,
                   });
@@ -410,6 +406,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
                         saved.cleanedText = cleanedText;
                         saved.savedFileName = path.split(/[/\\\\]/).pop() ?? path;
                         savedCleanCache.set(jobId, saved);
+                        cb.onCleaned?.();
                         renderSaved(saved);
                       } catch (e) {
                         input.setCustomValidity(`Không lưu được: ${e}`);
@@ -463,6 +460,8 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
 
   const showError = (heading: string, errText: string) => {
     stopTimer();
+    scroll.classList.remove("process-loading-scroll");
+    body.classList.remove("process-loading-form");
     renderHead(false);
     body.replaceChildren(
       el("h3", { textContent: heading }),
@@ -478,23 +477,16 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
 
   const renderEmpty = () => {
     stopTimer();
+    scroll.classList.remove("process-loading-scroll");
+    body.classList.remove("process-loading-form");
     renderHead(false);
     body.replaceChildren(
       el(
         "div",
         { className: "task-setup" },
-        el("h3", { textContent: "Làm sạch bản chép" }),
-        el("p", {
-          className: "task-intro",
-          textContent: "Sửa lỗi nhận dạng, tên riêng và thuật ngữ. A-Sir lưu kết quả thành một bản riêng.",
-        }),
-        el("p", {
-          className: "sending",
-          textContent: "Khi có API key, A-Sir gửi bản chép, từ vựng riêng và tài liệu kèm đến nhà cung cấp AI. Khi chưa có key, A-Sir làm sạch tại máy.",
-        }),
         el(
           "div",
-          { className: "actions wrap task-actions" },
+          { className: "actions wrap" },
           el("button", {
             className: "btn-primary",
             textContent: "Làm sạch bản chép",
@@ -507,6 +499,8 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
 
   const renderRunning = () => {
     stopTimer();
+    scroll.classList.add("process-loading-scroll");
+    body.classList.add("process-loading-form");
     renderHead();
     const startedAt = cleanStartedAt.get(jobId) ?? Date.now();
     if (!cleanStartedAt.has(jobId)) cleanStartedAt.set(jobId, startedAt);
@@ -519,7 +513,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
       const elapsedS = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
       const pct = Math.min(95, Math.max(4, Math.round((elapsedS / Math.max(1, estS)) * 92)));
       barHost.replaceChildren(progressBar(pct));
-      elapsedLine.textContent = formatCleanEta(elapsedS, estS);
+      elapsedLine.textContent = formatProgressMeta(elapsedS, estS - elapsedS);
     };
 
     updateProgress();
@@ -596,6 +590,7 @@ export function aiCleanPane(jobId: number, title: string, cb: AiCleanCallbacks):
       });
       saved.savedFileName = savedPath.split(/[/\\]/).pop() ?? savedPath;
       savedCleanCache.set(jobId, saved);
+      cb.onCleaned?.();
     } catch (e) {
       cleanErrorCache.set(jobId, String(e));
     } finally {

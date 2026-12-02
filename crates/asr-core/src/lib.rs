@@ -30,12 +30,13 @@ pub mod speaker {
 }
 #[cfg(not(target_os = "macos"))]
 pub mod live_capture {
-    use crate::transcriber::Transcriber;
+    use crate::transcriber::{LiveTranscriptChunk, Transcriber};
     use std::path::PathBuf;
     pub struct LiveRecorder;
     pub struct CapturedAudio {
         pub path: PathBuf,
         pub duration_ms: u64,
+        pub preview_chunks: Vec<LiveTranscriptChunk>,
     }
     impl LiveRecorder {
         pub fn start(

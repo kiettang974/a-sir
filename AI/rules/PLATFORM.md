@@ -3,7 +3,7 @@
 ## Chép lời và lưu kết quả
 
 - Giải mã và nhận dạng âm thanh tại máy. `JobRunner` xử lý mỗi lần một việc và lưu các khúc đã hoàn thành vào checkpoint để chạy tiếp.
-- Phiên ghi âm trực tiếp chỉ bắt đầu sau thao tác của người dùng, lưu WAV gốc trong thư mục dữ liệu ứng dụng và gắn ngôn ngữ, loại nội dung, tuỳ chọn số người nói vào Job. Bản chép xem trước chỉ là tạm thời; Job tạo sau khi dừng mới sinh kết quả cuối.
+- Phiên ghi âm trực tiếp chỉ bắt đầu sau thao tác của người dùng, lưu WAV gốc trong thư mục dữ liệu ứng dụng và gắn ngôn ngữ, loại nội dung, tuỳ chọn số người nói vào Job. Bản preview được chép theo cửa sổ 12 giây, xếp hàng không bỏ đoạn và giữ kết quả đã xong để dùng lại. Khi dừng, chỉ cửa sổ còn thiếu hoặc lỗi mới được chép lại; WAV gốc vẫn là nguồn chuẩn.
 - Khi bật tách người nói, model segmentation và embedding được tải từ nguồn đã ghim revision, kiểm tra SHA-256 rồi chạy offline. Bản đồ thời gian/người nói được lưu cạnh WAV để Job gắn nhãn vào từng đoạn chép lời.
 - Dùng quy tắc đặt tên của `output` và `transcript` để giữ các tệp chép lời đã có khi xuất thêm bản mới.
 - Khi thay model chép lời, kiểm tra hành vi resume. Checkpoint hiện nhận diện file nguồn bằng kích thước và thời điểm sửa. Một job tiếp tục sau khi đổi model cần giữ cùng model từ đầu hoặc chạy lại các khúc đã chép bằng model khác.

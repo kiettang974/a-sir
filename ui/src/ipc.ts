@@ -65,6 +65,18 @@ export function progressBar(percent: number): HTMLElement {
   }, fill);
 }
 
+function formatProgressDuration(seconds: number): string {
+  const value = Math.max(0, Math.ceil(seconds));
+  return value < 60 ? `${value}s` : `${Math.ceil(value / 60)} phút`;
+}
+
+export function formatProgressMeta(elapsedSeconds: number, remainingSeconds: number): string {
+  const elapsed = formatProgressDuration(elapsedSeconds);
+  return remainingSeconds > 2
+    ? `${elapsed} · Ước tính còn ~${formatProgressDuration(remainingSeconds)}`
+    : `${elapsed} · Sắp xong…`;
+}
+
 export type MenuAction = {
   label: string;
   title?: string;
@@ -136,7 +148,7 @@ export function recordFlowTabs(active: RecordFlowTab, nav: RecordFlowNav): HTMLE
     { className: "settings-tabs record-flow-tabs", ariaLabel: "Luồng xử lý bản ghi" },
     ...mainSteps.map(makeTab),
     el("span", { className: "record-flow-sep", ariaHidden: "true" }),
-    makeTab({ id: "context", label: "Tài liệu kèm", run: nav.openContext }),
+    makeTab({ id: "context", label: "Ngữ cảnh", run: nav.openContext }),
   );
 }
 
@@ -144,7 +156,7 @@ export function recordFlowTabs(active: RecordFlowTab, nav: RecordFlowNav): HTMLE
 export function overflowMenu(ariaLabel: string, items: MenuAction[], ...extra: HTMLElement[]): HTMLDetailsElement {
   ensureMenuDismissListeners();
   const details = el("details", { className: "more-menu" }) as HTMLDetailsElement;
-  const summary = el("summary", { title: ariaLabel }, icon("more", 16));
+  const summary = el("summary", { title: "Mở menu" }, icon("more", 16));
   summary.setAttribute("aria-label", ariaLabel);
   const panel = el(
     "div",

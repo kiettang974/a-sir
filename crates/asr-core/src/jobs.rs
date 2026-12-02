@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::output::{candidates, save_atomic};
 use crate::transcriber::{
-    Control, SAMPLE_RATE, Segment, TranscribeError, Transcriber, TranscriptionStyle,
+    Control, LiveTranscriptChunk, SAMPLE_RATE, Segment, TranscribeError, Transcriber,
+    TranscriptionStyle,
 };
 use crate::transcript::{Transcript, companion_paths};
 use crate::{audio, output};
@@ -61,8 +62,9 @@ pub struct Job {
     /// Names the transcript instead of the source file, whose own name may mean nothing.
     #[serde(default)]
     pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub merge_sources: Vec<MergeSource>,
+    /// True when the title was explicitly chosen by the user.
+    #[serde(default, rename = "titleCustomized")]
+    pub title_customized: bool,
     /// Local transcription model pinned to this job so resuming never mixes chunks across models.
     #[serde(default)]
     pub model: Option<String>,
@@ -80,13 +82,25 @@ pub struct Job {
     pub speaker_count: Option<u8>,
     #[serde(default)]
     pub transcription_style: TranscriptionStyle,
+    /// Original files and decoded durations retained for the queue's merged-job detail.
+    #[serde(
+        default,
+        rename = "mergedSources",
+        alias = "merge_sources",
+        alias = "mergeSources",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub merged_sources: Vec<MergedSource>,
     pub state: JobState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MergeSource {
+pub struct MergedSource {
     pub name: String,
+    #[serde(default, alias = "duration_ms")]
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "duration_s")]
     pub duration_s: Option<u64>,
 }
 
@@ -156,6 +170,16 @@ struct Checkpoint {
     transcription_style: TranscriptionStyle,
     chunks: Vec<(usize, usize)>,
     done: Vec<Vec<Segment>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct LivePreviewCache {
+    fingerprint: String,
+    model: String,
+    language: Option<String>,
+    transcription_style: TranscriptionStyle,
+    duration_ms: u64,
+    chunks: Vec<LiveTranscriptChunk>,
 }
 
 struct State {
@@ -233,6 +257,7 @@ impl Shared {
     }
 }
 
+#[derive(Clone)]
 pub struct JobRunner {
     shared: Arc<Shared>,
 }
@@ -270,6 +295,20 @@ impl JobRunner {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         for job in &mut jobs {
+            // Older app versions did not store this flag. Preserve title overrides already
+            // present in the queue instead of replacing them with an automatic clean suffix.
+            if !job.title_customized
+                && job.merged_sources.is_empty()
+                && job.title.as_ref().is_some_and(|title| {
+                    let source_name = job
+                        .source
+                        .file_stem()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                    title != &source_name
+                })
+            {
+                job.title_customized = true;
+            }
             if matches!(job.state, JobState::Running { .. }) {
                 job.state = JobState::Queued;
             }
@@ -319,6 +358,48 @@ impl JobRunner {
 
     pub fn jobs(&self) -> Vec<Job> {
         self.shared.lock().jobs.clone()
+    }
+
+    /// Changes the title shown for a recording and used for its transcript output.
+    pub fn rename_job(&self, id: u64, title: &str) -> Result<(), String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("tên bản ghi không được để trống".into());
+        }
+        let mut state = self.shared.lock();
+        let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
+            return Err("không tìm thấy bản ghi này".into());
+        };
+        job.title = Some(title.to_owned());
+        job.title_customized = true;
+        self.shared.publish(&state);
+        Ok(())
+    }
+
+    /// Marks the transcript as cleaned while preserving a title set by the user.
+    pub fn mark_job_cleaned(&self, id: u64) -> Result<String, String> {
+        let mut state = self.shared.lock();
+        let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
+            return Err("không tìm thấy bản ghi này".into());
+        };
+        if !job.title_customized {
+            let base = job.title.clone().unwrap_or_else(|| {
+                job.source
+                    .file_stem()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+            });
+            let suffix = " (Đã làm sạch)";
+            if !base.ends_with(suffix) {
+                job.title = Some(format!("{base}{suffix}"));
+            }
+        }
+        let title = job.title.clone().unwrap_or_else(|| {
+            job.source
+                .file_stem()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+        });
+        self.shared.publish(&state);
+        Ok(title)
     }
 
     pub fn groups(&self) -> Vec<String> {
@@ -464,10 +545,11 @@ impl JobRunner {
         if ids.iter().any(|id| !unique_ids.insert(*id)) {
             return Err("không chọn trùng bản ghi để ghép".into());
         }
-        let (sources, source_info, title, transcription_style) = {
+        let (sources, title, transcription_style, source_groups) = {
             let state = self.shared.lock();
             let mut selected = Vec::with_capacity(ids.len());
-            let mut source_info = Vec::with_capacity(ids.len());
+            let mut titles = Vec::with_capacity(ids.len());
+            let mut source_groups = Vec::with_capacity(ids.len());
             for id in &ids {
                 let job = state
                     .jobs
@@ -484,37 +566,32 @@ impl JobRunner {
                     ));
                 }
                 selected.push(job.source.clone());
-                source_info.push(MergeSource {
-                    name: job
-                        .source
-                        .file_name()
+                titles.push(job.title.clone().unwrap_or_else(|| {
+                    job.source
+                        .file_stem()
                         .unwrap_or_default()
                         .to_string_lossy()
-                        .into_owned(),
-                    duration_s: audio::duration_seconds(&job.source),
-                });
+                        .into_owned()
+                }));
+                let display_name = job
+                    .source
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                source_groups.push((
+                    display_name,
+                    (!job.merged_sources.is_empty()).then(|| job.merged_sources.clone()),
+                ));
             }
-            let title = ids
-                .iter()
-                .filter_map(|id| state.jobs.iter().find(|job| job.id == *id))
-                .map(|job| {
-                    job.title.clone().unwrap_or_else(|| {
-                        job.source
-                            .file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned()
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join(" + ");
+            let title = titles.join(" + ");
             let style = state
                 .jobs
                 .iter()
                 .find(|job| job.id == ids[0])
                 .map(|job| job.transcription_style)
                 .unwrap_or_default();
-            (selected, source_info, title, style)
+            (selected, title, style, source_groups)
         };
         let merged_dir = self.shared.paths.data.join("merged");
         fs::create_dir_all(&merged_dir)
@@ -524,7 +601,20 @@ impl JobRunner {
             .unwrap_or_default()
             .as_nanos();
         let merged_path = merged_dir.join(format!("merged-{stamp}.wav"));
-        audio::merge_to_wav(&sources, &merged_path)?;
+        let durations_ms = audio::merge_to_wav(&sources, &merged_path)?;
+        let merged_sources = source_groups
+            .into_iter()
+            .zip(durations_ms)
+            .flat_map(|((name, nested), duration_ms)| {
+                nested.unwrap_or_else(|| {
+                    vec![MergedSource {
+                        name,
+                        duration_ms,
+                        duration_s: None,
+                    }]
+                })
+            })
+            .collect();
         let mut state = self.shared.lock();
         let still_available = ids.iter().all(|id| {
             state
@@ -546,13 +636,14 @@ impl JobRunner {
             id,
             source: merged_path,
             title: Some(title),
-            merge_sources: source_info,
+            title_customized: false,
             model,
             group: None,
             recording_type: None,
             language: None,
             speaker_count: None,
             transcription_style,
+            merged_sources,
             state: JobState::Queued,
         });
         state.paused = true;
@@ -601,6 +692,108 @@ impl JobRunner {
         Ok(id)
     }
 
+    /// Reuses the chunks captured by the live preview and retries only failed windows.
+    pub fn enqueue_recording_with_preview(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        kind: RecordingType,
+        language: Option<String>,
+        speaker_count: Option<u8>,
+        transcription_style: TranscriptionStyle,
+        model: String,
+        duration_ms: u64,
+        chunks: Vec<LiveTranscriptChunk>,
+    ) -> Result<u64, String> {
+        let id = self
+            .enqueue_recording(
+                source.clone(),
+                title,
+                kind,
+                language.clone(),
+                speaker_count,
+                transcription_style,
+            )
+            .map_err(|e| e.to_string())?;
+        let result = (|| {
+            let cache = LivePreviewCache {
+                fingerprint: fingerprint(&source)?,
+                model: model.clone(),
+                language,
+                transcription_style,
+                duration_ms,
+                chunks,
+            };
+            let work = self.shared.work_dir(id);
+            fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+            save_atomic(
+                &work.join("live-preview.json"),
+                &serde_json::to_vec(&cache).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut state = self.shared.lock();
+            if let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) {
+                job.model = Some(model);
+            }
+            self.shared.publish(&state);
+            Ok(id)
+        })();
+        if result.is_err() {
+            self.remove(id);
+        }
+        result
+    }
+
+    /// Writes a complete live transcript directly, without running the full audio through ASR again.
+    pub fn complete_recording_with_preview(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        kind: RecordingType,
+        language: Option<String>,
+        speaker_count: Option<u8>,
+        transcription_style: TranscriptionStyle,
+        model: String,
+        segments: Vec<Segment>,
+    ) -> Result<u64, String> {
+        let id = self
+            .enqueue_recording(
+                source,
+                title,
+                kind,
+                language,
+                speaker_count,
+                transcription_style,
+            )
+            .map_err(|e| e.to_string())?;
+        let job = {
+            let mut state = self.shared.lock();
+            let job = state
+                .jobs
+                .iter_mut()
+                .find(|job| job.id == id)
+                .expect("new job exists");
+            job.model = Some(model);
+            job.clone()
+        };
+        let result = write_job_outputs(&self.shared, &job, segments);
+        match result {
+            Ok(done) => {
+                self.shared.set_state(id, done);
+                Ok(id)
+            }
+            Err(error) => {
+                self.shared.set_state(
+                    id,
+                    JobState::Failed {
+                        message: error.clone(),
+                    },
+                );
+                Err(error)
+            }
+        }
+    }
+
     pub fn enqueue_in_group(
         &self,
         source: PathBuf,
@@ -644,13 +837,14 @@ impl JobRunner {
             id,
             source,
             title,
-            merge_sources: Vec::new(),
+            title_customized: false,
             model,
             group: clean_group,
             recording_type: None,
             language: None,
             speaker_count: None,
             transcription_style,
+            merged_sources: Vec::new(),
             state: JobState::Queued,
         });
         // Each upload requires an explicit start, even if a previous batch was running.
@@ -728,7 +922,16 @@ impl JobRunner {
     /// Enqueues a fresh job for the same recording using the current default model,
     /// keeping the previous job and its transcript files intact for comparison.
     pub fn rerun(&self, id: u64) -> Result<u64, Rejected> {
-        let (source, title, group, recording_type, language, speaker_count, transcription_style) = {
+        let (
+            source,
+            title,
+            title_customized,
+            group,
+            recording_type,
+            language,
+            speaker_count,
+            transcription_style,
+        ) = {
             let state = self.shared.lock();
             let Some(job) = state.jobs.iter().find(|j| j.id == id) else {
                 return Err(Rejected::Unsupported);
@@ -736,6 +939,7 @@ impl JobRunner {
             (
                 job.source.clone(),
                 job.title.clone(),
+                job.title_customized,
                 job.group.clone(),
                 job.recording_type,
                 job.language.clone(),
@@ -746,6 +950,7 @@ impl JobRunner {
         let new_id = self.enqueue_in_group_with_style(source, title, group, transcription_style)?;
         let mut state = self.shared.lock();
         if let Some(job) = state.jobs.iter_mut().find(|j| j.id == new_id) {
+            job.title_customized = title_customized;
             job.recording_type = recording_type;
             job.language = language;
             job.speaker_count = speaker_count;
@@ -905,6 +1110,9 @@ fn process(
     let fingerprint = fingerprint(&job.source)?;
     let work = shared.work_dir(job.id);
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    if let Some(cache) = load_live_preview(&work, &fingerprint, job, job_model) {
+        return process_live_preview(shared, engine, job, cache);
+    }
     let checkpoint_path = work.join("checkpoint.json");
     let pcm_path = work.join("audio_16k.pcm");
 
@@ -1004,7 +1212,132 @@ fn process(
         }
     }
 
-    let mut segments: Vec<Segment> = checkpoint.done.into_iter().flatten().collect();
+    let segments: Vec<Segment> = checkpoint.done.into_iter().flatten().collect();
+    write_job_outputs(shared, job, segments)
+}
+
+fn load_live_preview(
+    work: &Path,
+    source_fingerprint: &str,
+    job: &Job,
+    job_model: &str,
+) -> Option<LivePreviewCache> {
+    let cache: LivePreviewCache =
+        serde_json::from_slice(&fs::read(work.join("live-preview.json")).ok()?).ok()?;
+    if cache.fingerprint != source_fingerprint
+        || cache.model != job_model
+        || cache.language != job.language
+        || cache.transcription_style != job.transcription_style
+        || !preview_covers_duration(&cache.chunks, cache.duration_ms)
+    {
+        return None;
+    }
+    Some(cache)
+}
+
+fn preview_covers_duration(chunks: &[LiveTranscriptChunk], duration_ms: u64) -> bool {
+    let mut end = 0;
+    for chunk in chunks {
+        if chunk.start_ms != end || chunk.end_ms <= chunk.start_ms {
+            return false;
+        }
+        end = chunk.end_ms;
+    }
+    !chunks.is_empty() && end >= duration_ms
+}
+
+fn process_live_preview(
+    shared: &Arc<Shared>,
+    engine: &dyn Transcriber,
+    job: &Job,
+    mut cache: LivePreviewCache,
+) -> Result<JobState, String> {
+    if cache.chunks.iter().any(|chunk| chunk.segments.is_none()) {
+        shared.set_running_phase(job.id, JobPhase::PreparingAudio);
+        let work = shared.work_dir(job.id);
+        let pcm_path = work.join("live-retry-audio_16k.pcm");
+        let pcm = audio::decode_to_pcm16(&job.source, &pcm_path)?;
+        let missing_samples: usize = cache
+            .chunks
+            .iter()
+            .filter(|chunk| chunk.segments.is_none())
+            .map(|chunk| {
+                let start = chunk.start_ms as usize * SAMPLE_RATE / 1000;
+                let end = chunk.end_ms as usize * SAMPLE_RATE / 1000;
+                end.saturating_sub(start)
+            })
+            .sum::<usize>()
+            .max(1);
+        let started = Instant::now();
+        let progress = Arc::new(report_progress(
+            shared.clone(),
+            job.id,
+            missing_samples,
+            0,
+            started,
+        ));
+        let mut processed = 0usize;
+        for index in 0..cache.chunks.len() {
+            if cache.chunks[index].segments.is_some() {
+                continue;
+            }
+            if is_cancelled(shared, job.id) {
+                return Ok(JobState::Cancelled);
+            }
+            wait_while_paused(shared);
+            shared.interrupt.store(false, Ordering::Relaxed);
+            let start_ms = cache.chunks[index].start_ms;
+            let end_ms = cache.chunks[index].end_ms;
+            let start = start_ms as usize * SAMPLE_RATE / 1000;
+            let end = (end_ms as usize * SAMPLE_RATE / 1000).min(pcm.len());
+            if start >= end {
+                cache.chunks[index].segments = Some(Vec::new());
+                continue;
+            }
+            let samples = pcm.read_range(start, end)?;
+            shared.set_running_phase(job.id, JobPhase::Transcribing);
+            let control = Control {
+                cancel: shared.interrupt.clone(),
+                on_progress: {
+                    let progress = progress.clone();
+                    let base = processed;
+                    let span = end - start;
+                    Arc::new(move |percent| progress(base + span * usize::from(percent) / 100))
+                },
+            };
+            let mut segments = match engine.transcribe(&samples, &control) {
+                Ok(segments) => segments,
+                Err(TranscribeError::Cancelled) => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            for segment in &mut segments {
+                segment.start_ms += start_ms;
+                segment.end_ms += start_ms;
+            }
+            processed += end - start;
+            cache.chunks[index].segments = Some(segments);
+            save_atomic(
+                &work.join("live-preview.json"),
+                &serde_json::to_vec(&cache).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("không lưu được tiến độ: {e}"))?;
+            progress(processed);
+        }
+        fs::remove_file(pcm_path).ok();
+    }
+    let segments = cache
+        .chunks
+        .into_iter()
+        .flat_map(|chunk| chunk.segments.unwrap_or_default())
+        .collect();
+    write_job_outputs(shared, job, segments)
+}
+
+fn write_job_outputs(
+    shared: &Arc<Shared>,
+    job: &Job,
+    mut segments: Vec<Segment>,
+) -> Result<JobState, String> {
     let speaker_path = job.source.with_extension("speakers.json");
     if speaker_path.exists() {
         let bytes =
@@ -1021,9 +1354,19 @@ fn process(
         }
         None => shared.paths.output.clone(),
     };
-    let (txt, srt) = write_outputs(&out_dir, &output_name(job), &segments)
+    let latest_title = shared
+        .lock()
+        .jobs
+        .iter()
+        .find(|current| current.id == job.id)
+        .and_then(|current| current.title.clone());
+    let mut output_job = job.clone();
+    if latest_title.is_some() {
+        output_job.title = latest_title;
+    }
+    let (txt, srt) = write_outputs(&out_dir, &output_name(&output_job), &segments)
         .map_err(|e| format!("không ghi được file kết quả: {e}"))?;
-    fs::remove_dir_all(&work).ok();
+    fs::remove_dir_all(shared.work_dir(job.id)).ok();
     Ok(JobState::Done { txt, srt })
 }
 

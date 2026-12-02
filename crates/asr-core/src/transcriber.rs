@@ -17,6 +17,8 @@ pub const SAMPLE_RATE: usize = 16_000;
 const MAX_CHUNK_S: usize = 30;
 /// Avoid merging two speech spans across long dead-air pauses so Whisper doesn't encode silence.
 const MAX_MERGE_GAP_S: usize = 2;
+/// Auto language detection needs more context than a single short VAD phrase.
+const AUTO_LANGUAGE_MERGE_GAP_S: usize = 5;
 /// Ignore sub-250 ms VAD clicks/breaths so weak machines never waste a full Whisper pass on noise.
 const MIN_SPEECH_MS: i32 = 250;
 /// Skip spans whose RMS amplitude is pure silence / electrical hum.
@@ -227,6 +229,14 @@ pub struct Segment {
     pub text: String,
 }
 
+/// One live preview window. `None` means it must be transcribed again after recording stops.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTranscriptChunk {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub segments: Option<Vec<Segment>>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum TranscribeError {
     #[error("đã huỷ")]
@@ -420,7 +430,19 @@ impl WhisperCpp {
             return Ok(vec![(0, samples.len())]);
         };
         let mut vad = vad_lock.lock().unwrap_or_else(|e| e.into_inner());
-        vad_speech_spans_with_ctx(&mut vad, samples, self.options.speech_pad_ms)
+        let spans = vad_speech_spans_with_ctx(&mut vad, samples, self.options.speech_pad_ms)?;
+        if self.options.language.is_none() && !spans.is_empty() {
+            // Give auto-detection more than one short VAD phrase when speech is separated
+            // by a natural pause, without spanning long silence where language guesses are
+            // unreliable. Longer recordings still re-detect language every decode window.
+            let spans = merge_spans_with_gap(
+                &spans,
+                MAX_CHUNK_S * SAMPLE_RATE,
+                AUTO_LANGUAGE_MERGE_GAP_S * SAMPLE_RATE,
+            );
+            return Ok(spans);
+        }
+        Ok(spans)
     }
 }
 
@@ -461,7 +483,25 @@ impl Transcriber for WhisperCpp {
     ) -> Result<Vec<Segment>, TranscribeError> {
         let engine = |e: whisper_rs::WhisperError| TranscribeError::Engine(e.to_string());
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let spans = self.speech_spans(samples)?;
+        let mut spans = self.speech_spans(samples)?;
+        let auto_window = self.options.language.is_none()
+            && !self.options.timestamps
+            && samples.len() <= 12 * SAMPLE_RATE
+            && spans.len() > 1;
+        let mut speech_only = Vec::new();
+        let source_bounds = if auto_window {
+            let first = spans.first().map(|span| span.0).unwrap_or(0);
+            let last = spans.last().map(|span| span.1).unwrap_or(first);
+            speech_only.reserve(spans.iter().map(|(start, end)| end - start).sum());
+            for &(start, end) in &spans {
+                speech_only.extend_from_slice(&samples[start..end]);
+            }
+            spans = vec![(0, speech_only.len())];
+            Some((first, last))
+        } else {
+            None
+        };
+        let decode_samples = if auto_window { &speech_only } else { samples };
         let total: usize = spans.iter().map(|(s, e)| e - s).sum::<usize>().max(1);
         let mut finished = 0;
         let mut segments = Vec::new();
@@ -470,7 +510,7 @@ impl Transcriber for WhisperCpp {
             if control.cancel.load(Ordering::Relaxed) {
                 return Err(TranscribeError::Cancelled);
             }
-            let slice = &samples[start..end];
+            let slice = &decode_samples[start..end];
             if !is_audible_span(slice) {
                 finished += end - start;
                 (control.on_progress)((finished * 100 / total) as u8);
@@ -485,9 +525,11 @@ impl Transcriber for WhisperCpp {
                 SamplingStrategy::Greedy { best_of: 1 }
             };
             let mut params = FullParams::new(strategy);
-            if let Some(language) = self.options.language.as_deref() {
-                params.set_language(Some(language));
-            }
+            // This app transcribes speech verbatim; never ask Whisper to translate it.
+            params.set_translate(false);
+            // whisper-rs defaults to English. Pass None explicitly for auto-detection;
+            // leaving the parameter untouched silently forces English.
+            params.set_language(self.options.language.as_deref());
             params.set_n_threads(self.options.n_threads.max(1));
             if let Some(prompt) = self
                 .options
@@ -527,7 +569,7 @@ impl Transcriber for WhisperCpp {
                 params.set_abort_callback_user_data(Arc::as_ptr(&control.cancel) as *mut c_void);
             }
 
-            let result = state.full(params, &samples[start..end]);
+            let result = state.full(params, &decode_samples[start..end]);
             if control.cancel.load(Ordering::Relaxed) {
                 return Err(TranscribeError::Cancelled);
             }
@@ -545,12 +587,16 @@ impl Transcriber for WhisperCpp {
                         s.start_timestamp().max(0) as u64 * 10,
                         s.end_timestamp().max(0) as u64 * 10,
                     )
+                } else if let Some((source_start, source_end)) = source_bounds {
+                    (0, to_ms(source_end - source_start))
                 } else {
                     (0, to_ms(end - start))
                 };
+                let source_start = source_bounds.map_or(start, |(start, _)| start);
+                let source_end = source_bounds.map_or(end, |(_, end)| end);
                 segments.push(Segment {
-                    start_ms: to_ms(start) + from,
-                    end_ms: (to_ms(start) + to).min(to_ms(end)),
+                    start_ms: to_ms(source_start) + from,
+                    end_ms: (to_ms(source_start) + to).min(to_ms(source_end)),
                     text,
                 });
             }

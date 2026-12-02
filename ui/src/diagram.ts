@@ -7,6 +7,7 @@ import { icon } from "./icons";
 import {
   type AiView,
   ensureMenuDismissListeners,
+  formatProgressMeta,
   PROVIDER_NAME,
   PROVIDERS,
   type Provider,
@@ -840,7 +841,7 @@ async function runGeneration(
     st.savedPath = savedPath;
     st.error = null;
     st.needsSettings = false;
-    st.exportNotice = isRegenerate ? "Đã tạo lại và lưu sơ đồ mới." : null;
+    st.exportNotice = null;
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
     st.error = isRegenerate ? `Tạo lại sơ đồ thất bại: ${raw}` : raw;
@@ -893,10 +894,7 @@ export function diagramPane(
       const pct = Math.min(94, Math.max(8, Math.round((elapsedS / EST_DIAGRAM_SECS) * 90) + 6));
       fill.style.width = `${pct}%`;
       const remain = EST_DIAGRAM_SECS - elapsedS;
-      meta.textContent =
-        remain > 2
-          ? `${elapsedS}s · Ước tính còn ~${remain}s`
-          : `${elapsedS}s · Sắp hoàn tất…`;
+      meta.textContent = formatProgressMeta(elapsedS, remain);
     };
 
     tick();
@@ -986,7 +984,7 @@ export function diagramPane(
           ariaLabel: "Thu nhỏ sơ đồ",
           textContent: "−",
           onclick: () => {
-            modalZoom = Math.max(0.35, Math.round((modalZoom - 0.15) * 100) / 100);
+            modalZoom = Math.max(0.2, Math.round((modalZoom - 0.15) * 100) / 100);
             renderModalSvg();
           },
         }),
@@ -1078,6 +1076,12 @@ export function diagramPane(
     trigger.focus();
     document.body.append(backdrop);
     backdrop.showModal();
+    const availableWidth = Math.max(1, stage.clientWidth - 48);
+    const availableHeight = Math.max(1, stage.clientHeight - 48);
+    modalZoom = Math.max(
+      0.2,
+      Math.min(1, availableWidth / currentRendered.width, availableHeight / currentRendered.height),
+    );
     renderModalSvg();
     refreshModalUncertainties();
   };
@@ -1320,7 +1324,7 @@ export function diagramPane(
         "summary",
         { className: "diagram-uncertainties-summary" },
         el("span", { textContent: `Cần xác nhận (${diagram.uncertainties.length})` }),
-        el("span", { className: "diagram-uncertainties-toggle", textContent: "Mở xem ▾" }),
+        el("span", { className: "diagram-uncertainties-toggle", ariaHidden: "true" }, icon("chevronDown", 20)),
       ),
       el(
         "ul",
@@ -1492,7 +1496,7 @@ export function diagramPane(
       "summary",
       {
         className: `btn-ghost diagram-type-trigger${st.running ? " disabled" : ""}`,
-        title: "Chọn cách hiển thị các mục Cần xác nhận trên sơ đồ",
+        title: "Hiện mục xác nhận",
         ariaDisabled: String(st.running),
         onclick: (event) => { if (st.running) event.preventDefault(); },
       },
@@ -2079,7 +2083,7 @@ export function diagramPane(
             {
               className: "btn-primary",
               disabled: st.running,
-              title: "Xuất ảnh PNG độ nét cao để chèn vào tài liệu",
+              title: "Xuất PNG",
               onclick: () => void exportFile("png"),
             },
             el("span", { textContent: "Xuất PNG" }),
@@ -2089,7 +2093,7 @@ export function diagramPane(
             {
               className: "btn-ghost",
               disabled: st.running,
-              title: "Xuất tệp .drawio để mở và chỉnh sửa trong draw.io / diagrams.net",
+              title: "Xuất draw.io",
               onclick: () => void exportFile("drawio"),
             },
             el("span", { textContent: "Xuất .drawio" }),
@@ -2115,7 +2119,7 @@ export function diagramPane(
                 "button",
                 {
                   className: "btn-ghost",
-                  title: "Mở thư mục chứa file sơ đồ đã lưu",
+                  title: "Mở thư mục",
                   onclick: () => void revealItemInDir(st.savedPath!),
                 },
                 icon("folder", 15),
@@ -2199,7 +2203,14 @@ export function diagramPane(
 
       const children = [
         renderNoticeBanner(st),
-        diagram.summary ? el("p", { className: "diagram-summary", textContent: diagram.summary }) : null,
+        diagram.summary
+          ? el(
+              "section",
+              { className: "diagram-summary-panel", ariaLabel: "Tóm tắt sơ đồ" },
+              el("h3", { className: "diagram-summary-heading", textContent: "Tóm tắt sơ đồ" }),
+              el("p", { className: "diagram-summary", textContent: diagram.summary }),
+            )
+          : null,
         stageWrap,
         uncertaintiesSection,
       ].filter((node): node is HTMLElement => node !== null);
@@ -2225,12 +2236,6 @@ export function diagramPane(
               renderSourceSelect(st),
               renderStrategyDropdown(st),
             ),
-            el("p", {
-              className: "sending",
-              textContent: `A-Sir gửi văn bản đã chọn và từ vựng riêng đến ${provider.name}.${
-                ai?.autoFallback ? " Nếu quá tải, A-Sir có thể thử nhà cung cấp khác đã cài key." : ""
-              }`,
-            }),
             el("div", { className: "actions wrap task-actions" }, el("button", {
               className: "btn-primary",
               textContent: st.error ? "Thử tạo lại" : "Tạo sơ đồ",

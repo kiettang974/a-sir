@@ -196,8 +196,7 @@ impl HttpClient {
             Provider::Gemini => 8,
         };
         let (url, headers, body) = self.request("Reply OK", "ping", None, max_tokens);
-        self.send(&url, &headers, &body, PING_TIMEOUT)
-            .map(|_| ())
+        self.send(&url, &headers, &body, PING_TIMEOUT).map(|_| ())
     }
 
     /// Text models this key can use, as the provider lists them (Claude: newest first).

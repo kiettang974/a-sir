@@ -25,6 +25,7 @@ import { isNoteGenerating, notePane, subscribeNoteRuns } from "./note";
 import { onboardingPane } from "./onboarding";
 import { settingsPane } from "./settings";
 import { hasSeenTour, startOnboardingTour } from "./tour";
+import { checkAndPromptAppUpdate } from "./updates";
 
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -2123,7 +2124,10 @@ async function main() {
     }
   });
 
-  void main().catch((error) => {
+  void main().then(() => {
+    // Check after the workspace is ready so update discovery never delays startup.
+    void checkAndPromptAppUpdate(true);
+  }).catch((error) => {
     root.replaceChildren(el("main", { className: "invite" }, el(
       "div",
       {},

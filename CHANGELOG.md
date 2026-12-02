@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.7 (2026-12-02)
+
+- A-Sir tự kiểm tra bản mới khi mở; có thể tải và cài trực tiếp trên macOS hoặc Windows.
+- Sửa liên kết “Xem trên biểu đồ” để không đánh dấu nhầm nút bắt đầu hoặc kết thúc sơ đồ.
+
 ## v0.9.5 (2026-12-02)
 
 - Nút Tạo lại luôn tạo sơ đồ mới thay vì dùng lại bản đã xuất trước đó.

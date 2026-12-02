@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ui/src/style.css"
+        ],
+        "createdAt": "2026-12-02T08:17:12.862Z",
+        "reason": "Codex reviewed current ui/src/style.css:1528; .context-summary-box uses a full border and background tint, not a side-tab accent. The reported line is a false positive."
+      }
+    ]
+  }
+}

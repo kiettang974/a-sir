@@ -1214,6 +1214,47 @@ select.field { appearance: auto; }
   color: var(--ink-soft);
   white-space: pre-wrap;
 }
+.app-update-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 26px 28px 22px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: var(--shadow-menu);
+  text-align: center;
+}
+.app-update-dialog::backdrop { background: var(--backdrop); }
+.app-update-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 15px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.app-update-dialog h2 { margin: 0; font-size: 17px; line-height: 1.35; }
+.app-update-copy, .app-update-status {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.app-update-status { color: var(--ink); font-weight: 600; }
+.app-update-progress {
+  width: 100%;
+  height: 8px;
+  margin-top: 20px;
+  accent-color: var(--accent);
+}
+.app-update-progress-text { display: block; margin-top: 7px; color: var(--ink-soft); font-size: 12px; }
+.app-update-progress[hidden], .app-update-progress-text[hidden] { display: none; }
+.app-update-actions { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+.app-update-actions button { min-width: 110px; }
+.app-update-actions button:disabled { opacity: .55; cursor: progress; }
 
 .note-text {
   font: 400 15.5px/1.65 var(--read);

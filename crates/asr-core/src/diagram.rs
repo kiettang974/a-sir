@@ -182,6 +182,7 @@ QUY TRÌNH BẮT BUỘC — hoàn tất lần lượt trước khi tạo JSON:
    - `assumptions`: mọi giả định/quan hệ chưa được nguồn nói rõ; mảng rỗng nếu không có.
    - `strategy`: đúng một trong 13 giá trị `process-flow`, `interaction`, `incident`, `vulnerability`, `architecture`, `mechanism`, `data-model`, `decision`, `concept`, `knowledge-summary`, `note`, `life-problem`, `idea`.
    - `veSpecJson`: chuỗi JSON hợp lệ có dạng `{\"elements\":[...]}`.
+   - Mỗi `uncertainties[].nodeId` phải trỏ tới đúng nút có nhãn thể hiện nội dung còn chưa chốt. Không gán vào nút bắt đầu/kết thúc (các chấm tròn không có nhãn), mũi tên, chú giải hoặc nút chỉ gần vị trí; nếu không có nút phù hợp, để `nodeId: \"\"`.
    - **Bước 1 — Chọn ĐÚNG 1 chiến lược trong 13 chiến lược theo loại nội dung** (tránh mặc định chỉ vẽ toàn hộp nối mũi tên):
      1) `process-flow` (quy trình, luồng nghiệp vụ, duyệt hồ sơ): mỗi bước nêu rõ thứ thay đổi (trạng thái/chứng từ/tiền), đánh số `badge` khi nhiều chặng; nhiều vai trò dùng `swimlane`, 1 vai trò có rẽ nhánh lỗi dùng `diamond` + nhánh quay lại.
      2) `interaction` (ai gọi ai, API, protocol, hội thoại 2–4 bên): dùng `sequence`, giữ tên thông điệp thật (`POST /...`, `302`), không bỏ phản hồi mà bước sau dùng giá trị.
@@ -978,6 +979,33 @@ fn collect_ve_node_ids(v: &Value, ids: &mut HashSet<String>) {
     }
 }
 
+fn collect_flow_marker_ids(v: &Value, ids: &mut HashSet<String>) {
+    match v {
+        Value::Object(map) => {
+            let kind = map
+                .get("kind")
+                .or_else(|| map.get("t"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if (kind == "start" || kind == "end")
+                && let Some(id) = map.get("id").and_then(Value::as_str)
+                && !id.trim().is_empty()
+            {
+                ids.insert(id.trim().to_owned());
+            }
+            for child in map.values() {
+                collect_flow_marker_ids(child, ids);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_flow_marker_ids(item, ids);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn missing_inline_uncertainty_issues(
     diagram: &ProcessDiagram,
     uncertainty_mode: Option<&str>,
@@ -1027,6 +1055,23 @@ fn missing_inline_uncertainty_issues(
         issues.push(format!(
             "Các `nodeId` sau trong `uncertainties` không tồn tại trong `veSpecJson`: {}. Hãy sửa lại `nodeId` khớp đúng `id` của nút trong sơ đồ hoặc để `\"\"` nếu là ghi chú chung.",
             broken_ids.join(", ")
+        ));
+    }
+
+    let mut marker_ids = HashSet::new();
+    for el in &diagram.ve_elements {
+        collect_flow_marker_ids(el, &mut marker_ids);
+    }
+    let marker_links: Vec<&str> = diagram
+        .uncertainties
+        .iter()
+        .filter_map(|u| u.node_id.as_deref())
+        .filter(|nid| marker_ids.contains(*nid))
+        .collect();
+    if !marker_links.is_empty() {
+        issues.push(format!(
+            "Các `nodeId` sau đang trỏ vào nút bắt đầu/kết thúc không có nhãn: {}. Hãy chuyển liên kết sang đúng nút có nhãn màu `warn` thể hiện điểm cần xác nhận, hoặc để `nodeId: \"\"` nếu không có mục tiêu phù hợp; không gán vào mũi tên, chú giải hay nút chỉ gần vị trí.",
+            marker_links.join(", ")
         ));
     }
 

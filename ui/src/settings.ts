@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { appVersion, checkForAppUpdate, showUpdatePrompt } from "./updates";
 
 import { el } from "./dom";
 import { icon } from "./icons";
@@ -159,15 +160,6 @@ type ProfilesConfig = {
   enabled: boolean;
   activeId: string;
   custom: SummaryProfile[];
-};
-
-type UpdateInfo = {
-  currentVersion: string;
-  latestVersion: string;
-  hasUpdate: boolean;
-  releaseUrl: string;
-  downloadUrl?: string | null;
-  notes: string;
 };
 
 type TabId = "speech" | "ai" | "minutes" | "glossary" | "storage" | "update";
@@ -2245,7 +2237,7 @@ function updateSection(): HTMLElement {
   const resultBox = el("div", { className: "update-result" });
   const status = el("p", { className: "provider-status status-inline" });
 
-  invoke<string>("app_version")
+  appVersion()
     .then((v) => {
       versionText.textContent = `Phiên bản hiện tại: A-Sir v${v}`;
     })
@@ -2262,65 +2254,22 @@ function updateSection(): HTMLElement {
       status.textContent = "Đang kiểm tra phiên bản mới trên GitHub Releases…";
       resultBox.replaceChildren();
       try {
-        const info = await invoke<UpdateInfo>("check_update");
-        versionText.textContent = `Phiên bản hiện tại: A-Sir v${info.currentVersion}`;
-        if (info.hasUpdate) {
-          status.textContent = `Đã có bản mới A-Sir v${info.latestVersion}!`;
-          const targetUrl = info.downloadUrl ?? info.releaseUrl;
-          const nodes: HTMLElement[] = [];
-          if (info.notes) {
-            nodes.push(el("div", { className: "update-notes", textContent: info.notes }));
+        const currentVersion = await appVersion();
+        versionText.textContent = `Phiên bản hiện tại: A-Sir v${currentVersion}`;
+        const update = await checkForAppUpdate();
+        if (update) {
+          status.textContent = `Có bản cập nhật A-Sir v${update.version}.`;
+          if (update.body?.trim()) {
+            resultBox.replaceChildren(el("div", { className: "update-notes", textContent: update.body }));
           }
-          nodes.push(
-            el(
-              "div",
-              { className: "actions wrap tpl-actions" },
-              info.downloadUrl
-                ? el("button", {
-                    className: "add",
-                    textContent: `Cập nhật lên v${info.latestVersion}`,
-                    onclick: async (e: MouseEvent) => {
-                      const btn = e.currentTarget as HTMLButtonElement;
-                      btn.disabled = true;
-                      status.className = "provider-status status-inline";
-                      status.textContent = "Đang tải bộ cài, vui lòng đợi…";
-                      try {
-                        await invoke("install_update", { url: info.downloadUrl });
-                        status.textContent =
-                          "Đã tải xong và mở bộ cài. Hãy đóng A-Sir rồi cài theo hướng dẫn.";
-                      } catch (err) {
-                        status.className = "provider-status status-inline bad";
-                        status.textContent = `Chưa cập nhật được: ${err}`;
-                        btn.disabled = false;
-                      }
-                    },
-                  })
-                : el("button", {
-                    className: "add",
-                    textContent: `Mở trang tải v${info.latestVersion}`,
-                    onclick: () => invoke("open_url", { url: targetUrl }),
-                  }),
-              el("button", {
-                className: "link",
-                textContent: "Xem ghi chú phát hành",
-                onclick: () => invoke("open_url", { url: info.releaseUrl }),
-              }),
-            ),
-          );
-          resultBox.replaceChildren(...nodes);
+          const installButton = el("button", {
+            className: "add",
+            textContent: `Cập nhật lên v${update.version}`,
+            onclick: () => showUpdatePrompt(update),
+          });
+          resultBox.append(el("div", { className: "actions wrap tpl-actions" }, installButton));
         } else {
-          status.textContent = `Bạn đang dùng phiên bản mới nhất (v${info.currentVersion}).`;
-          resultBox.replaceChildren(
-            el(
-              "div",
-              { className: "actions wrap tpl-actions" },
-              el("button", {
-                className: "link",
-                textContent: "Mở trang GitHub Releases",
-                onclick: () => invoke("open_url", { url: info.releaseUrl }),
-              }),
-            ),
-          );
+          status.textContent = `Bạn đang dùng phiên bản mới nhất (v${currentVersion}).`;
         }
       } catch (e) {
         status.className = "provider-status status-inline bad";

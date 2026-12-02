@@ -9,3 +9,5 @@ benchmarks/
 .codegraph/
 .caro/
 .github/workflows/
+app/.tauri-updater.key
+app/.tauri-updater.key.pub

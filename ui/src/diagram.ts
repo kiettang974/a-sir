@@ -494,6 +494,26 @@ function findVeNodeText(val: unknown, targetId: string): { kind: "node"; text: s
   return null;
 }
 
+function findVeNodeKind(val: unknown, targetId: string): string | null {
+  if (!val || typeof val !== "object") return null;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const kind = findVeNodeKind(item, targetId);
+      if (kind) return kind;
+    }
+    return null;
+  }
+  const obj = val as Record<string, unknown>;
+  if (obj.id === targetId) {
+    return typeof obj.kind === "string" ? obj.kind : typeof obj.t === "string" ? obj.t : null;
+  }
+  for (const child of Object.values(obj)) {
+    const kind = findVeNodeKind(child, targetId);
+    if (kind) return kind;
+  }
+  return null;
+}
+
 function findVeNodeColor(val: unknown, targetId: string): string | null {
   if (!val || typeof val !== "object") return null;
   if (Array.isArray(val)) {
@@ -1178,10 +1198,16 @@ export function diagramPane(
       if (footer) return footer;
     }
 
-    // Direct 1-to-1 binding via AI-emitted nodeId (exact shape highlight).
+    // Direct binding is only meaningful for a visible process node. Start/end
+    // markers render as unlabeled circles, so they can never be jump targets.
     if (u.nodeId) {
-      const direct = findElementByDataId(svgEl, u.nodeId);
-      if (direct) return direct;
+      const veKind = findVeNodeKind(diagram.veElements, u.nodeId);
+      const legacyKind = diagram.nodes.find((node) => node.id === u.nodeId)?.kind;
+      const isFlowMarker = veKind === "start" || veKind === "end" || legacyKind === "start" || legacyKind === "end";
+      if (!isFlowMarker) {
+        const direct = findElementByDataId(svgEl, u.nodeId);
+        if (direct) return direct;
+      }
     }
 
     // If this diagram uses explicit nodeId links and this item intentionally has none,

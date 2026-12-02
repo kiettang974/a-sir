@@ -9,6 +9,9 @@
     "dialog:allow-message",
     "clipboard-manager:allow-write-text",
     "clipboard-manager:allow-write-html",
-    "opener:allow-reveal-item-in-dir"
+    "opener:allow-reveal-item-in-dir",
+    "process:allow-restart",
+    "updater:allow-check",
+    "updater:allow-download-and-install"
   ]
 }

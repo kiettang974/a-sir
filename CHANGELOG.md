@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.9.8 (2026-12-02)
+
+- Tự căn sơ đồ theo vùng vẽ khi mở hoặc thu gọn phần cần xác nhận để nội dung không bị che.
+- Sửa lỗi kéo ghi chú bị giật, nhảy vị trí; tăng nhẹ khoảng cách giữa biểu đồ và phần xác nhận.
+
 ## v0.9.7 (2026-12-02)
 
 - A-Sir tự kiểm tra bản mới khi mở; có thể tải và cài trực tiếp trên macOS hoặc Windows.

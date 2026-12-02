@@ -952,6 +952,8 @@ export function diagramPane(
 
   const openModal = (diagram: ProcessDiagram, rendered: RenderedDiagram, trigger: HTMLElement) => {
     let modalZoom = 1;
+    let modalZoomManual = false;
+    let layoutObserver: ResizeObserver | null = null;
     let currentDiagram = diagram;
     let currentRendered = rendered;
     let cleanupNodeEditing: (() => void) | null = null;
@@ -985,6 +987,8 @@ export function diagramPane(
     };
 
     const close = () => {
+      layoutObserver?.disconnect();
+      layoutObserver = null;
       cleanupNodeEditing?.();
       cleanupNodeEditing = null;
       backdrop.close();
@@ -1007,6 +1011,7 @@ export function diagramPane(
           ariaLabel: "Thu nhỏ sơ đồ",
           textContent: "−",
           onclick: () => {
+            modalZoomManual = true;
             modalZoom = Math.max(0.2, Math.round((modalZoom - 0.15) * 100) / 100);
             renderModalSvg();
           },
@@ -1018,6 +1023,7 @@ export function diagramPane(
           ariaLabel: "Phóng to sơ đồ",
           textContent: "+",
           onclick: () => {
+            modalZoomManual = true;
             modalZoom = Math.min(2.5, Math.round((modalZoom + 0.15) * 100) / 100);
             renderModalSvg();
           },
@@ -1076,7 +1082,7 @@ export function diagramPane(
     const dialog = el(
       "div",
       {
-        className: "diagram-modal",
+        className: "diagram-modal diagram-fullscreen-modal",
       },
       modalHead,
       modalStageWrap,
@@ -1099,14 +1105,23 @@ export function diagramPane(
     trigger.focus();
     document.body.append(backdrop);
     backdrop.showModal();
-    const availableWidth = Math.max(1, stage.clientWidth - 48);
-    const availableHeight = Math.max(1, stage.clientHeight - 48);
-    modalZoom = Math.max(
-      0.2,
-      Math.min(1, availableWidth / currentRendered.width, availableHeight / currentRendered.height),
-    );
     renderModalSvg();
     refreshModalUncertainties();
+    const fitToStage = () => {
+      if (modalZoomManual || modalStageWrap.querySelector(".diagram-inline-note")) return;
+      const availableWidth = Math.max(1, stage.clientWidth - 48);
+      const availableHeight = Math.max(1, stage.clientHeight - 48);
+      const nextZoom = Math.max(
+        0.2,
+        Math.min(1, availableWidth / currentRendered.width, availableHeight / currentRendered.height),
+      );
+      if (Math.abs(nextZoom - modalZoom) < 0.005) return;
+      modalZoom = nextZoom;
+      renderModalSvg();
+    };
+    fitToStage();
+    layoutObserver = new ResizeObserver(fitToStage);
+    layoutObserver.observe(stage);
   };
 
   const activeAi = () => pickConfiguredProvider(ai);
@@ -1917,44 +1932,62 @@ export function diagramPane(
       const y = Number(group.getAttribute("data-note-y"));
       if (typeof note !== "string" || !note.trim() || !Number.isFinite(x) || !Number.isFinite(y)) return;
       const inverse = matrix.inverse();
-      const start = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(inverse);
+      const startClient = { x: ev.clientX, y: ev.clientY };
       const delta = (event: PointerEvent) => {
-        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
-        return { x: point.x - start.x, y: point.y - start.y };
+        // Transform a vector (w=0), so scrolling/layout translation during a drag
+        // cannot be mistaken for movement of the note itself.
+        const vector = new DOMPoint(
+          event.clientX - startClient.x,
+          event.clientY - startClient.y,
+          0,
+          0,
+        ).matrixTransform(inverse);
+        return { x: vector.x, y: vector.y };
       };
       let moved = false;
+      let frame = 0;
+      let latestOffset = { x: 0, y: 0 };
+      const applyOffset = () => {
+        frame = 0;
+        group.setAttribute("transform", `translate(${latestOffset.x} ${latestOffset.y})`);
+      };
+      const onLostPointerCapture = () => stop();
       const move = (event: PointerEvent) => {
         if (event.pointerId !== ev.pointerId) return;
         if (!moved && Math.hypot(event.clientX - ev.clientX, event.clientY - ev.clientY) < 4) return;
         moved = true;
-        const offset = delta(event);
-        group.setAttribute("transform", `translate(${offset.x} ${offset.y})`);
+        latestOffset = delta(event);
+        if (!frame) frame = requestAnimationFrame(applyOffset);
         group.classList.add("diagram-note-dragging");
       };
-      const stop = () => {
+      const stop = (clearTransform = true) => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
         group.removeEventListener("pointermove", move);
         group.removeEventListener("pointerup", drop);
-        group.removeEventListener("lostpointercapture", stop);
+        group.removeEventListener("lostpointercapture", onLostPointerCapture);
         if (group.hasPointerCapture(ev.pointerId)) group.releasePointerCapture(ev.pointerId);
-        group.removeAttribute("transform");
+        if (clearTransform) group.removeAttribute("transform");
         group.classList.remove("diagram-note-dragging");
         cancelDrag = undefined;
       };
       const drop = (event: PointerEvent) => {
         if (event.pointerId !== ev.pointerId) return;
-        stop();
+        latestOffset = delta(event);
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        if (moved) applyOffset();
+        stop(false);
         if (!moved) return;
         suppressClick = true;
-        const offset = delta(event);
-        group.setAttribute("transform", `translate(${offset.x} ${offset.y})`);
-        void saveNote(nodeId, note, { x: x + offset.x, y: y + offset.y })
+        void saveNote(nodeId, note, { x: x + latestOffset.x, y: y + latestOffset.y })
           .finally(() => group.removeAttribute("transform"));
       };
       cancelDrag = stop;
       group.setPointerCapture(ev.pointerId);
       group.addEventListener("pointermove", move);
       group.addEventListener("pointerup", drop);
-      group.addEventListener("lostpointercapture", stop);
+      group.addEventListener("lostpointercapture", onLostPointerCapture);
     };
 
     const onStageClick = (ev: MouseEvent) => {

@@ -661,14 +661,9 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         ));
 
         let mut card_body = col()
-            .key(format!("job-body-{id}"))
             .grow(1.0)
             .min_w(0.0)
             .gap(space::S1)
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut State| {
-                s.select_job(id);
-            })
             .child(
                 row()
                     .w_full()
@@ -701,6 +696,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .padding(space::S2)
             .gap(space::S2)
             .items_center()
+            .cursor(Cursor::Pointer)
             .radius(radius::MD)
             .fill(if selected || in_merge {
                 if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
@@ -711,6 +707,14 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 if selected || in_merge { 1.5 } else { 1.0 },
                 if selected || in_merge { ACCENT } else { t.card_border },
             )
+            .hover(if selected || in_merge {
+                if s.dark_mode { ACCENT.alpha(0.20) } else { CARD_SELECTED_LIGHT }
+            } else {
+                t.hover
+            })
+            .on_press(move |s: &mut State| {
+                s.select_job(id);
+            })
             .child(checkbox)
             .child(card_body)
             .child(right_actions)

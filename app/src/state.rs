@@ -495,10 +495,15 @@ impl State {
 }
 
 fn rasterize_svg_with_system_fonts(svg: &str, max_dim: u32) -> Option<(u32, u32, Vec<u8>)> {
+    // diagram_render.rs sizes boxes for the narrow Patrick Hand font; scale down slightly
+    // for system sans-serif fallback so text stays comfortably inside every box.
+    let adjusted = svg
+        .replace("font-size=\"16.5\"", "font-size=\"13.2\"")
+        .replace("font-size=\"14.5\"", "font-size=\"12.0\"");
     let mut opt = resvg::usvg::Options::default();
     opt.font_family = "Helvetica Neue".into();
     opt.fontdb_mut().load_system_fonts();
-    let tree = resvg::usvg::Tree::from_str(svg, &opt).ok()?;
+    let tree = resvg::usvg::Tree::from_str(&adjusted, &opt).ok()?;
     let size = tree.size();
     let (sw, sh) = (size.width().max(1.0), size.height().max(1.0));
     let scale = (max_dim as f32 / sw.max(sh)).min(2.0);

@@ -131,7 +131,12 @@ fn itab_pill(
     t: tok::Theme,
     f: impl Fn(&mut State) + 'static,
 ) -> El {
-    let fg = if active { ACCENT } else { t.text_secondary };
+    let fg = if active { ACCENT } else { t.text };
+    let border_col = if active {
+        ACCENT
+    } else {
+        Color { r: 0.796, g: 0.835, b: 0.882, a: 1.0 } // --rule-strong #cbd5e1
+    };
     row()
         .key(key.into())
         .role("tab")
@@ -143,8 +148,9 @@ fn itab_pill(
         .gap(space::S1)
         .center()
         .radius(radius::MD)
-        .fill(if active { ACCENT.alpha(0.12) } else { Color::TRANSPARENT })
-        .border(1.0, if active { ACCENT } else { t.card_border })
+        .fill(if active { ACCENT.alpha(0.12) } else { t.card })
+        .border(if active { 1.5 } else { 1.0 }, border_col)
+        .hover(if active { ACCENT.alpha(0.16) } else { t.hover })
         .on_press(f)
         .child(ico(icon, 14.0, fg))
         .child(text(label).font(type_::LABEL).color(fg).nowrap())
@@ -157,6 +163,12 @@ fn tab_pill(
     t: tok::Theme,
     f: impl Fn(&mut State) + 'static,
 ) -> El {
+    let fg = if active { ACCENT } else { t.text };
+    let border_col = if active {
+        ACCENT
+    } else {
+        Color { r: 0.796, g: 0.835, b: 0.882, a: 1.0 }
+    };
     row()
         .key(key.into())
         .role("tab")
@@ -167,15 +179,11 @@ fn tab_pill(
         .px(space::S3)
         .center()
         .radius(radius::MD)
-        .fill(if active { ACCENT.alpha(0.14) } else { Color::TRANSPARENT })
-        .border(1.0, if active { ACCENT } else { t.card_border })
+        .fill(if active { ACCENT.alpha(0.12) } else { t.card })
+        .border(if active { 1.5 } else { 1.0 }, border_col)
+        .hover(if active { ACCENT.alpha(0.16) } else { t.hover })
         .on_press(f)
-        .child(
-            text(label)
-                .font(type_::LABEL)
-                .color(if active { ACCENT } else { t.text_secondary })
-                .nowrap(),
-        )
+        .child(text(label).font(type_::LABEL).color(fg).nowrap())
 }
 
 pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
@@ -254,7 +262,9 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
         .key("nav-rail")
         .w(164.0)
         .h_full()
-        .padding(space::S3)
+        .px(space::S3)
+        .pb(space::S3)
+        .pt(36.0)
         .gap(space::S1)
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
@@ -422,47 +432,8 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 .on_edit(|s: &mut State| &mut s.search_edit),
         );
 
-    let mut group_row = row().w_full().gap(space::S1).child(tab_pill(
-        "grp-all",
-        "Tất cả",
-        s.selected_group.is_none(),
-        t,
-        |s| s.selected_group = None,
-    ));
-    for g in &s.groups {
-        let g_clone = g.clone();
-        let active = s.selected_group.as_deref() == Some(g.as_str());
-        group_row = group_row.child(
-            row()
-                .key(format!("grp-{g}"))
-                .role("button")
-                .label(g.clone())
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .h(26.0)
-                .px(space::S2)
-                .center()
-                .radius(radius::SM)
-                .fill(if active { ACCENT.alpha(0.15) } else { t.bg })
-                .on_press(move |s: &mut State| s.selected_group = Some(g_clone.clone()))
-                .child(text(g.clone()).font(type_::LABEL).color(t.text).truncate()),
-        );
-    }
-    group_row = group_row.child(tab_pill("grp-new-toggle", "+ Nhóm", s.new_group_open, t, |s| {
-        s.new_group_open = !s.new_group_open;
-    }));
-
-    let mut list = col().key("job-list").w_full().gap(space::S1);
-    for job in &s.jobs {
-        if let Some(ref g) = s.selected_group
-            && job.group.as_deref() != Some(g.as_str())
-        {
-            continue;
-        }
+    let build_job_card = |job: &asr_core::Job| -> El {
         let name = job_display_name(job);
-        if !query.is_empty() && !name.to_lowercase().contains(&query) {
-            continue;
-        }
         let id = job.id;
         let selected = s.selected_job == Some(id);
         let in_merge = s.merge_selection.contains(&id);
@@ -541,14 +512,104 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             }
         }));
         card = card.child(meta);
-        list = list.child(card);
+        card
+    };
+
+    let mut list = col().key("job-list").w_full().gap(space::S2);
+
+    // Render each group as a folder section inside the queue list (exact Tauri queueList)
+    for g in &s.groups {
+        let g_jobs: Vec<&asr_core::Job> = s
+            .jobs
+            .iter()
+            .filter(|j| j.group.as_deref() == Some(g.as_str()))
+            .filter(|j| query.is_empty() || job_display_name(j).to_lowercase().contains(&query))
+            .collect();
+        if !query.is_empty() && g_jobs.is_empty() && !g.to_lowercase().contains(&query) {
+            continue;
+        }
+        let g_del = g.clone();
+        let g_sel = g.clone();
+        let is_selected_group = s.selected_group.as_deref() == Some(g.as_str());
+        let mut g_block = col()
+            .key(format!("grp-sec-{g}"))
+            .w_full()
+            .padding(space::S2)
+            .gap(space::S1)
+            .radius(radius::MD)
+            .fill(if is_selected_group {
+                if s.dark_mode { ACCENT.alpha(0.12) } else { CARD_SELECTED_LIGHT }
+            } else {
+                t.bg
+            })
+            .border(1.0, if is_selected_group { ACCENT } else { t.card_border })
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(space::S1)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut State| {
+                        if s.selected_group.as_deref() == Some(g_sel.as_str()) {
+                            s.selected_group = None;
+                        } else {
+                            s.selected_group = Some(g_sel.clone());
+                        }
+                    })
+                    .child(ico(Icon::Folder, 15.0, ACCENT))
+                    .child(
+                        text(format!("{g} ({})", g_jobs.len()))
+                            .font(type_::LABEL)
+                            .color(t.text)
+                            .grow(1.0)
+                            .truncate()
+                            .min_w(0.0),
+                    )
+                    .child(icon_only_btn(
+                        format!("grp-del-{g}"),
+                        Icon::Close,
+                        "Xoá nhóm",
+                        false,
+                        t,
+                        move |s, _| {
+                            if let Err(e) = s.backend.runner.delete_group(&g_del) {
+                                s.set_status(e, true);
+                            } else {
+                                s.groups = s.backend.runner.groups();
+                                s.jobs = s.backend.runner.jobs();
+                                if s.selected_group.as_deref() == Some(g_del.as_str()) {
+                                    s.selected_group = None;
+                                }
+                                s.set_status("Đã xoá nhóm.", false);
+                            }
+                        },
+                    )),
+            );
+        for j in g_jobs {
+            g_block = g_block.child(build_job_card(j));
+        }
+        list = list.child(g_block);
+    }
+
+    // Ungrouped recordings
+    for job in &s.jobs {
+        if job.group.is_some() {
+            continue;
+        }
+        let name = job_display_name(job);
+        if !query.is_empty() && !name.to_lowercase().contains(&query) {
+            continue;
+        }
+        list = list.child(build_job_card(job));
     }
 
     let mut side = col()
         .key("queue-sidebar")
         .w(296.0)
         .h_full()
-        .padding(space::S3)
+        .px(space::S3)
+        .pb(space::S3)
+        .pt(36.0)
         .gap(space::S2)
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
@@ -557,7 +618,6 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
     if s.search_open || !s.search_edit.text.is_empty() {
         side = side.child(search_box);
     }
-    side = side.child(group_row);
 
     if s.new_group_open {
         side = side.child(
@@ -776,7 +836,9 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .padding(space::S3)
+        .px(space::S3)
+        .pb(space::S3)
+        .pt(36.0)
         .gap(space::S2)
         .child(header_bar)
         .child(tabs)
@@ -918,8 +980,13 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
         let dur = player_ref.and_then(|p| p.duration()).unwrap_or(0.0);
         let ratio = if dur > 0.0 { (cur / dur).clamp(0.0, 1.0) } else { 0.0 };
 
-        let mut seek_bar = row().grow(1.0).h(14.0).items_center().gap(2.0);
-        const SEGS: usize = 32;
+        let mut seek_bar = row()
+            .grow(1.0)
+            .h(6.0)
+            .items_center()
+            .radius(radius::SM)
+            .fill(t.card_border);
+        const SEGS: usize = 48;
         for seg in 0..SEGS {
             let frac = (seg as f64) / (SEGS as f64);
             let filled = frac <= ratio && dur > 0.0;
@@ -931,7 +998,6 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
                     .cursor(Cursor::Pointer)
                     .grow(1.0)
                     .h(6.0)
-                    .radius(radius::SM)
                     .fill(if filled { ACCENT } else { t.card_border })
                     .on_press(move |s: &mut State| {
                         if s.ensure_audio_player(id)
@@ -966,12 +1032,6 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
                     s.toggle_audio_play(id);
                 },
             ))
-            .child(btn("aud-back10", "-10s", false, t, move |s, _| {
-                s.skip_audio(id, -10.0);
-            }))
-            .child(btn("aud-fwd10", "+10s", false, t, move |s, _| {
-                s.skip_audio(id, 10.0);
-            }))
             .child(
                 text(format!(
                     "{} / {}",
@@ -979,18 +1039,25 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
                     if dur > 0.0 { format_clock(dur) } else { "--:--".into() }
                 ))
                 .font(type_::LABEL)
-                .color(t.text_secondary)
+                .color(t.text)
                 .nowrap(),
             )
             .child(seek_bar)
             .child(btn("aud-rate", format!("{:.2}x", s.audio_rate).replace(".00", ""), false, t, |s, _| {
                 s.cycle_audio_rate();
             }))
-            .child(btn("aud-ext", "Mở ngoài", false, t, move |s, tx| {
-                if let Some(ref p) = s.audio_path {
-                    let _ = tx.open_path(p);
-                }
-            }));
+            .child(icon_only_btn(
+                "aud-ext",
+                Icon::Expand,
+                "Mở file âm thanh bằng ứng dụng ngoài",
+                false,
+                t,
+                move |s, tx| {
+                    if let Some(ref p) = s.audio_path {
+                        let _ = tx.open_path(p);
+                    }
+                },
+            ));
         out = out.child(dock);
     }
 
@@ -1644,7 +1711,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
             .child(text(summary.to_owned()).font(type_::BODY).color(t.text_secondary).wrap());
 
         if let Some(ref px) = s.diagram_pixels {
-            let canvas_h = (420.0 * s.diagram_zoom).clamp(260.0, 960.0);
+            let canvas_h = (520.0 * s.diagram_zoom).clamp(320.0, 1100.0);
             content = content.child(
                 col()
                     .key("diag-svg-canvas")
@@ -1657,51 +1724,6 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .border(1.0, t.card_border)
                     .child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fit)),
             );
-        }
-        if let Some(els) = d
-            .get("variants")
-            .and_then(|v| d.get("activeKey").and_then(|k| k.as_str()).and_then(|k| v.get(k)))
-            .and_then(|v| v.get("veElements"))
-            .or_else(|| d.get("veElements"))
-            .and_then(|v| v.as_array())
-        {
-            for (idx, item) in els.iter().enumerate() {
-                if let Some(txt) = item.get("text").and_then(|v| v.as_str()) {
-                    let is_arrow = item.get("from").is_some() || item.get("to").is_some()
-                        || item.get("type").and_then(|v| v.as_str()) == Some("arrow");
-                    let shape = if is_arrow {
-                        "→"
-                    } else {
-                        item.get("t")
-                            .or_else(|| item.get("type"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("box")
-                    };
-                    let warn = item.get("color").and_then(|v| v.as_str()) == Some("warn")
-                        || item.get("dashed").and_then(|v| v.as_bool()).unwrap_or(false);
-                    content = content.child(
-                        row()
-                            .key(format!("dnode-{idx}"))
-                            .w_full()
-                            .padding(space::S2)
-                            .radius(radius::SM)
-                            .fill(if is_arrow { t.bg } else { t.card })
-                            .border(1.0, if warn { WARN_AMBER } else { t.card_border })
-                            .child(
-                                text(format!("[{shape}] {}", txt.replace('\n', " — ")))
-                                    .font(type_::BODY)
-                                    .color(if warn {
-                                        WARN_AMBER
-                                    } else if is_arrow {
-                                        t.text_secondary
-                                    } else {
-                                        t.text
-                                    })
-                                    .wrap(),
-                            ),
-                    );
-                }
-            }
         }
     } else {
         content = content.child(

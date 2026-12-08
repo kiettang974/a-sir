@@ -126,6 +126,13 @@ fn icon_only_btn(
         .fill(if active { ACCENT } else { t.card })
         .border(1.0, if active { ACCENT } else { t.card_border })
         .hover(if active { ACCENT.alpha(0.88) } else { t.hover })
+        .on_hover_change(move |s: &mut State, hovered, _| {
+            if hovered {
+                s.hover_hint = Some(label);
+            } else if s.hover_hint == Some(label) {
+                s.hover_hint = None;
+            }
+        })
         .on_press_tx(f)
         .child(ico(icon, 15.0, fg))
 }
@@ -208,6 +215,8 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
     let mut shell = col().w_full().h_full().fill(t.bg).child(main_row.child(content).grow(1.0).min_h(0.0));
     if let Some(msg) = &s.working_msg {
         shell = shell.child(status_bar(msg, false, true, t));
+    } else if let Some(hint) = s.hover_hint {
+        shell = shell.child(status_bar(hint, false, false, t));
     } else if let Some(msg) = &s.status_msg {
         shell = shell.child(status_bar(msg, s.status_error, false, t));
     }
@@ -313,6 +322,8 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 if let Ok(Some(files)) = res {
                     let skipped = s.backend.enqueue_paths(files.clone(), group.clone());
                     s.jobs = s.backend.runner.jobs();
+                    s.queue_kind = QueueKind::Text;
+                    s.view = MainView::Records;
                     if skipped.is_empty() {
                         s.set_status("Đã nhập văn bản (bỏ qua Whisper).", false);
                     } else {
@@ -545,36 +556,75 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                     .color(WHITE),
             );
 
-        let mut meta = row().w_full().items_center().gap(space::S1).child(
-            text(status)
-                .font(type_::LABEL)
-                .color(status_color)
-                .grow(1.0)
-                .truncate()
-                .min_w(0.0),
-        );
+        let status_dot = el()
+            .size(8.0, 8.0)
+            .radius(4.0)
+            .fill(status_color);
+
+        let mut right_actions = row().items_center().gap(space::S1);
         if is_queued {
-            meta = meta.child(btn(format!("start-{id}"), "Chép", true, t, move |s, _| {
+            right_actions = right_actions.child(btn(format!("start-{id}"), "Chép", true, t, move |s, _| {
                 if let Err(e) = s.backend.runner.start_job(id) {
                     s.set_status(e, true);
                 }
             }));
         } else if is_running {
-            meta = meta.child(btn(format!("cancel-{id}"), "Huỷ", false, t, move |s, _| {
+            right_actions = right_actions.child(btn(format!("cancel-{id}"), "Huỷ", false, t, move |s, _| {
                 s.backend.runner.cancel(id);
             }));
         } else if is_failed {
-            meta = meta.child(btn(format!("retry-{id}"), "Thử lại", false, t, move |s, _| {
+            right_actions = right_actions.child(btn(format!("retry-{id}"), "Thử lại", false, t, move |s, _| {
                 s.backend.runner.retry(id);
             }));
         }
-        meta = meta.child(btn(format!("rm-{id}"), "×", false, t, move |s, _| {
-            s.backend.runner.remove(id);
-            s.jobs = s.backend.runner.jobs();
-            if s.selected_job == Some(id) {
-                s.selected_job = None;
-            }
-        }));
+        right_actions = right_actions.child(icon_only_btn(
+            format!("rm-{id}"),
+            Icon::Close,
+            "Xoá bản ghi khỏi danh sách",
+            false,
+            t,
+            move |s, _| {
+                s.backend.runner.remove(id);
+                s.jobs = s.backend.runner.jobs();
+                if s.selected_job == Some(id) {
+                    s.selected_job = None;
+                }
+            },
+        ));
+
+        let mut card_body = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(space::S1)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut State| {
+                s.select_job(id);
+            })
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(space::S2)
+                    .child(status_dot)
+                    .child(
+                        text(name)
+                            .font(type_::LABEL)
+                            .color(t.text)
+                            .truncate()
+                            .grow(1.0)
+                            .min_w(0.0),
+                    ),
+            );
+        if is_running || is_failed || is_queued {
+            card_body = card_body.child(
+                text(status)
+                    .font(type_::LABEL)
+                    .color(status_color)
+                    .truncate()
+                    .w_full()
+                    .min_w(0.0),
+            );
+        }
 
         row()
             .key(format!("job-card-{id}"))
@@ -593,30 +643,13 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 if selected || in_merge { ACCENT } else { t.card_border },
             )
             .child(checkbox)
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(space::S1)
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut State| {
-                        s.select_job(id);
-                    })
-                    .child(
-                        text(name)
-                            .font(type_::LABEL)
-                            .color(t.text)
-                            .truncate()
-                            .w_full()
-                            .min_w(0.0),
-                    )
-                    .child(meta),
-            )
+            .child(card_body)
+            .child(right_actions)
     };
 
     let mut list = col().key("job-list").w_full().gap(space::S2);
 
-    // Render each group as a folder section inside the queue list (exact Tauri queueList)
+    // Render each group as a collapsible folder section inside the queue list (exact Tauri queueList)
     for g in &s.groups {
         let g_jobs: Vec<&asr_core::Job> = s
             .jobs
@@ -629,7 +662,8 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             continue;
         }
         let g_del = g.clone();
-        let g_sel = g.clone();
+        let g_tog = g.clone();
+        let collapsed = s.collapsed_groups.contains(g.as_str());
         let is_selected_group = s.selected_group.as_deref() == Some(g.as_str());
         let mut g_block = col()
             .key(format!("grp-sec-{g}"))
@@ -650,12 +684,17 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                     .gap(space::S1)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut State| {
-                        if s.selected_group.as_deref() == Some(g_sel.as_str()) {
-                            s.selected_group = None;
+                        if s.collapsed_groups.contains(&g_tog) {
+                            s.collapsed_groups.remove(&g_tog);
                         } else {
-                            s.selected_group = Some(g_sel.clone());
+                            s.collapsed_groups.insert(g_tog.clone());
                         }
                     })
+                    .child(ico(
+                        if collapsed { Icon::ChevronRight } else { Icon::ChevronDown },
+                        14.0,
+                        t.text_secondary,
+                    ))
                     .child(ico(Icon::Folder, 15.0, ACCENT))
                     .child(
                         text(format!("{g} ({})", g_jobs.len()))
@@ -685,8 +724,10 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                         },
                     )),
             );
-        for j in g_jobs {
-            g_block = g_block.child(build_job_card(j));
+        if !collapsed {
+            for j in g_jobs {
+                g_block = g_block.child(build_job_card(j));
+            }
         }
         list = list.child(g_block);
     }
@@ -835,6 +876,20 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
     };
 
     let header_bar = if s.rename_open {
+        let save_rename = move |s: &mut State| {
+            let next = s.rename_edit.text.trim().to_owned();
+            if !next.is_empty() {
+                match s.backend.runner.rename_job(id, &next) {
+                    Ok(()) => {
+                        s.jobs = s.backend.runner.jobs();
+                        s.set_status("Đã tự động lưu tên bản ghi.", false);
+                    }
+                    Err(e) => s.set_status(e, true),
+                }
+            }
+            s.rename_open = false;
+        };
+        let save_blur = save_rename;
         row()
             .w_full()
             .items_center()
@@ -842,39 +897,24 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
             .child(
                 el()
                     .grow(1.0)
-                    .h(30.0)
+                    .h(32.0)
                     .px(space::S2)
                     .radius(radius::MD)
                     .fill(t.card)
-                    .border(1.0, ACCENT)
+                    .border(1.5, ACCENT)
                     .center_y()
-                    
                     .child(
                         text_input(&s.rename_edit, type_::BODY)
                             .key("rename-input")
                             .w_full()
-                            .label("Tên bản ghi")
+                            .label("Tên bản ghi (Enter hoặc click ra ngoài để tự lưu)")
                             .placeholder("Nhập tên mới…", t.text_secondary)
                             .color(t.text)
-                            .on_edit(|s: &mut State| &mut s.rename_edit),
+                            .on_edit(|s: &mut State| &mut s.rename_edit)
+                            .on_submit(move |s: &mut State, _| save_rename(s))
+                            .on_focus_lost(move |s: &mut State, _| save_blur(s)),
                     ),
             )
-            .child(btn("rename-save", "Lưu tên", true, t, move |s, _| {
-                let next = s.rename_edit.text.trim().to_owned();
-                if !next.is_empty() {
-                    match s.backend.runner.rename_job(id, &next) {
-                        Ok(()) => {
-                            s.jobs = s.backend.runner.jobs();
-                            s.rename_open = false;
-                            s.set_status("Đã đổi tên bản ghi.", false);
-                        }
-                        Err(e) => s.set_status(e, true),
-                    }
-                }
-            }))
-            .child(btn("rename-cancel", "Huỷ", false, t, |s, _| {
-                s.rename_open = false;
-            }))
     } else {
         let title_for_edit = title.clone();
         let mut hrow = row()
@@ -1149,13 +1189,13 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
             }))
             .child(icon_only_btn(
                 "aud-ext",
-                Icon::Expand,
-                "Mở file âm thanh bằng ứng dụng ngoài",
+                Icon::Folder,
+                "Mở thư mục chứa file âm thanh",
                 false,
                 t,
                 move |s, tx| {
                     if let Some(ref p) = s.audio_path {
-                        let _ = tx.open_path(p);
+                        let _ = tx.reveal_path(p);
                     }
                 },
             ));
@@ -1276,11 +1316,9 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 }
             });
         }))
-        .child(btn("note-gn-toggle", "Goodnotes PDF", s.goodnotes.open, t, |s, _| {
-            s.goodnotes.open = !s.goodnotes.open;
-        }))
-        .child(btn(
+        .child(ibtn(
             "note-edit-toggle",
+            Icon::Edit,
             if s.note_editing { "Đang sửa" } else { "Chỉnh sửa" },
             s.note_editing,
             t,
@@ -1292,91 +1330,121 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 }
             },
         ))
-        .child(btn("note-copy-html", "Chép Email", false, t, |s, tx| {
-            if let Some(ref note) = s.note_json {
-                let md = note_value_to_markdown("", note);
-                let html = note_value_to_email_html(note);
-                tx.copy_rich(ClipboardContent::new(md).with_html(html));
-                s.set_status("Đã chép bảng HTML để dán vào email.", false);
-            }
-        }))
-        .child(btn("note-xlsx", "Excel", false, t, move |s, tx| {
-            let Some(note) = s.note_json.clone() else {
-                s.set_status("Chưa có biên bản để xuất.", true);
-                return;
-            };
-            let opts = FileDialogOptions {
-                title: "Xuất Excel (.xlsx)".into(),
-                file_name: Some("bien-ban.xlsx".into()),
-                filters: vec![("Excel".into(), vec!["xlsx".into()])],
-                ..Default::default()
-            };
-            tx.save_file(opts, move |s: &mut State, res, tx| {
-                if let Ok(Some(path)) = res {
-                    let rows = note_value_to_meeting_rows(&note);
-                    match s.backend.workspace.export_excel(&rows, &path) {
-                        Ok(()) => {
-                            s.set_status("Đã xuất Excel (.xlsx).", false);
-                            let _ = tx.reveal_path(&path);
-                        }
-                        Err(e) => s.set_status(format!("Xuất Excel lỗi: {e}"), true),
-                    }
-                }
-            });
-        }))
-        .child(btn("note-docx", "Word", false, t, move |s, tx| {
-            let Some(note) = s.note_json.clone() else {
-                s.set_status("Chưa có biên bản để xuất.", true);
-                return;
-            };
-            let title_w = title_owned.clone();
-            let opts = FileDialogOptions {
-                title: "Xuất Word (.docx)".into(),
-                file_name: Some("bien-ban.docx".into()),
-                filters: vec![("Word".into(), vec!["docx".into()])],
-                ..Default::default()
-            };
-            tx.save_file(opts, move |s: &mut State, res, tx| {
-                if let Ok(Some(path)) = res {
-                    let rows = note_value_to_meeting_rows(&note);
-                    let greeting = strip_html_tags(note.get("greeting").and_then(|v| v.as_str()).unwrap_or(""));
-                    let intro = strip_html_tags(note.get("intro").and_then(|v| v.as_str()).unwrap_or(""));
-                    match s.backend.workspace.export_docx(&title_w, &greeting, &intro, &rows, &path) {
-                        Ok(()) => {
-                            s.set_status("Đã xuất Word (.docx).", false);
-                            let _ = tx.reveal_path(&path);
-                        }
-                        Err(e) => s.set_status(format!("Xuất Word lỗi: {e}"), true),
-                    }
-                }
-            });
-        }))
-        .child(btn("note-md", "Markdown", false, t, move |s, tx| {
-            let Some(note) = s.note_json.clone() else {
-                s.set_status("Chưa có biên bản để xuất.", true);
-                return;
-            };
-            let md = note_value_to_markdown(&title_md, &note);
-            let opts = FileDialogOptions {
-                title: "Xuất Markdown (.md)".into(),
-                file_name: Some("bien-ban.md".into()),
-                filters: vec![("Markdown".into(), vec!["md".into()])],
-                ..Default::default()
-            };
-            tx.save_file(opts, move |s: &mut State, res, tx| {
-                if let Ok(Some(path)) = res {
-                    match std::fs::write(&path, md.as_bytes()) {
-                        Ok(()) => {
-                            s.set_status("Đã xuất Markdown (.md).", false);
-                            let _ = tx.reveal_path(&path);
-                        }
-                        Err(e) => s.set_status(format!("Xuất Markdown lỗi: {e}"), true),
-                    }
-                }
-            });
-        }));
+        .child(ibtn(
+            "note-export-dd",
+            Icon::ChevronDown,
+            "Xuất",
+            s.note_export_open || s.goodnotes.open,
+            t,
+            |s, _| {
+                s.note_export_open = !s.note_export_open;
+            },
+        ));
 
     let mut root = col().w_full().h_full().gap(space::S2).child(bar);
+
+    if s.note_export_open {
+        let menu = row()
+            .key("note-export-menu")
+            .w_full()
+            .padding(space::S2)
+            .gap(space::S2)
+            .radius(radius::MD)
+            .fill(t.card)
+            .border(1.5, ACCENT)
+            .child(ibtn("note-gn-toggle", Icon::FileText, "Goodnotes PDF…", s.goodnotes.open, t, |s, _| {
+                s.goodnotes.open = !s.goodnotes.open;
+                s.note_export_open = false;
+            }))
+            .child(ibtn("note-copy-html", Icon::Copy, "Chép Email (HTML)", false, t, |s, tx| {
+                if let Some(ref note) = s.note_json {
+                    let md = note_value_to_markdown("", note);
+                    let html = note_value_to_email_html(note);
+                    tx.copy_rich(ClipboardContent::new(md).with_html(html));
+                    s.set_status("Đã chép bảng HTML để dán vào email.", false);
+                }
+                s.note_export_open = false;
+            }))
+            .child(ibtn("note-xlsx", Icon::Table, "Excel (.xlsx)", false, t, move |s, tx| {
+                s.note_export_open = false;
+                let Some(note) = s.note_json.clone() else {
+                    s.set_status("Chưa có biên bản để xuất.", true);
+                    return;
+                };
+                let opts = FileDialogOptions {
+                    title: "Xuất Excel (.xlsx)".into(),
+                    file_name: Some("bien-ban.xlsx".into()),
+                    filters: vec![("Excel".into(), vec!["xlsx".into()])],
+                    ..Default::default()
+                };
+                tx.save_file(opts, move |s: &mut State, res, tx| {
+                    if let Ok(Some(path)) = res {
+                        let rows = note_value_to_meeting_rows(&note);
+                        match s.backend.workspace.export_excel(&rows, &path) {
+                            Ok(()) => {
+                                s.set_status("Đã xuất Excel (.xlsx).", false);
+                                let _ = tx.reveal_path(&path);
+                            }
+                            Err(e) => s.set_status(format!("Xuất Excel lỗi: {e}"), true),
+                        }
+                    }
+                });
+            }))
+            .child(ibtn("note-docx", Icon::FileText, "Word (.docx)", false, t, move |s, tx| {
+                s.note_export_open = false;
+                let Some(note) = s.note_json.clone() else {
+                    s.set_status("Chưa có biên bản để xuất.", true);
+                    return;
+                };
+                let title_w = title_owned.clone();
+                let opts = FileDialogOptions {
+                    title: "Xuất Word (.docx)".into(),
+                    file_name: Some("bien-ban.docx".into()),
+                    filters: vec![("Word".into(), vec!["docx".into()])],
+                    ..Default::default()
+                };
+                tx.save_file(opts, move |s: &mut State, res, tx| {
+                    if let Ok(Some(path)) = res {
+                        let rows = note_value_to_meeting_rows(&note);
+                        let greeting = strip_html_tags(note.get("greeting").and_then(|v| v.as_str()).unwrap_or(""));
+                        let intro = strip_html_tags(note.get("intro").and_then(|v| v.as_str()).unwrap_or(""));
+                        match s.backend.workspace.export_docx(&title_w, &greeting, &intro, &rows, &path) {
+                            Ok(()) => {
+                                s.set_status("Đã xuất Word (.docx).", false);
+                                let _ = tx.reveal_path(&path);
+                            }
+                            Err(e) => s.set_status(format!("Xuất Word lỗi: {e}"), true),
+                        }
+                    }
+                });
+            }))
+            .child(ibtn("note-md", Icon::Summary, "Markdown (.md)", false, t, move |s, tx| {
+                s.note_export_open = false;
+                let Some(note) = s.note_json.clone() else {
+                    s.set_status("Chưa có biên bản để xuất.", true);
+                    return;
+                };
+                let md = note_value_to_markdown(&title_md, &note);
+                let opts = FileDialogOptions {
+                    title: "Xuất Markdown (.md)".into(),
+                    file_name: Some("bien-ban.md".into()),
+                    filters: vec![("Markdown".into(), vec!["md".into()])],
+                    ..Default::default()
+                };
+                tx.save_file(opts, move |s: &mut State, res, tx| {
+                    if let Ok(Some(path)) = res {
+                        match std::fs::write(&path, md.as_bytes()) {
+                            Ok(()) => {
+                                s.set_status("Đã xuất Markdown (.md).", false);
+                                let _ = tx.reveal_path(&path);
+                            }
+                            Err(e) => s.set_status(format!("Xuất Markdown lỗi: {e}"), true),
+                        }
+                    }
+                });
+            }));
+        root = root.child(menu);
+    }
 
     if s.goodnotes.open {
         let mut tpl_cards = row().w_full().gap(space::S2);
@@ -1771,15 +1839,16 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 }
             });
         }))
-        .child(btn("diag-drawio", "Xuất .drawio", false, t, move |s, tx| {
-            export_diagram_fmt(s, tx, "drawio");
-        }))
-        .child(btn("diag-excal", "Xuất .excalidraw", false, t, move |s, tx| {
-            export_diagram_fmt(s, tx, "excalidraw");
-        }))
-        .child(btn("diag-svg", "Xuất .svg", false, t, move |s, tx| {
-            export_diagram_fmt(s, tx, "svg");
-        }))
+        .child(ibtn(
+            "diag-export-dd",
+            Icon::ChevronDown,
+            "Xuất",
+            s.diagram_export_open,
+            t,
+            |s, _| {
+                s.diagram_export_open = !s.diagram_export_open;
+            },
+        ))
         .child(btn("diag-zoom-out", "−", false, t, |s, _| {
             s.diagram_zoom = (s.diagram_zoom - 0.15).max(0.6);
         }))
@@ -1788,22 +1857,47 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
         }))
         .child(btn("diag-zoom-in", "+", false, t, |s, _| {
             s.diagram_zoom = (s.diagram_zoom + 0.15).min(2.0);
-        }))
-        .child(btn("diag-preview", "Mở ngoài", false, t, move |s, tx| {
-            if let Some(ref val) = s.diagram_json
-                && let Ok(diag) = serde_json::from_value::<asr_core::diagram::ProcessDiagram>(val.clone())
-                && let Ok(rendered) = asr_core::diagram_render::render_diagram(&diag)
-            {
-                let tmp = std::env::temp_dir().join(format!("{}.svg", title_svg.replace('/', "-")));
-                if std::fs::write(&tmp, rendered.svg.as_bytes()).is_ok() {
-                    let _ = tx.open_path(&tmp);
-                }
-            } else {
-                s.set_status("Chưa có sơ đồ hợp lệ để xem trước.", true);
-            }
         }));
 
     let mut content = col().w_full().padding(space::S2).gap(space::S3);
+    if s.diagram_export_open {
+        content = content.child(
+            row()
+                .key("diag-export-menu")
+                .w_full()
+                .padding(space::S2)
+                .gap(space::S2)
+                .radius(radius::MD)
+                .fill(t.card)
+                .border(1.5, ACCENT)
+                .child(ibtn("diag-drawio", Icon::Diagram, "Xuất .drawio", false, t, move |s, tx| {
+                    s.diagram_export_open = false;
+                    export_diagram_fmt(s, tx, "drawio");
+                }))
+                .child(ibtn("diag-excal", Icon::Diagram, "Xuất .excalidraw", false, t, move |s, tx| {
+                    s.diagram_export_open = false;
+                    export_diagram_fmt(s, tx, "excalidraw");
+                }))
+                .child(ibtn("diag-svg", Icon::FileText, "Xuất .svg", false, t, move |s, tx| {
+                    s.diagram_export_open = false;
+                    export_diagram_fmt(s, tx, "svg");
+                }))
+                .child(ibtn("diag-preview", Icon::Folder, "Mở xem trước SVG", false, t, move |s, tx| {
+                    s.diagram_export_open = false;
+                    if let Some(ref val) = s.diagram_json
+                        && let Ok(diag) = serde_json::from_value::<asr_core::diagram::ProcessDiagram>(val.clone())
+                        && let Ok(rendered) = asr_core::diagram_render::render_diagram(&diag)
+                    {
+                        let tmp = std::env::temp_dir().join(format!("{}.svg", title_svg.replace('/', "-")));
+                        if std::fs::write(&tmp, rendered.svg.as_bytes()).is_ok() {
+                            let _ = tx.open_path(&tmp);
+                        }
+                    } else {
+                        s.set_status("Chưa có sơ đồ hợp lệ để xem trước.", true);
+                    }
+                })),
+        );
+    }
     if let Some(ref d) = s.diagram_json {
         let dtitle = d.get("title").and_then(|v| v.as_str()).unwrap_or(title);
         let summary = d.get("summary").and_then(|v| v.as_str()).unwrap_or("");
@@ -1987,15 +2081,64 @@ fn context_tab(s: &State, id: u64, t: tok::Theme) -> El {
 }
 
 fn live_recording_pane(s: &State, t: tok::Theme) -> El {
-    let type_row = row()
-        .gap(space::S1)
-        .child(tab_pill("lt-meet", "Cuộc họp", s.live_type == RecordingType::Meeting, t, |s| s.live_type = RecordingType::Meeting))
-        .child(tab_pill("lt-int", "Phỏng vấn", s.live_type == RecordingType::Interview, t, |s| s.live_type = RecordingType::Interview))
-        .child(tab_pill("lt-self", "Ghi chú", s.live_type == RecordingType::SelfNote, t, |s| s.live_type = RecordingType::SelfNote))
-        .child(tab_pill("lt-lec", "Bài giảng", s.live_type == RecordingType::Lecture, t, |s| s.live_type = RecordingType::Lecture));
+    let profile_card = |key: &'static str, kind: RecordingType, icon: Icon, title: &'static str, desc: &'static str| {
+        let active = s.live_type == kind;
+        col()
+            .key(key)
+            .role("button")
+            .label(title)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .grow(1.0)
+            .min_w(0.0)
+            .padding(space::S3)
+            .gap(space::S1)
+            .radius(radius::MD)
+            .fill(if active {
+                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+            } else {
+                t.card
+            })
+            .border(if active { 1.5 } else { 1.0 }, if active { ACCENT } else { t.card_border })
+            .hover(if active { CARD_SELECTED_LIGHT } else { t.hover })
+            .on_press(move |s: &mut State| s.live_type = kind)
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(space::S2)
+                    .child(ico(icon, 17.0, if active { ACCENT } else { t.text }))
+                    .child(text(title).font(type_::LABEL).color(if active { ACCENT } else { t.text }).grow(1.0))
+                    .child(
+                        text(if active { "Đang chọn" } else { "" })
+                            .font(type_::LABEL)
+                            .color(ACCENT),
+                    ),
+            )
+            .child(text(desc).font(type_::BODY).color(t.text_secondary).wrap())
+    };
+
+    let profile_grid = col()
+        .w_full()
+        .gap(space::S2)
+        .child(text("Bạn đang ghi âm gì?").font(type_::LABEL).color(t.text_secondary))
+        .child(
+            row()
+                .w_full()
+                .gap(space::S2)
+                .child(profile_card("lt-meet", RecordingType::Meeting, Icon::Summary, "Họp", "Tổng quan, quyết định và việc cần làm"))
+                .child(profile_card("lt-int", RecordingType::Interview, Icon::Mic, "Phỏng vấn", "Thông tin chính, trích dẫn và câu hỏi tiếp")),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(space::S2)
+                .child(profile_card("lt-self", RecordingType::SelfNote, Icon::FileText, "Ghi chú cá nhân", "Ý chính và việc cần nhớ"))
+                .child(profile_card("lt-lec", RecordingType::Lecture, Icon::Diagram, "Bài giảng", "Chủ đề, khái niệm và điểm cần ôn")),
+        );
 
     let toggle_btn = if !s.live_active {
-        btn("live-start", "Bắt đầu ghi âm", true, t, |s, _| {
+        ibtn("live-start", Icon::Mic, "Bắt đầu ghi âm", true, t, |s, _| {
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
@@ -2071,35 +2214,57 @@ fn live_recording_pane(s: &State, t: tok::Theme) -> El {
         })
     };
 
-    col()
+    let mut pane = col()
         .key("live-pane")
         .grow(1.0)
         .h_full()
-        .padding(space::S6)
+        .px(space::S6)
+        .pb(space::S6)
+        .pt(36.0)
         .gap(space::S3)
-        .child(text("Ghi âm trực tiếp").font(type_::TITLE).color(t.text))
-        .child(type_row)
-        .child(toggle_btn)
         .child(
-            col()
+            row()
                 .w_full()
-                .padding(space::S3)
-                .radius(radius::MD)
-                .fill(t.card)
-                .border(1.0, t.card_border)
+                .items_center()
+                .gap(space::S2)
+                .child(text("Ghi âm trực tiếp").font(type_::TITLE).color(t.text).grow(1.0))
                 .child(
-                    text(if s.live_preview.is_empty() {
-                        "Nội dung chép lời xem trước sẽ hiện tại đây khi ghi âm…".to_owned()
+                    text(if s.live_active { "● Đang ghi âm" } else { "00:00" })
+                        .font(type_::LABEL)
+                        .color(if s.live_active { ERR_RED } else { t.text_secondary }),
+                ),
+        );
+    if !s.live_active {
+        pane = pane.child(profile_grid);
+    }
+    pane.child(
+        col()
+            .w_full()
+            .padding(space::S3)
+            .gap(space::S2)
+            .radius(radius::MD)
+            .fill(t.card)
+            .border(1.0, t.card_border)
+            .child(text("Bản chép tạm thời").font(type_::LABEL).color(t.text_secondary))
+            .child(
+                text(if s.live_preview.is_empty() {
+                    if s.live_active {
+                        "Đang chờ đoạn chép lời đầu tiên…".to_owned()
                     } else {
-                        s.live_preview.clone()
-                    })
-                    .font(type_::BODY)
-                    .color(t.text_secondary),
-                )
-                .scroll(ScrollSpec { stick_bottom: true })
-                .grow(1.0)
-                .min_h(0.0),
-        )
+                        "Nhấn ghi âm để bắt đầu chép lời theo thời gian thực.".to_owned()
+                    }
+                } else {
+                    s.live_preview.clone()
+                })
+                .font(type_::BODY)
+                .color(if s.live_preview.is_empty() { t.text_secondary } else { t.text })
+                .wrap(),
+            )
+            .scroll(ScrollSpec { stick_bottom: true })
+            .grow(1.0)
+            .min_h(0.0),
+    )
+    .child(row().w_full().center().child(toggle_btn))
 }
 
 fn voice_memos_pane(s: &State, t: tok::Theme) -> El {

@@ -53,6 +53,9 @@ const SCENES: &[(&str, fn(&mut State))] = &[
         s.settings_tab = SettingsTab::Minutes;
         s.refresh_settings();
     }),
+    ("live", |s| {
+        s.view = MainView::LiveRecording;
+    }),
 ];
 
 fn main() {

@@ -1,6 +1,6 @@
 //! Full application state for A-Sir on Rune.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use asr_core::ai::{AiSettings, Provider};
@@ -95,6 +95,7 @@ pub struct State {
     pub paused: bool,
     pub busy: bool,
     pub selected_group: Option<String>,
+    pub collapsed_groups: BTreeSet<String>,
     pub queue_kind: QueueKind,
     pub search_open: bool,
     pub search_edit: TextEdit,
@@ -153,8 +154,11 @@ pub struct State {
     pub storage_stats: Option<StorageStats>,
     pub model_download_pct: Option<(String, u8)>,
 
-    // Goodnotes PDF panel & feedback
+    // Goodnotes PDF panel, export dropdowns & feedback
     pub goodnotes: GoodnotesForm,
+    pub note_export_open: bool,
+    pub diagram_export_open: bool,
+    pub hover_hint: Option<&'static str>,
     pub working_msg: Option<String>,
     pub status_msg: Option<String>,
     pub status_error: bool,
@@ -170,6 +174,17 @@ impl State {
         let key_hints = backend.workspace.key_hints().unwrap_or_default();
         let glossary = backend.workspace.glossary();
         let mcp_status = backend.mcp_status();
+        let has_audio_jobs = jobs.iter().any(|j| {
+            !j.source
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
+        });
+        let queue_kind = if has_audio_jobs || jobs.is_empty() {
+            QueueKind::Audio
+        } else {
+            QueueKind::Text
+        };
         let first_done = jobs
             .iter()
             .find(|j| matches!(j.state, asr_core::JobState::Done { .. }))
@@ -186,7 +201,8 @@ impl State {
             paused,
             busy,
             selected_group: None,
-            queue_kind: QueueKind::Audio,
+            collapsed_groups: BTreeSet::new(),
+            queue_kind,
             search_open: false,
             search_edit: TextEdit::new(""),
             selected_job: None,
@@ -232,6 +248,9 @@ impl State {
             storage_stats: None,
             model_download_pct: None,
             goodnotes: GoodnotesForm::default(),
+            note_export_open: false,
+            diagram_export_open: false,
+            hover_hint: None,
             working_msg: None,
             status_msg: None,
             status_error: false,

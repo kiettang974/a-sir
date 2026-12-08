@@ -336,10 +336,12 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 }
             });
         })))
-        .child(nav_btn("nav-search-toggle", Icon::Search, "Tìm bản ghi", s.search_open, Box::new(|s, _| {
+        .child(nav_btn("nav-search-toggle", Icon::Search, "Tìm bản ghi", s.search_open, Box::new(|s, tx| {
             s.search_open = !s.search_open;
             if !s.search_open {
                 s.search_edit = TextEdit::new("");
+            } else {
+                tx.focus("queue-search", true);
             }
             s.view = MainView::Records;
         })))
@@ -401,8 +403,11 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             if s.new_group_open { "Đóng tạo nhóm" } else { "Tạo nhóm mới" },
             s.new_group_open,
             t,
-            |s, _| {
+            |s, tx| {
                 s.new_group_open = !s.new_group_open;
+                if s.new_group_open {
+                    tx.focus("new-grp-input", true);
+                }
             },
         ));
 
@@ -1094,9 +1099,10 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
                     .py(space::S1)
                     .radius(radius::SM)
                     .hover(t.hover)
-                    .on_press(move |s: &mut State| {
+                    .on_press_tx(move |s: &mut State, tx| {
                         s.rename_edit = TextEdit::new(title_for_edit.clone());
                         s.rename_open = true;
+                        tx.focus("rename-input", true);
                     })
                     .child(
                         text(title.clone())

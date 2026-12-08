@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod backend;
+mod icons;
 mod state;
 mod views;
 
@@ -79,6 +80,13 @@ fn main() {
     let mut spec = AppSpec::<State>::new("A-Sir", (1200.0, 780.0), init_state, views::root_view);
     spec.min_size = Some((960.0, 620.0));
     spec.scenes = SCENES;
+    spec.setup = Some(|s, waker| {
+        s.waker = Some(waker);
+    });
+    spec.poll = Some(|s, _t, _tx| {
+        // Keep audio player playhead & active transcript line refreshed while playing.
+        s.audio_player.as_ref().is_some_and(|p| p.is_playing())
+    });
     let app = App::new(spec);
 
     let handle = app.handle();

@@ -1,14 +1,16 @@
 //! Full application state for A-Sir on Rune.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use asr_core::ai::{AiSettings, Provider};
 use asr_core::context::MeetingContext;
 use asr_core::glossary::Term;
+use asr_core::transcript::Line as TranscriptLine;
 use asr_core::voice_memos::Recording;
 use asr_core::workspace::StorageStats;
 use asr_core::{Job, RecordingType};
-use rune::{AppHandle, Pixels, TextEdit};
+use rune::{AppHandle, Pixels, Player, TextEdit, Waker};
 
 use crate::backend::{Backend, McpStatusView};
 
@@ -97,6 +99,7 @@ pub struct State {
 
     // Loaded data for selected job
     pub transcript_text: String,
+    pub transcript_lines: Vec<TranscriptLine>,
     pub ai_clean_text: String,
     pub note_json: Option<serde_json::Value>,
     pub diagram_json: Option<serde_json::Value>,
@@ -104,6 +107,13 @@ pub struct State {
     pub diagram_zoom: f32,
     pub context: MeetingContext,
     pub context_notes_edit: TextEdit,
+
+    // In-app native audio player (click timestamp to play & seek)
+    pub waker: Option<Waker>,
+    pub audio_player: Option<Player>,
+    pub audio_job_id: Option<u64>,
+    pub audio_path: Option<PathBuf>,
+    pub audio_rate: f32,
 
     // Inline note editor
     pub note_editing: bool,
@@ -176,6 +186,7 @@ impl State {
             new_group_open: false,
             new_group_edit: TextEdit::new(""),
             transcript_text: String::new(),
+            transcript_lines: Vec::new(),
             ai_clean_text: String::new(),
             note_json: None,
             diagram_json: None,
@@ -183,6 +194,11 @@ impl State {
             diagram_zoom: 1.0,
             context: MeetingContext::default(),
             context_notes_edit: TextEdit::new(""),
+            waker: None,
+            audio_player: None,
+            audio_job_id: None,
+            audio_path: None,
+            audio_rate: 1.0,
             note_editing: false,
             note_summary_edit: TextEdit::new(""),
             note_discussion_edit: TextEdit::new(""),
@@ -234,21 +250,109 @@ impl State {
         self.context_notes_edit = TextEdit::new(self.context.notes.clone());
 
         self.note_editing = false;
+        if self.audio_job_id != Some(id) {
+            if let Some(ref p) = self.audio_player {
+                p.pause();
+            }
+            self.audio_player = None;
+            self.audio_job_id = None;
+            self.audio_path = None;
+        }
         match self.backend.runner.transcript(id) {
             Ok(tr) => {
                 self.transcript_text = tr.text().unwrap_or_default();
+                self.transcript_lines = asr_core::transcript::lines(&self.transcript_text);
+                let src = tr.source().to_path_buf();
+                if src.exists()
+                    && src
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| !matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
+                {
+                    self.audio_path = Some(src);
+                }
                 self.ai_clean_text = tr.read_ai_cleaned().ok().flatten().unwrap_or_default();
                 self.note_json = tr.note().ok().flatten();
                 self.diagram_json = tr.diagram().ok().flatten();
             }
             Err(_) => {
                 self.transcript_text.clear();
+                self.transcript_lines.clear();
                 self.ai_clean_text.clear();
                 self.note_json = None;
                 self.diagram_json = None;
             }
         }
         self.rebuild_diagram_pixels();
+    }
+
+    pub fn ensure_audio_player(&mut self, id: u64) -> bool {
+        if self.audio_job_id == Some(id) && self.audio_player.is_some() {
+            return true;
+        }
+        let Some(path) = self.audio_path.clone() else {
+            self.set_status("Bản ghi này không có file âm thanh nguồn (hoặc là file văn bản nhập trực tiếp).", true);
+            return false;
+        };
+        if !path.exists() {
+            self.set_status(format!("Không tìm thấy file âm thanh: {}", path.display()), true);
+            return false;
+        }
+        let player = Player::audio(path);
+        if let Some(ref w) = self.waker {
+            player.set_waker(w.clone());
+        }
+        player.set_rate(self.audio_rate);
+        player.preload();
+        self.audio_player = Some(player);
+        self.audio_job_id = Some(id);
+        true
+    }
+
+    pub fn play_audio_at(&mut self, id: u64, seconds: f64) {
+        if !self.ensure_audio_player(id) {
+            return;
+        }
+        if let Some(ref player) = self.audio_player {
+            player.seek(seconds.max(0.0));
+            player.play();
+        }
+    }
+
+    pub fn toggle_audio_play(&mut self, id: u64) {
+        if !self.ensure_audio_player(id) {
+            return;
+        }
+        if let Some(ref player) = self.audio_player {
+            if player.is_playing() {
+                player.pause();
+            } else {
+                player.play();
+            }
+        }
+    }
+
+    pub fn skip_audio(&mut self, id: u64, delta: f64) {
+        if !self.ensure_audio_player(id) {
+            return;
+        }
+        if let Some(ref player) = self.audio_player {
+            let max_t = player.duration().unwrap_or(f64::MAX);
+            let target = (player.time() + delta).clamp(0.0, max_t);
+            player.seek(target);
+        }
+    }
+
+    pub fn cycle_audio_rate(&mut self) {
+        self.audio_rate = match self.audio_rate {
+            r if (r - 1.0).abs() < 0.05 => 1.25,
+            r if (r - 1.25).abs() < 0.05 => 1.5,
+            r if (r - 1.5).abs() < 0.05 => 2.0,
+            _ => 1.0,
+        };
+        if let Some(ref player) = self.audio_player {
+            player.set_rate(self.audio_rate);
+        }
     }
 
     pub fn rebuild_diagram_pixels(&mut self) {

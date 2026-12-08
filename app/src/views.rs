@@ -19,6 +19,7 @@ use crate::backend::{
     job_display_name, job_status_label, note_value_to_email_html, note_value_to_markdown,
     note_value_to_meeting_rows, strip_html_tags,
 };
+use crate::icons::{Icon, ico};
 use crate::state::{MainView, RecordTab, SettingsTab, State};
 
 const ACCENT: Color = Color { r: 0.114, g: 0.306, b: 0.847, a: 1.0 }; // #1d4ed8
@@ -66,6 +67,87 @@ fn btn(
         .hover(if primary { ACCENT.alpha(0.88) } else { t.hover })
         .on_press_tx(f)
         .child(text(lbl).font(type_::LABEL).color(if primary { WHITE } else { t.text }).nowrap())
+}
+
+fn ibtn(
+    key: impl Into<String>,
+    icon: Icon,
+    label: impl Into<String>,
+    primary: bool,
+    t: tok::Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let lbl = label.into();
+    let fg = if primary { WHITE } else { t.text };
+    row()
+        .key(key.into())
+        .role("button")
+        .label(lbl.clone())
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .h(30.0)
+        .px(space::S2)
+        .gap(space::S1)
+        .center()
+        .radius(radius::MD)
+        .fill(if primary { ACCENT } else { t.card })
+        .border(1.0, if primary { ACCENT } else { t.card_border })
+        .hover(if primary { ACCENT.alpha(0.88) } else { t.hover })
+        .on_press_tx(f)
+        .child(ico(icon, 14.0, fg))
+        .child(text(lbl).font(type_::LABEL).color(fg).nowrap())
+}
+
+fn icon_only_btn(
+    key: impl Into<String>,
+    icon: Icon,
+    label: &'static str,
+    active: bool,
+    t: tok::Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let fg = if active { WHITE } else { t.text_secondary };
+    row()
+        .key(key.into())
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .size(30.0, 30.0)
+        .center()
+        .radius(radius::MD)
+        .fill(if active { ACCENT } else { t.card })
+        .border(1.0, if active { ACCENT } else { t.card_border })
+        .hover(if active { ACCENT.alpha(0.88) } else { t.hover })
+        .on_press_tx(f)
+        .child(ico(icon, 15.0, fg))
+}
+
+fn itab_pill(
+    key: impl Into<String>,
+    icon: Icon,
+    label: &'static str,
+    active: bool,
+    t: tok::Theme,
+    f: impl Fn(&mut State) + 'static,
+) -> El {
+    let fg = if active { ACCENT } else { t.text_secondary };
+    row()
+        .key(key.into())
+        .role("tab")
+        .label(label)
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .h(30.0)
+        .px(space::S3)
+        .gap(space::S1)
+        .center()
+        .radius(radius::MD)
+        .fill(if active { ACCENT.alpha(0.12) } else { Color::TRANSPARENT })
+        .border(1.0, if active { ACCENT } else { t.card_border })
+        .on_press(f)
+        .child(ico(icon, 14.0, fg))
+        .child(text(label).font(type_::LABEL).color(fg).nowrap())
 }
 
 fn tab_pill(
@@ -140,7 +222,8 @@ fn status_bar(msg: &str, error: bool, working: bool, t: tok::Theme) -> El {
 }
 
 fn nav_rail(s: &State, t: tok::Theme) -> El {
-    let nav_btn = |key: &'static str, label: &'static str, active: bool, f: Box<dyn Fn(&mut State, &mut Tx)>| {
+    let nav_btn = |key: &'static str, icon: Icon, label: &'static str, active: bool, f: Box<dyn Fn(&mut State, &mut Tx)>| {
+        let fg = if active { ACCENT } else { t.text };
         row()
             .key(key)
             .role("button")
@@ -150,22 +233,24 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
             .w_full()
             .h(34.0)
             .px(space::S2)
+            .gap(space::S2)
             .items_center()
             .radius(radius::MD)
-            .fill(if active { ACCENT.alpha(0.15) } else { Color::TRANSPARENT })
+            .fill(if active { ACCENT.alpha(0.14) } else { Color::TRANSPARENT })
             .hover(t.hover)
             .on_press_tx(move |s, tx| f(s, tx))
+            .child(ico(icon, 15.0, fg))
             .child(
                 text(label)
                     .font(type_::LABEL)
-                    .color(if active { ACCENT } else { t.text })
+                    .color(fg)
                     .truncate(),
             )
     };
 
     col()
         .key("nav-rail")
-        .w(164.0)
+        .w(168.0)
         .h_full()
         .padding(space::S2)
         .gap(space::S1)
@@ -176,7 +261,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 .font(type_::TITLE)
                 .color(t.text),
         )
-        .child(btn("nav-add-file", "+ Thêm file", true, t, |s, tx| {
+        .child(ibtn("nav-add-file", Icon::Plus, "Thêm file", true, t, |s, tx| {
             let group = s.selected_group.clone();
             let mut exts: Vec<String> = asr_core::audio::EXTENSIONS
                 .iter()
@@ -221,23 +306,24 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 }
             });
         }))
-        .child(nav_btn("nav-records", "Bản ghi", s.view == MainView::Records, Box::new(|s, _| {
+        .child(nav_btn("nav-records", Icon::FileText, "Bản ghi", s.view == MainView::Records, Box::new(|s, _| {
             s.view = MainView::Records;
         })))
-        .child(nav_btn("nav-live", "Ghi âm trực tiếp", s.view == MainView::LiveRecording, Box::new(|s, _| {
+        .child(nav_btn("nav-live", Icon::Mic, "Ghi âm trực tiếp", s.view == MainView::LiveRecording, Box::new(|s, _| {
             s.view = MainView::LiveRecording;
         })))
-        .child(nav_btn("nav-memos", "Ghi âm (macOS)", s.view == MainView::VoiceMemos, Box::new(|s, _| {
+        .child(nav_btn("nav-memos", Icon::Mobile, "Ghi âm (macOS)", s.view == MainView::VoiceMemos, Box::new(|s, _| {
             s.view = MainView::VoiceMemos;
             s.load_voice_memos();
         })))
-        .child(nav_btn("nav-settings", "Cấu hình", s.view == MainView::Settings, Box::new(|s, _| {
+        .child(nav_btn("nav-settings", Icon::Sliders, "Cấu hình", s.view == MainView::Settings, Box::new(|s, _| {
             s.view = MainView::Settings;
             s.refresh_settings();
         })))
         .child(el().grow(1.0))
-        .child(btn(
+        .child(ibtn(
             "nav-theme",
+            if s.dark_mode { Icon::Sun } else { Icon::Moon },
             if s.dark_mode { "Chế độ Sáng" } else { "Chế độ Tối" },
             false,
             t,
@@ -245,51 +331,76 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 s.dark_mode = !s.dark_mode;
             },
         ))
-        .child(btn("nav-open-dir", "Mở thư mục", false, t, |s, tx| {
+        .child(ibtn("nav-open-dir", Icon::Folder, "Mở thư mục", false, t, |s, tx| {
             let _ = tx.reveal_path(&s.backend.output_dir);
         }))
 }
 
 fn queue_sidebar(s: &State, t: tok::Theme) -> El {
     let query = s.search_edit.text.trim().to_lowercase();
-    let mut header_actions = row().w_full().gap(space::S1).child(btn(
-        "queue-pause",
-        if s.paused { "Tiếp tục" } else { "Tạm dừng" },
-        false,
-        t,
-        |s, _| {
-            s.backend.runner.set_paused(!s.paused);
-            s.paused = s.backend.runner.is_paused();
-        },
-    ));
-    header_actions = header_actions.child(btn(
-        "queue-merge-toggle",
-        if s.merge_mode { "Huỷ ghép" } else { "Ghép" },
-        s.merge_mode,
-        t,
-        |s, _| {
-            s.merge_mode = !s.merge_mode;
-            if !s.merge_mode {
-                s.merge_selection.clear();
-            }
-        },
-    ));
-    header_actions = header_actions.child(btn("queue-clear", "Dọn", false, t, |s, _| {
-        s.backend.runner.clear_removable();
-        s.jobs = s.backend.runner.jobs();
-        s.set_status("Đã dọn các mục có thể xoá.", false);
-    }));
+    let header_actions = row()
+        .w_full()
+        .items_center()
+        .gap(space::S1)
+        .child(text("Bản ghi").font(type_::TITLE).color(t.text).grow(1.0))
+        .child(icon_only_btn(
+            "queue-new-grp-ico",
+            if s.new_group_open { Icon::Close } else { Icon::FolderPlus },
+            "Tạo nhóm",
+            s.new_group_open,
+            t,
+            |s, _| {
+                s.new_group_open = !s.new_group_open;
+            },
+        ))
+        .child(icon_only_btn(
+            "queue-merge-toggle",
+            Icon::Merge,
+            "Ghép bản ghi",
+            s.merge_mode,
+            t,
+            |s, _| {
+                s.merge_mode = !s.merge_mode;
+                if !s.merge_mode {
+                    s.merge_selection.clear();
+                }
+            },
+        ))
+        .child(icon_only_btn(
+            "queue-clear",
+            Icon::Trash,
+            "Dọn danh sách",
+            false,
+            t,
+            |s, _| {
+                s.backend.runner.clear_removable();
+                s.jobs = s.backend.runner.jobs();
+                s.set_status("Đã dọn các mục có thể xoá.", false);
+            },
+        ))
+        .child(icon_only_btn(
+            "queue-pause",
+            if s.paused { Icon::Play } else { Icon::Pause },
+            if s.paused { "Tiếp tục" } else { "Tạm dừng" },
+            false,
+            t,
+            |s, _| {
+                s.backend.runner.set_paused(!s.paused);
+                s.paused = s.backend.runner.is_paused();
+            },
+        ));
 
-    let search_box = el()
+    let search_box = row()
         .key("queue-search-wrap")
         .w_full()
-        .h(30.0)
+        .h(32.0)
         .px(space::S2)
+        .gap(space::S1)
+        .items_center()
         .radius(radius::MD)
-        .fill(t.bg)
+        .fill(t.card)
         .border(1.0, t.card_border)
-        .center_y()
-        
+        .child(ico(Icon::Search, 14.0, t.text_secondary))
         .child(
             text_input(&s.search_edit, type_::BODY)
                 .key("queue-search")
@@ -532,11 +643,11 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         .key("record-tabs")
         .w_full()
         .gap(space::S1)
-        .child(tab_pill("rt-tr", "Bản chép", s.record_tab == RecordTab::Transcript, t, |s| s.record_tab = RecordTab::Transcript))
-        .child(tab_pill("rt-clean", "Làm sạch AI", s.record_tab == RecordTab::AiClean, t, |s| s.record_tab = RecordTab::AiClean))
-        .child(tab_pill("rt-note", "Biên bản", s.record_tab == RecordTab::Note, t, |s| s.record_tab = RecordTab::Note))
-        .child(tab_pill("rt-diag", "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| s.record_tab = RecordTab::Diagram))
-        .child(tab_pill("rt-ctx", "Ngữ cảnh", s.record_tab == RecordTab::Context, t, |s| s.record_tab = RecordTab::Context));
+        .child(itab_pill("rt-tr", Icon::FileText, "Bản chép", s.record_tab == RecordTab::Transcript, t, |s| s.record_tab = RecordTab::Transcript))
+        .child(itab_pill("rt-clean", Icon::Sync, "Làm sạch AI", s.record_tab == RecordTab::AiClean, t, |s| s.record_tab = RecordTab::AiClean))
+        .child(itab_pill("rt-note", Icon::Table, "Biên bản", s.record_tab == RecordTab::Note, t, |s| s.record_tab = RecordTab::Note))
+        .child(itab_pill("rt-diag", Icon::Diagram, "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| s.record_tab = RecordTab::Diagram))
+        .child(itab_pill("rt-ctx", Icon::Folder, "Ngữ cảnh", s.record_tab == RecordTab::Context, t, |s| s.record_tab = RecordTab::Context));
 
     let body = match s.record_tab {
         RecordTab::Transcript => transcript_tab(s, id, t),
@@ -601,11 +712,11 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
                     .truncate()
                     .min_w(0.0),
             )
-            .child(btn("rec-rename", "Đổi tên", false, t, move |s, _| {
+            .child(ibtn("rec-rename", Icon::Edit, "Đổi tên", false, t, move |s, _| {
                 s.rename_edit = TextEdit::new(title_for_edit.clone());
                 s.rename_open = true;
             }))
-            .child(btn("rec-rerun", "Chép lại", false, t, move |s, _| {
+            .child(ibtn("rec-rerun", Icon::Sync, "Chép lại", false, t, move |s, _| {
                 match s.backend.runner.rerun(id) {
                     Ok(new_id) => {
                         s.jobs = s.backend.runner.jobs();
@@ -628,30 +739,46 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         .child(body.grow(1.0).min_h(0.0))
 }
 
+fn parse_timestamp_seconds(raw: &str) -> f64 {
+    let parts: Vec<f64> = raw
+        .trim()
+        .split(':')
+        .filter_map(|p| p.trim().parse::<f64>().ok())
+        .collect();
+    match parts.as_slice() {
+        [h, m, s] => h * 3600.0 + m * 60.0 + s,
+        [m, s] => m * 60.0 + s,
+        [s] => *s,
+        _ => 0.0,
+    }
+}
+
+fn format_clock(seconds: f64) -> String {
+    let total = seconds.max(0.0).floor() as u64;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    if h > 0 {
+        format!("{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
 fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
     let bar = row()
         .gap(space::S2)
-        .child(btn("tr-copy", "Chép text", false, t, |s, tx| {
+        .child(ibtn("tr-copy", Icon::Copy, "Chép text", false, t, |s, tx| {
             tx.copy(s.transcript_text.clone());
             s.set_status("Đã sao chép bản chép lời.", false);
         }))
-        .child(btn("tr-clean-rules", "Làm sạch nhanh", false, t, move |s, _| {
+        .child(ibtn("tr-clean-rules", Icon::Sync, "Làm sạch nhanh", false, t, move |s, _| {
             match s.backend.runner.transcript(id).and_then(|tr| tr.write_cleaned()) {
                 Ok(p) => s.set_status(format!("Đã lưu bản làm sạch nhanh: {}", p.display()), false),
                 Err(e) => s.set_status(e, true),
             }
         }))
-        .child(btn("tr-audio", "Nghe audio gốc", false, t, move |s, tx| {
-            if let Ok(tr) = s.backend.runner.transcript(id) {
-                let src = tr.source().to_path_buf();
-                if src.exists() {
-                    let _ = tx.open_path(&src);
-                } else {
-                    s.set_status("Không tìm thấy file âm thanh gốc.", true);
-                }
-            }
-        }))
-        .child(btn("tr-reveal", "Mở file", false, t, move |s, tx| {
+        .child(ibtn("tr-reveal", Icon::Folder, "Mở file", false, t, move |s, tx| {
             if let Some(job) = s.jobs.iter().find(|j| j.id == id)
                 && let JobState::Done { ref txt, .. } = job.state
             {
@@ -659,22 +786,191 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
             }
         }));
 
-    let content = col().w_full().padding(space::S2).child(
-        text(if s.transcript_text.is_empty() {
-            "Chưa có nội dung bản chép.".to_owned()
-        } else {
-            s.transcript_text.clone()
-        })
-        .font(type_::BODY)
-        .color(t.text)
-        .wrap(),
-    );
-    col()
+    let current_sec = s
+        .audio_player
+        .as_ref()
+        .filter(|_| s.audio_job_id == Some(id))
+        .map(|p| p.time());
+    let has_audio = s.audio_path.is_some();
+
+    let mut content = col().w_full().padding(space::S2).gap(space::S1);
+    if s.transcript_lines.is_empty() {
+        content = content.child(
+            text(if s.transcript_text.is_empty() {
+                "Chưa có nội dung bản chép.".to_owned()
+            } else {
+                s.transcript_text.clone()
+            })
+            .font(type_::BODY)
+            .color(t.text)
+            .wrap(),
+        );
+    } else {
+        for (idx, line) in s.transcript_lines.iter().enumerate() {
+            let start_sec = parse_timestamp_seconds(&line.start);
+            let next_sec = s
+                .transcript_lines
+                .get(idx + 1)
+                .map(|n| parse_timestamp_seconds(&n.start))
+                .unwrap_or(f64::MAX);
+            let is_active = current_sec.is_some_and(|now| now >= start_sec && now < next_sec);
+            let display_time = line.start.strip_prefix("00:").unwrap_or(&line.start).to_owned();
+
+            let time_btn = if !display_time.is_empty() {
+                row()
+                    .key(format!("tl-time-{idx}"))
+                    .role("button")
+                    .label(format!("Nghe từ {display_time}"))
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .w(72.0)
+                    .h(26.0)
+                    .px(space::S1)
+                    .gap(space::S1)
+                    .center()
+                    .radius(radius::SM)
+                    .fill(if is_active {
+                        ACCENT
+                    } else if s.dark_mode {
+                        t.card
+                    } else {
+                        PAPER_LIGHT
+                    })
+                    .hover(if is_active { ACCENT } else { ACCENT.alpha(0.14) })
+                    .on_press(move |s: &mut State| {
+                        s.play_audio_at(id, start_sec);
+                    })
+                    .child(ico(Icon::PlaySm, 11.0, if is_active { WHITE } else { ACCENT }))
+                    .child(
+                        text(display_time)
+                            .font(type_::LABEL)
+                            .color(if is_active { WHITE } else { ACCENT })
+                            .nowrap(),
+                    )
+            } else {
+                el().w(72.0)
+            };
+
+            content = content.child(
+                row()
+                    .key(format!("tl-row-{idx}"))
+                    .w_full()
+                    .padding(space::S2)
+                    .gap(space::S3)
+                    .radius(radius::SM)
+                    .fill(if is_active {
+                        if s.dark_mode { ACCENT.alpha(0.14) } else { CARD_SELECTED_LIGHT }
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .border(
+                        1.0,
+                        if is_active { ACCENT.alpha(0.35) } else { Color::TRANSPARENT },
+                    )
+                    .child(time_btn)
+                    .child(
+                        text(line.text.clone())
+                            .font(type_::BODY)
+                            .color(t.text)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .wrap(),
+                    ),
+            );
+        }
+    }
+
+    let mut out = col()
         .w_full()
         .h_full()
         .gap(space::S2)
         .child(bar)
-        .child(content.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
+        .child(content.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0));
+
+    if has_audio {
+        let player_ref = s.audio_player.as_ref().filter(|_| s.audio_job_id == Some(id));
+        let playing = player_ref.is_some_and(|p| p.is_playing());
+        let cur = player_ref.map(|p| p.time()).unwrap_or(0.0);
+        let dur = player_ref.and_then(|p| p.duration()).unwrap_or(0.0);
+        let ratio = if dur > 0.0 { (cur / dur).clamp(0.0, 1.0) } else { 0.0 };
+
+        let mut seek_bar = row().grow(1.0).h(14.0).items_center().gap(2.0);
+        const SEGS: usize = 32;
+        for seg in 0..SEGS {
+            let frac = (seg as f64) / (SEGS as f64);
+            let filled = frac <= ratio && dur > 0.0;
+            seek_bar = seek_bar.child(
+                el()
+                    .key(format!("aud-seg-{seg}"))
+                    .role("button")
+                    .label(format!("Tua tới {}%", (frac * 100.0) as u32))
+                    .cursor(Cursor::Pointer)
+                    .grow(1.0)
+                    .h(6.0)
+                    .radius(radius::SM)
+                    .fill(if filled { ACCENT } else { t.card_border })
+                    .on_press(move |s: &mut State| {
+                        if s.ensure_audio_player(id)
+                            && let Some(ref p) = s.audio_player
+                            && let Some(d) = p.duration()
+                        {
+                            p.seek(d * frac);
+                            if !p.is_playing() {
+                                p.play();
+                            }
+                        }
+                    }),
+            );
+        }
+
+        let dock = row()
+            .key("audio-player-dock")
+            .w_full()
+            .padding(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(radius::MD)
+            .fill(t.card)
+            .border(1.0, t.card_border)
+            .child(icon_only_btn(
+                "aud-toggle",
+                if playing { Icon::Pause } else { Icon::Play },
+                if playing { "Tạm dừng" } else { "Phát âm thanh" },
+                true,
+                t,
+                move |s, _| {
+                    s.toggle_audio_play(id);
+                },
+            ))
+            .child(btn("aud-back10", "-10s", false, t, move |s, _| {
+                s.skip_audio(id, -10.0);
+            }))
+            .child(btn("aud-fwd10", "+10s", false, t, move |s, _| {
+                s.skip_audio(id, 10.0);
+            }))
+            .child(
+                text(format!(
+                    "{} / {}",
+                    format_clock(cur),
+                    if dur > 0.0 { format_clock(dur) } else { "--:--".into() }
+                ))
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .nowrap(),
+            )
+            .child(seek_bar)
+            .child(btn("aud-rate", format!("{:.2}x", s.audio_rate).replace(".00", ""), false, t, |s, _| {
+                s.cycle_audio_rate();
+            }))
+            .child(btn("aud-ext", "Mở ngoài", false, t, move |s, tx| {
+                if let Some(ref p) = s.audio_path {
+                    let _ = tx.open_path(p);
+                }
+            }));
+        out = out.child(dock);
+    }
+
+    out
 }
 
 fn ai_clean_tab(s: &State, id: u64, t: tok::Theme) -> El {

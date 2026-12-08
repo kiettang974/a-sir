@@ -36,6 +36,7 @@ pub enum Icon {
     Expand,
     ChevronDown,
     ChevronRight,
+    More,
 }
 
 const ICON_PATHS: &[(Icon, &str)] = &[
@@ -65,6 +66,7 @@ const ICON_PATHS: &[(Icon, &str)] = &[
     (Icon::Expand, r#"<path d="M9.8 2.6h3.6v3.6M13.4 2.6 9.4 6.6M6.2 13.4H2.6V9.8M2.6 13.4l4-4"/>"#),
     (Icon::ChevronDown, r#"<path d="M4.2 6.2 8 10l3.8-3.8"/>"#),
     (Icon::ChevronRight, r#"<path d="M6.2 4.2 10 8l-3.8 3.8"/>"#),
+    (Icon::More, r##"<circle cx="3.2" cy="8" r="1.25" fill="#ffffff" stroke="none"/><circle cx="8" cy="8" r="1.25" fill="#ffffff" stroke="none"/><circle cx="12.8" cy="8" r="1.25" fill="#ffffff" stroke="none"/>"##),
 ];
 
 static ICONS: OnceLock<HashMap<Icon, Pixels>> = OnceLock::new();

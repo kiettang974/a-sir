@@ -654,19 +654,33 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 s.backend.runner.retry(id);
             }));
         }
-        right_actions = right_actions.child(icon_only_btn(
-            format!("rm-{id}"),
-            Icon::Close,
-            "Xoá bản ghi khỏi danh sách",
-            false,
-            t,
-            move |s, _| {
-                s.backend.runner.remove(id);
-                let jobs = s.backend.runner.jobs();
-                s.sync_jobs(jobs);
-            },
-        ));
+        let menu_open = s.menu_job_id == Some(id);
+        let more_btn = row()
+            .key(format!("more-{id}"))
+            .role("button")
+            .label("Tùy chọn bản ghi")
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .size(26.0, 26.0)
+            .center()
+            .radius(radius::SM)
+            .fill(if menu_open { ACCENT.alpha(0.14) } else { Color::TRANSPARENT })
+            .hover(t.hover)
+            .on_hover_change(|s: &mut State, hovered, _| {
+                if hovered {
+                    s.hover_hint = Some("Tùy chọn bản ghi (hoặc nhấp chuột phải)");
+                } else if s.hover_hint == Some("Tùy chọn bản ghi (hoặc nhấp chuột phải)") {
+                    s.hover_hint = None;
+                }
+            })
+            .on_press(move |s: &mut State| {
+                s.menu_group = None;
+                s.menu_job_id = if s.menu_job_id == Some(id) { None } else { Some(id) };
+            })
+            .child(ico(Icon::More, 15.0, if menu_open { ACCENT } else { t.text_secondary }));
+        right_actions = right_actions.child(more_btn);
 
+        let name_for_rename = name.clone();
         let mut card_body = col()
             .grow(1.0)
             .min_w(0.0)
@@ -697,7 +711,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             );
         }
 
-        row()
+        let main_card = row()
             .key(format!("job-card-{id}"))
             .w_full()
             .padding(space::S2)
@@ -720,11 +734,61 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 t.hover
             })
             .on_press(move |s: &mut State| {
+                s.menu_job_id = None;
+                s.menu_group = None;
                 s.select_job(id);
+            })
+            .on_secondary_press(move |s: &mut State, _, _| {
+                s.menu_group = None;
+                s.menu_job_id = if s.menu_job_id == Some(id) { None } else { Some(id) };
             })
             .child(checkbox)
             .child(card_body)
-            .child(right_actions)
+            .child(right_actions);
+
+        if menu_open {
+            let mut action_menu = row()
+                .key(format!("job-menu-{id}"))
+                .w_full()
+                .px(space::S2)
+                .py(space::S1)
+                .gap(space::S1)
+                .items_center()
+                .radius(radius::SM)
+                .fill(t.bg)
+                .border(1.0, t.card_border)
+                .child(btn(format!("jm-ren-{id}"), "Đổi tên", false, t, move |st: &mut State, _| {
+                    st.menu_job_id = None;
+                    st.select_job(id);
+                    st.rename_edit = TextEdit::new(name_for_rename.clone());
+                    st.rename_open = true;
+                }))
+                .child(btn(format!("jm-del-{id}"), "Xoá", false, t, move |st: &mut State, _| {
+                    st.menu_job_id = None;
+                    st.backend.runner.remove(id);
+                    let jobs = st.backend.runner.jobs();
+                    st.sync_jobs(jobs);
+                }));
+            if let Some(target_g) = s.groups.first().cloned() {
+                let in_g = job.group.is_some();
+                action_menu = action_menu.child(btn(
+                    format!("jm-grp-{id}"),
+                    if in_g { "Bỏ nhóm" } else { "Vào nhóm" },
+                    false,
+                    t,
+                    move |st: &mut State, _| {
+                        st.menu_job_id = None;
+                        let next = if in_g { None } else { Some(target_g.clone()) };
+                        let _ = st.backend.runner.set_job_group(id, next);
+                        let jobs = st.backend.runner.jobs();
+                        st.sync_jobs(jobs);
+                    },
+                ));
+            }
+            col().key(format!("job-wrap-{id}")).w_full().gap(space::S1).child(main_card).child(action_menu)
+        } else {
+            main_card
+        }
     };
 
     let mut list = col().key("job-list").w_full().gap(space::S2);
@@ -743,6 +807,9 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         }
         let g_del = g.clone();
         let g_tog = g.clone();
+        let g_menu_key = g.clone();
+        let g_menu_key2 = g.clone();
+        let g_menu_open = s.menu_group.as_deref() == Some(g.as_str());
         let collapsed = s.collapsed_groups.contains(g.as_str());
         let is_selected_group = s.selected_group.as_deref() == Some(g.as_str());
         let mut g_block = col()
@@ -771,6 +838,14 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                             s.collapsed_groups.insert(g_tog.clone());
                         }
                     })
+                    .on_secondary_press(move |s: &mut State, _, _| {
+                        s.menu_job_id = None;
+                        if s.menu_group.as_deref() == Some(g_menu_key2.as_str()) {
+                            s.menu_group = None;
+                        } else {
+                            s.menu_group = Some(g_menu_key2.clone());
+                        }
+                    })
                     .child(ico(
                         if collapsed { Icon::ChevronRight } else { Icon::ChevronDown },
                         14.0,
@@ -785,26 +860,56 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                             .truncate()
                             .min_w(0.0),
                     )
-                    .child(icon_only_btn(
-                        format!("grp-del-{g}"),
-                        Icon::Close,
-                        "Xoá nhóm",
-                        false,
-                        t,
-                        move |s, _| {
-                            if let Err(e) = s.backend.runner.delete_group(&g_del) {
-                                s.set_status(e, true);
-                            } else {
-                                s.groups = s.backend.runner.groups();
-                                s.jobs = s.backend.runner.jobs();
-                                if s.selected_group.as_deref() == Some(g_del.as_str()) {
-                                    s.selected_group = None;
+                    .child(
+                        row()
+                            .key(format!("grp-more-{g}"))
+                            .role("button")
+                            .label("Tùy chọn nhóm")
+                            .focusable(true)
+                            .cursor(Cursor::Pointer)
+                            .size(26.0, 26.0)
+                            .center()
+                            .radius(radius::SM)
+                            .fill(if g_menu_open { ACCENT.alpha(0.14) } else { Color::TRANSPARENT })
+                            .hover(t.hover)
+                            .on_press(move |s: &mut State| {
+                                s.menu_job_id = None;
+                                if s.menu_group.as_deref() == Some(g_menu_key.as_str()) {
+                                    s.menu_group = None;
+                                } else {
+                                    s.menu_group = Some(g_menu_key.clone());
                                 }
-                                s.set_status("Đã xoá nhóm.", false);
-                            }
-                        },
-                    )),
+                            })
+                            .child(ico(Icon::More, 15.0, if g_menu_open { ACCENT } else { t.text_secondary })),
+                    ),
             );
+        if g_menu_open {
+            g_block = g_block.child(
+                row()
+                    .key(format!("grp-menu-{g}"))
+                    .w_full()
+                    .px(space::S2)
+                    .py(space::S1)
+                    .gap(space::S1)
+                    .radius(radius::SM)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(btn(format!("grp-del-go-{g}"), "Xoá nhóm", false, t, move |s, _| {
+                        s.menu_group = None;
+                        if let Err(e) = s.backend.runner.delete_group(&g_del) {
+                            s.set_status(e, true);
+                        } else {
+                            s.groups = s.backend.runner.groups();
+                            let jobs = s.backend.runner.jobs();
+                            s.sync_jobs(jobs);
+                            if s.selected_group.as_deref() == Some(g_del.as_str()) {
+                                s.selected_group = None;
+                            }
+                            s.set_status("Đã xoá nhóm.", false);
+                        }
+                    })),
+            );
+        }
         if !collapsed {
             for j in g_jobs {
                 g_block = g_block.child(build_job_card(j));

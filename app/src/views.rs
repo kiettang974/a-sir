@@ -11,8 +11,8 @@ use asr_core::workspace::CleanupTarget;
 use asr_core::{JobState, RecordingType};
 use rune::tok::{self, radius, space, type_};
 use rune::{
-    ClipboardContent, Color, Cursor, Cx, El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, el,
-    row, text, text_input,
+    ClipboardContent, Color, Cursor, Cx, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit,
+    Tx, col, el, row, text, text_input,
 };
 
 use crate::backend::{
@@ -21,11 +21,27 @@ use crate::backend::{
 };
 use crate::state::{MainView, RecordTab, SettingsTab, State};
 
-const ACCENT: Color = Color { r: 0.114, g: 0.306, b: 0.847, a: 1.0 };
-const OK_GREEN: Color = Color { r: 0.082, g: 0.502, b: 0.239, a: 1.0 };
-const WARN_AMBER: Color = Color { r: 0.761, g: 0.255, b: 0.047, a: 1.0 };
-const ERR_RED: Color = Color { r: 0.765, g: 0.125, b: 0.125, a: 1.0 };
+const ACCENT: Color = Color { r: 0.114, g: 0.306, b: 0.847, a: 1.0 }; // #1d4ed8
+const OK_GREEN: Color = Color { r: 0.082, g: 0.502, b: 0.239, a: 1.0 }; // #15803d
+const WARN_AMBER: Color = Color { r: 0.659, g: 0.298, b: 0.031, a: 1.0 }; // #a84c08
+const ERR_RED: Color = Color { r: 0.765, g: 0.125, b: 0.125, a: 1.0 }; // #c32020
 const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+const PAPER_LIGHT: Color = Color { r: 0.945, g: 0.961, b: 0.976, a: 1.0 }; // #f1f5f9
+const CARD_SELECTED_LIGHT: Color = Color { r: 0.961, g: 0.973, b: 1.0, a: 1.0 }; // #f5f8ff
+const DIAGRAM_PAPER_LIGHT: Color = Color { r: 0.992, g: 0.984, b: 0.969, a: 1.0 }; // #fdfbf7
+
+fn asir_theme(dark: bool) -> tok::Theme {
+    let mut t = tok::theme(dark);
+    if !dark {
+        t.bg = Color { r: 0.980, g: 0.984, b: 0.992, a: 1.0 }; // #fafbfd (--sheet)
+        t.card = WHITE; // #ffffff (--card)
+        t.card_border = Color { r: 0.886, g: 0.910, b: 0.941, a: 1.0 }; // #e2e8f0 (--rule)
+        t.text = Color { r: 0.059, g: 0.090, b: 0.165, a: 1.0 }; // #0f172a (--ink)
+        t.text_secondary = Color { r: 0.278, g: 0.333, b: 0.412, a: 1.0 }; // #475569 (--ink-soft)
+        t.hover = Color { r: 0.886, g: 0.910, b: 0.941, a: 1.0 }; // #e2e8f0 (--paper-hover)
+    }
+    t
+}
 
 fn btn(
     key: impl Into<String>,
@@ -80,8 +96,8 @@ fn tab_pill(
         )
 }
 
-pub fn root_view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(cx.system_dark());
+pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
+    let t = asir_theme(s.dark_mode);
     let mut main_row = row().w_full().h_full().fill(t.bg).child(nav_rail(s, t));
     if s.view == MainView::Records {
         main_row = main_row.child(queue_sidebar(s, t));
@@ -149,11 +165,11 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
 
     col()
         .key("nav-rail")
-        .w(156.0)
+        .w(164.0)
         .h_full()
         .padding(space::S2)
         .gap(space::S1)
-        .fill(t.card)
+        .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
         .child(
             text("A-Sir")
@@ -220,6 +236,15 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
             s.refresh_settings();
         })))
         .child(el().grow(1.0))
+        .child(btn(
+            "nav-theme",
+            if s.dark_mode { "Chế độ Sáng" } else { "Chế độ Tối" },
+            false,
+            t,
+            |s, _| {
+                s.dark_mode = !s.dark_mode;
+            },
+        ))
         .child(btn("nav-open-dir", "Mở thư mục", false, t, |s, tx| {
             let _ = tx.reveal_path(&s.backend.output_dir);
         }))
@@ -337,7 +362,11 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .gap(space::S1)
             .radius(radius::MD)
             .cursor(Cursor::Pointer)
-            .fill(if selected || in_merge { ACCENT.alpha(0.12) } else { t.bg })
+            .fill(if selected || in_merge {
+                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+            } else {
+                t.card
+            })
             .border(1.0, if selected || in_merge { ACCENT } else { t.card_border })
             .on_press(move |s: &mut State| {
                 if s.merge_mode {
@@ -395,11 +424,11 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
 
     let mut side = col()
         .key("queue-sidebar")
-        .w(280.0)
+        .w(284.0)
         .h_full()
         .padding(space::S2)
         .gap(space::S2)
-        .fill(t.card)
+        .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
         .child(header_actions)
         .child(search_box)
@@ -759,9 +788,22 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 }
             });
         }))
-        .child(btn("note-gn-toggle", "Goodnotes PDF", false, t, |s, _| {
+        .child(btn("note-gn-toggle", "Goodnotes PDF", s.goodnotes.open, t, |s, _| {
             s.goodnotes.open = !s.goodnotes.open;
         }))
+        .child(btn(
+            "note-edit-toggle",
+            if s.note_editing { "Đang sửa" } else { "Chỉnh sửa" },
+            s.note_editing,
+            t,
+            |s, _| {
+                if s.note_editing {
+                    s.note_editing = false;
+                } else {
+                    s.begin_note_edit();
+                }
+            },
+        ))
         .child(btn("note-copy-html", "Chép Email", false, t, |s, tx| {
             if let Some(ref note) = s.note_json {
                 let md = note_value_to_markdown("", note);
@@ -849,13 +891,42 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
     let mut root = col().w_full().h_full().gap(space::S2).child(bar);
 
     if s.goodnotes.open {
-        let tpl_row = row()
-            .gap(space::S1)
-            .child(tab_pill("gn-cornell", "Cornell", s.goodnotes.template == "cornell", t, |s| s.goodnotes.template = "cornell".into()))
-            .child(tab_pill("gn-meeting", "Meeting", s.goodnotes.template == "meeting_notes", t, |s| s.goodnotes.template = "meeting_notes".into()))
-            .child(tab_pill("gn-product", "Product", s.goodnotes.template == "product_planning", t, |s| s.goodnotes.template = "product_planning".into()))
-            .child(tab_pill("gn-dot", "Dot Grid", s.goodnotes.template == "dot_grid", t, |s| s.goodnotes.template = "dot_grid".into()))
-            .child(tab_pill("gn-graph", "Graph", s.goodnotes.template == "graph_paper", t, |s| s.goodnotes.template = "graph_paper".into()));
+        let mut tpl_cards = row().w_full().gap(space::S2);
+        for (tpl_id, tpl_name, tpl_desc, px) in &s.goodnotes_previews {
+            let api_id = match *tpl_id {
+                "meeting" => "meeting_notes",
+                "product" => "product_planning",
+                "graph" => "graph_paper",
+                other => other,
+            };
+            let active = s.goodnotes.template == api_id;
+            let set_id = api_id.to_owned();
+            tpl_cards = tpl_cards.child(
+                col()
+                    .key(format!("gn-card-{tpl_id}"))
+                    .role("button")
+                    .label(*tpl_name)
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .padding(space::S2)
+                    .gap(space::S1)
+                    .items_center()
+                    .radius(radius::MD)
+                    .fill(if active {
+                        if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+                    } else {
+                        t.bg
+                    })
+                    .border(if active { 2.0 } else { 1.0 }, if active { ACCENT } else { t.card_border })
+                    .on_press(move |s: &mut State| s.goodnotes.template = set_id.clone())
+                    .child(el().w(68.0).h(88.0).radius(radius::SM).pixels_fit(px, SurfaceFit::Fit))
+                    .child(text(*tpl_name).font(type_::LABEL).color(if active { ACCENT } else { t.text }).truncate())
+                    .child(text(*tpl_desc).font(type_::LABEL).color(t.text_secondary).truncate()),
+            );
+        }
+        let tpl_row = tpl_cards;
         let size_row = row()
             .gap(space::S1)
             .child(tab_pill("gn-a4", "A4", s.goodnotes.page_size == "a4", t, |s| s.goodnotes.page_size = "a4".into()))
@@ -933,17 +1004,241 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
         );
     }
 
-    let note_body = match &s.note_json {
-        Some(note) => {
-            let md = note_value_to_markdown(title, note);
-            col().w_full().padding(space::S2).child(text(md).font(type_::BODY).color(t.text).wrap())
+    let note_body = if s.note_editing {
+        let mut editor = col().w_full().padding(space::S2).gap(space::S3);
+        editor = editor
+            .child(
+                row()
+                    .w_full()
+                    .gap(space::S2)
+                    .child(btn("note-save-edit", "Lưu biên bản", true, t, |s, _| {
+                        s.save_note_edit();
+                    }))
+                    .child(btn("note-cancel-edit", "Huỷ", false, t, |s, _| {
+                        s.note_editing = false;
+                    }))
+                    .child(btn("note-add-row", "+ Thêm dòng", false, t, |s, _| {
+                        s.note_rows_edit.push((
+                            TextEdit::new(""),
+                            TextEdit::new(""),
+                            TextEdit::new(""),
+                        ));
+                    })),
+            )
+            .child(text("Tóm tắt chung").font(type_::LABEL).color(t.text_secondary))
+            .child(
+                el()
+                    .w_full()
+                    .h(84.0)
+                    .padding(space::S2)
+                    .radius(radius::MD)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(
+                        text_input(&s.note_summary_edit, type_::BODY)
+                            .key("note-sum-ed")
+                            .w_full()
+                            .label("Tóm tắt")
+                            .placeholder("Nhập tóm tắt cuộc họp…", t.text_secondary)
+                            .color(t.text)
+                            .wrap()
+                            .on_edit(|s: &mut State| &mut s.note_summary_edit),
+                    ),
+            )
+            .child(text("Thảo luận chính (mỗi dòng 1 ý)").font(type_::LABEL).color(t.text_secondary))
+            .child(
+                el()
+                    .w_full()
+                    .h(110.0)
+                    .padding(space::S2)
+                    .radius(radius::MD)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(
+                        text_input(&s.note_discussion_edit, type_::BODY)
+                            .key("note-disc-ed")
+                            .w_full()
+                            .label("Thảo luận chính")
+                            .placeholder("Mỗi dòng là một điểm thảo luận…", t.text_secondary)
+                            .color(t.text)
+                            .wrap()
+                            .on_edit(|s: &mut State| &mut s.note_discussion_edit),
+                    ),
+            )
+            .child(text("Bảng nội dung thống nhất").font(type_::LABEL).color(t.text_secondary));
+
+        for (i, (topic_ed, content_ed, note_ed)) in s.note_rows_edit.iter().enumerate() {
+            editor = editor.child(
+                col()
+                    .key(format!("note-row-ed-{i}"))
+                    .w_full()
+                    .padding(space::S2)
+                    .gap(space::S1)
+                    .radius(radius::MD)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(space::S2)
+                            .items_center()
+                            .child(
+                                el()
+                                    .grow(1.0)
+                                    .h(30.0)
+                                    .px(space::S2)
+                                    .radius(radius::SM)
+                                    .fill(t.bg)
+                                    .border(1.0, t.card_border)
+                                    .center_y()
+                                    .child(
+                                        text_input(topic_ed, type_::LABEL)
+                                            .key(format!("nr-t-{i}"))
+                                            .w_full()
+                                            .label("Chủ đề")
+                                            .placeholder("Chủ đề…", t.text_secondary)
+                                            .color(t.text)
+                                            .on_edit(move |s: &mut State| &mut s.note_rows_edit[i].0),
+                                    ),
+                            )
+                            .child(btn(format!("nr-del-{i}"), "Xoá", false, t, move |s, _| {
+                                if i < s.note_rows_edit.len() {
+                                    s.note_rows_edit.remove(i);
+                                }
+                            })),
+                    )
+                    .child(
+                        el()
+                            .w_full()
+                            .h(72.0)
+                            .padding(space::S2)
+                            .radius(radius::SM)
+                            .fill(t.bg)
+                            .border(1.0, t.card_border)
+                            .child(
+                                text_input(content_ed, type_::BODY)
+                                    .key(format!("nr-c-{i}"))
+                                    .w_full()
+                                    .label("Nội dung")
+                                    .placeholder("Nội dung chi tiết…", t.text_secondary)
+                                    .color(t.text)
+                                    .wrap()
+                                    .on_edit(move |s: &mut State| &mut s.note_rows_edit[i].1),
+                            ),
+                    )
+                    .child(
+                        el()
+                            .w_full()
+                            .h(30.0)
+                            .px(space::S2)
+                            .radius(radius::SM)
+                            .fill(t.bg)
+                            .border(1.0, t.card_border)
+                            .center_y()
+                            .child(
+                                text_input(note_ed, type_::LABEL)
+                                    .key(format!("nr-n-{i}"))
+                                    .w_full()
+                                    .label("Ghi chú")
+                                    .placeholder("Ghi chú / nguồn slide…", t.text_secondary)
+                                    .color(t.text_secondary)
+                                    .on_edit(move |s: &mut State| &mut s.note_rows_edit[i].2),
+                            ),
+                    ),
+            );
         }
-        None => col().w_full().padding(space::S2).child(
+        editor
+    } else if let Some(ref note) = s.note_json {
+        let mut sheet = col().w_full().padding(space::S2).gap(space::S3);
+        let summary = note.get("summary").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if !summary.is_empty() {
+            sheet = sheet.child(
+                col()
+                    .w_full()
+                    .padding(space::S3)
+                    .gap(space::S1)
+                    .radius(radius::MD)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(text("Tóm tắt cuộc họp").font(type_::LABEL).color(ACCENT))
+                    .child(text(summary.to_owned()).font(type_::BODY).color(t.text).wrap()),
+            );
+        }
+        if let Some(disc) = note.get("discussion").and_then(|v| v.as_array())
+            && !disc.is_empty()
+        {
+            let mut dcard = col()
+                .w_full()
+                .padding(space::S3)
+                .gap(space::S1)
+                .radius(radius::MD)
+                .fill(t.card)
+                .border(1.0, t.card_border)
+                .child(text("Thảo luận chính").font(type_::LABEL).color(ACCENT));
+            for (idx, item) in disc.iter().enumerate() {
+                if let Some(line) = item.as_str() {
+                    dcard = dcard.child(
+                        text(format!("• {line}"))
+                            .key(format!("ndisc-{idx}"))
+                            .font(type_::BODY)
+                            .color(t.text)
+                            .wrap(),
+                    );
+                }
+            }
+            sheet = sheet.child(dcard);
+        }
+        let rows = note_value_to_meeting_rows(note);
+        if !rows.is_empty() {
+            let mut table = col()
+                .w_full()
+                .radius(radius::MD)
+                .fill(t.card)
+                .border(1.0, t.card_border)
+                .child(
+                    row()
+                        .w_full()
+                        .padding(space::S2)
+                        .gap(space::S2)
+                        .fill(if s.dark_mode { t.bg } else { PAPER_LIGHT })
+                        .child(text("STT").font(type_::LABEL).color(t.text_secondary).w(36.0))
+                        .child(text("Chủ đề").font(type_::LABEL).color(t.text_secondary).w(200.0))
+                        .child(text("Nội dung thống nhất").font(type_::LABEL).color(t.text_secondary).grow(1.0).min_w(0.0))
+                        .child(text("Ghi chú").font(type_::LABEL).color(t.text_secondary).w(180.0)),
+                );
+            for (idx, r) in rows.iter().enumerate() {
+                let row_bg = if idx % 2 == 1 && !s.dark_mode {
+                    Color { r: 0.973, g: 0.980, b: 0.988, a: 1.0 }
+                } else {
+                    t.card
+                };
+                table = table.child(
+                    row()
+                        .key(format!("nrow-{idx}"))
+                        .w_full()
+                        .padding(space::S2)
+                        .gap(space::S2)
+                        .fill(row_bg)
+                        .border(1.0, t.card_border)
+                        .child(text(format!("{}", idx + 1)).font(type_::LABEL).color(t.text_secondary).w(36.0))
+                        .child(text(r.title.clone()).font(type_::LABEL).color(t.text).w(200.0).wrap())
+                        .child(text(r.agreed.clone()).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0).wrap())
+                        .child(text(r.note.clone()).font(type_::LABEL).color(t.text_secondary).w(180.0).wrap()),
+                );
+            }
+            sheet = sheet.child(table);
+        } else if summary.is_empty() {
+            let md = note_value_to_markdown(title, note);
+            sheet = sheet.child(text(md).font(type_::BODY).color(t.text).wrap());
+        }
+        sheet
+    } else {
+        col().w_full().padding(space::S2).child(
             text("Chưa có biên bản. Bấm 'Tạo biên bản AI' để tóm tắt bản ghi này.")
                 .font(type_::BODY)
                 .color(t.text_secondary)
                 .wrap(),
-        ),
+        )
     };
     root.child(note_body.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
 }
@@ -979,6 +1274,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                         match res {
                             Ok(val) => {
                                 s.diagram_json = Some(val);
+                                s.rebuild_diagram_pixels();
                                 s.set_status("Đã tạo và lưu sơ đồ.", false);
                             }
                             Err(e) => s.set_status(format!("Tạo sơ đồ lỗi: {e}"), true),
@@ -996,7 +1292,16 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
         .child(btn("diag-svg", "Xuất .svg", false, t, move |s, tx| {
             export_diagram_fmt(s, tx, "svg");
         }))
-        .child(btn("diag-preview", "Mở xem trước SVG", false, t, move |s, tx| {
+        .child(btn("diag-zoom-out", "−", false, t, |s, _| {
+            s.diagram_zoom = (s.diagram_zoom - 0.15).max(0.6);
+        }))
+        .child(btn("diag-zoom-reset", format!("{:.0}%", s.diagram_zoom * 100.0), false, t, |s, _| {
+            s.diagram_zoom = 1.0;
+        }))
+        .child(btn("diag-zoom-in", "+", false, t, |s, _| {
+            s.diagram_zoom = (s.diagram_zoom + 0.15).min(2.0);
+        }))
+        .child(btn("diag-preview", "Mở ngoài", false, t, move |s, tx| {
             if let Some(ref val) = s.diagram_json
                 && let Ok(diag) = serde_json::from_value::<asr_core::diagram::ProcessDiagram>(val.clone())
                 && let Ok(rendered) = asr_core::diagram_render::render_diagram(&diag)
@@ -1010,13 +1315,29 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
             }
         }));
 
-    let mut content = col().w_full().padding(space::S2).gap(space::S2);
+    let mut content = col().w_full().padding(space::S2).gap(space::S3);
     if let Some(ref d) = s.diagram_json {
         let dtitle = d.get("title").and_then(|v| v.as_str()).unwrap_or(title);
         let summary = d.get("summary").and_then(|v| v.as_str()).unwrap_or("");
         content = content
             .child(text(dtitle.to_owned()).font(type_::TITLE).color(t.text).wrap())
             .child(text(summary.to_owned()).font(type_::BODY).color(t.text_secondary).wrap());
+
+        if let Some(ref px) = s.diagram_pixels {
+            let canvas_h = (420.0 * s.diagram_zoom).clamp(260.0, 960.0);
+            content = content.child(
+                col()
+                    .key("diag-svg-canvas")
+                    .w_full()
+                    .h(canvas_h)
+                    .padding(space::S3)
+                    .center()
+                    .radius(radius::MD)
+                    .fill(if s.dark_mode { t.card } else { DIAGRAM_PAPER_LIGHT })
+                    .border(1.0, t.card_border)
+                    .child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fit)),
+            );
+        }
         if let Some(els) = d
             .get("variants")
             .and_then(|v| d.get("activeKey").and_then(|k| k.as_str()).and_then(|k| v.get(k)))

@@ -280,7 +280,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
 
     col()
         .key("nav-rail")
-        .w(164.0)
+        .w(178.0)
         .h_full()
         .px(space::S3)
         .pb(space::S3)
@@ -289,26 +289,27 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
         // Top utility group (exact Tauri .app-nav-utilities)
-        .child(nav_btn("nav-add-file", Icon::Plus, "Thêm file", false, Box::new(|s, tx| {
+        .child(nav_btn("nav-add-file", Icon::Plus, "Thêm file ghi âm", false, Box::new(|s, tx| {
             let group = s.selected_group.clone();
-            let mut exts: Vec<String> = asr_core::audio::EXTENSIONS
+            let exts: Vec<String> = asr_core::audio::EXTENSIONS
                 .iter()
                 .map(|e| (*e).to_owned())
                 .collect();
-            exts.push("txt".into());
-            exts.push("md".into());
             let opts = FileDialogOptions {
-                title: "Chọn file âm thanh, video hoặc văn bản".into(),
-                filters: vec![("Âm thanh, video & văn bản".into(), exts)],
+                title: "Chọn file âm thanh hoặc video".into(),
+                filters: vec![("Âm thanh & video".into(), exts)],
                 ..Default::default()
             };
             tx.open_files(opts, move |s: &mut State, res, _| {
                 if let Ok(Some(files)) = res {
                     let skipped = s.backend.enqueue_paths(files.clone(), group.clone());
-                    s.jobs = s.backend.runner.jobs();
+                    let jobs = s.backend.runner.jobs();
+                    s.sync_jobs(jobs);
                     s.groups = s.backend.runner.groups();
+                    s.queue_kind = QueueKind::Audio;
+                    s.view = MainView::Records;
                     if skipped.is_empty() {
-                        s.set_status(format!("Đã thêm {} file.", files.len()), false);
+                        s.set_status(format!("Đã thêm {} file ghi âm.", files.len()), false);
                     } else {
                         s.set_status(skipped.join(" | "), true);
                     }

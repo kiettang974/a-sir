@@ -231,15 +231,15 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
             .focusable(true)
             .cursor(Cursor::Pointer)
             .w_full()
-            .h(34.0)
+            .h(38.0)
             .px(space::S2)
             .gap(space::S2)
             .items_center()
             .radius(radius::MD)
-            .fill(if active { ACCENT.alpha(0.14) } else { Color::TRANSPARENT })
+            .fill(if active { ACCENT.alpha(0.10) } else { Color::TRANSPARENT })
             .hover(t.hover)
             .on_press_tx(move |s, tx| f(s, tx))
-            .child(ico(icon, 15.0, fg))
+            .child(ico(icon, 16.0, fg))
             .child(
                 text(label)
                     .font(type_::LABEL)
@@ -248,20 +248,18 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
             )
     };
 
+    let divider = || el().w_full().h(1.0).fill(t.card_border);
+
     col()
         .key("nav-rail")
-        .w(168.0)
+        .w(164.0)
         .h_full()
-        .padding(space::S2)
+        .padding(space::S3)
         .gap(space::S1)
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
-        .child(
-            text("A-Sir")
-                .font(type_::TITLE)
-                .color(t.text),
-        )
-        .child(ibtn("nav-add-file", Icon::Plus, "Thêm file", true, t, |s, tx| {
+        // Top utility group (exact Tauri .app-nav-utilities)
+        .child(nav_btn("nav-add-file", Icon::Plus, "Thêm file", false, Box::new(|s, tx| {
             let group = s.selected_group.clone();
             let mut exts: Vec<String> = asr_core::audio::EXTENSIONS
                 .iter()
@@ -286,8 +284,8 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                     }
                 }
             });
-        }))
-        .child(btn("nav-add-text", "Nhập text", false, t, |s, tx| {
+        })))
+        .child(nav_btn("nav-add-text", Icon::FileText, "Nhập text", false, Box::new(|s, tx| {
             let group = s.selected_group.clone();
             let opts = FileDialogOptions {
                 title: "Nhập file văn bản (.txt, .md)".into(),
@@ -305,35 +303,48 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                     }
                 }
             });
-        }))
+        })))
+        .child(nav_btn("nav-search-toggle", Icon::Search, "Tìm bản ghi", s.search_open, Box::new(|s, _| {
+            s.search_open = !s.search_open;
+            if !s.search_open {
+                s.search_edit = TextEdit::new("");
+            }
+            s.view = MainView::Records;
+        })))
+        .child(el().h(space::S1))
+        .child(divider())
+        .child(el().h(space::S1))
+        // Main nav group (exact Tauri .app-nav-items)
         .child(nav_btn("nav-records", Icon::FileText, "Bản ghi", s.view == MainView::Records, Box::new(|s, _| {
             s.view = MainView::Records;
         })))
         .child(nav_btn("nav-live", Icon::Mic, "Ghi âm trực tiếp", s.view == MainView::LiveRecording, Box::new(|s, _| {
             s.view = MainView::LiveRecording;
         })))
-        .child(nav_btn("nav-memos", Icon::Mobile, "Ghi âm (macOS)", s.view == MainView::VoiceMemos, Box::new(|s, _| {
+        .child(nav_btn("nav-memos", Icon::Folder, "Ghi âm", s.view == MainView::VoiceMemos, Box::new(|s, _| {
             s.view = MainView::VoiceMemos;
             s.load_voice_memos();
         })))
+        .child(el().grow(1.0))
+        .child(divider())
+        .child(el().h(space::S1))
+        // Bottom group (exact Tauri .app-nav-bottom)
         .child(nav_btn("nav-settings", Icon::Sliders, "Cấu hình", s.view == MainView::Settings, Box::new(|s, _| {
             s.view = MainView::Settings;
             s.refresh_settings();
         })))
-        .child(el().grow(1.0))
-        .child(ibtn(
+        .child(nav_btn(
             "nav-theme",
             if s.dark_mode { Icon::Sun } else { Icon::Moon },
             if s.dark_mode { "Chế độ Sáng" } else { "Chế độ Tối" },
             false,
-            t,
-            |s, _| {
+            Box::new(|s, _| {
                 s.dark_mode = !s.dark_mode;
-            },
+            }),
         ))
-        .child(ibtn("nav-open-dir", Icon::Folder, "Mở thư mục", false, t, |s, tx| {
+        .child(nav_btn("nav-open-dir", Icon::Folder, "Mở thư mục", false, Box::new(|s, tx| {
             let _ = tx.reveal_path(&s.backend.output_dir);
-        }))
+        })))
 }
 
 fn queue_sidebar(s: &State, t: tok::Theme) -> El {
@@ -535,15 +546,18 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
 
     let mut side = col()
         .key("queue-sidebar")
-        .w(284.0)
+        .w(296.0)
         .h_full()
-        .padding(space::S2)
+        .padding(space::S3)
         .gap(space::S2)
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
-        .child(header_actions)
-        .child(search_box)
-        .child(group_row);
+        .child(header_actions);
+
+    if s.search_open || !s.search_edit.text.is_empty() {
+        side = side.child(search_box);
+    }
+    side = side.child(group_row);
 
     if s.new_group_open {
         side = side.child(
@@ -642,12 +656,14 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
     let tabs = row()
         .key("record-tabs")
         .w_full()
+        .items_center()
         .gap(space::S1)
         .child(itab_pill("rt-tr", Icon::FileText, "Bản chép", s.record_tab == RecordTab::Transcript, t, |s| s.record_tab = RecordTab::Transcript))
-        .child(itab_pill("rt-clean", Icon::Sync, "Làm sạch AI", s.record_tab == RecordTab::AiClean, t, |s| s.record_tab = RecordTab::AiClean))
+        .child(itab_pill("rt-ctx", Icon::Folder, "Ngữ cảnh", s.record_tab == RecordTab::Context, t, |s| s.record_tab = RecordTab::Context))
+        .child(el().w(1.0).h(16.0).fill(t.card_border))
+        .child(itab_pill("rt-clean", Icon::Sync, "Bản làm sạch", s.record_tab == RecordTab::AiClean, t, |s| s.record_tab = RecordTab::AiClean))
         .child(itab_pill("rt-note", Icon::Table, "Biên bản", s.record_tab == RecordTab::Note, t, |s| s.record_tab = RecordTab::Note))
-        .child(itab_pill("rt-diag", Icon::Diagram, "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| s.record_tab = RecordTab::Diagram))
-        .child(itab_pill("rt-ctx", Icon::Folder, "Ngữ cảnh", s.record_tab == RecordTab::Context, t, |s| s.record_tab = RecordTab::Context));
+        .child(itab_pill("rt-diag", Icon::Diagram, "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| s.record_tab = RecordTab::Diagram));
 
     let body = match s.record_tab {
         RecordTab::Transcript => transcript_tab(s, id, t),
@@ -700,31 +716,59 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
             }))
     } else {
         let title_for_edit = title.clone();
-        row()
+        let mut hrow = row()
             .w_full()
             .items_center()
             .gap(space::S2)
             .child(
-                text(title.clone())
-                    .font(type_::TITLE)
-                    .color(t.text)
+                row()
+                    .key("rec-title-btn")
+                    .role("button")
+                    .label("Bấm để đổi tên")
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
                     .grow(1.0)
-                    .truncate()
-                    .min_w(0.0),
-            )
-            .child(ibtn("rec-rename", Icon::Edit, "Đổi tên", false, t, move |s, _| {
-                s.rename_edit = TextEdit::new(title_for_edit.clone());
-                s.rename_open = true;
-            }))
-            .child(ibtn("rec-rerun", Icon::Sync, "Chép lại", false, t, move |s, _| {
-                match s.backend.runner.rerun(id) {
-                    Ok(new_id) => {
-                        s.jobs = s.backend.runner.jobs();
-                        s.set_status(format!("Đã đưa bản ghi #{new_id} vào hàng đợi chép lại."), false);
+                    .min_w(0.0)
+                    .px(space::S1)
+                    .py(space::S1)
+                    .radius(radius::SM)
+                    .hover(t.hover)
+                    .on_press(move |s: &mut State| {
+                        s.rename_edit = TextEdit::new(title_for_edit.clone());
+                        s.rename_open = true;
+                    })
+                    .child(
+                        text(title.clone())
+                            .font(type_::TITLE)
+                            .color(t.text)
+                            .truncate()
+                            .min_w(0.0),
+                    ),
+            );
+        if s.record_tab == RecordTab::Transcript {
+            hrow = hrow
+                .child(ibtn("hdr-copy", Icon::Copy, "Sao chép", true, t, |s, tx| {
+                    tx.copy(s.transcript_text.clone());
+                    s.set_status("Đã sao chép bản chép lời.", false);
+                }))
+                .child(ibtn("hdr-rerun", Icon::Sync, "Chép lời lại", false, t, move |s, _| {
+                    match s.backend.runner.rerun(id) {
+                        Ok(new_id) => {
+                            s.jobs = s.backend.runner.jobs();
+                            s.set_status(format!("Đã đưa bản ghi #{new_id} vào hàng đợi chép lại."), false);
+                        }
+                        Err(e) => s.set_status(e.to_string(), true),
                     }
-                    Err(e) => s.set_status(e.to_string(), true),
-                }
-            }))
+                }))
+                .child(ibtn("hdr-reveal", Icon::Folder, "Mở thư mục", false, t, move |s, tx| {
+                    if let Some(job) = s.jobs.iter().find(|j| j.id == id)
+                        && let JobState::Done { ref txt, .. } = job.state
+                    {
+                        let _ = tx.reveal_path(txt);
+                    }
+                }));
+        }
+        hrow
     };
 
     col()
@@ -736,6 +780,7 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         .gap(space::S2)
         .child(header_bar)
         .child(tabs)
+        .child(el().w_full().h(1.0).fill(t.card_border))
         .child(body.grow(1.0).min_h(0.0))
 }
 
@@ -766,26 +811,6 @@ fn format_clock(seconds: f64) -> String {
 }
 
 fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
-    let bar = row()
-        .gap(space::S2)
-        .child(ibtn("tr-copy", Icon::Copy, "Chép text", false, t, |s, tx| {
-            tx.copy(s.transcript_text.clone());
-            s.set_status("Đã sao chép bản chép lời.", false);
-        }))
-        .child(ibtn("tr-clean-rules", Icon::Sync, "Làm sạch nhanh", false, t, move |s, _| {
-            match s.backend.runner.transcript(id).and_then(|tr| tr.write_cleaned()) {
-                Ok(p) => s.set_status(format!("Đã lưu bản làm sạch nhanh: {}", p.display()), false),
-                Err(e) => s.set_status(e, true),
-            }
-        }))
-        .child(ibtn("tr-reveal", Icon::Folder, "Mở file", false, t, move |s, tx| {
-            if let Some(job) = s.jobs.iter().find(|j| j.id == id)
-                && let JobState::Done { ref txt, .. } = job.state
-            {
-                let _ = tx.reveal_path(txt);
-            }
-        }));
-
     let current_sec = s
         .audio_player
         .as_ref()
@@ -884,7 +909,6 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
         .w_full()
         .h_full()
         .gap(space::S2)
-        .child(bar)
         .child(content.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0));
 
     if has_audio {

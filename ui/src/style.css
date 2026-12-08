@@ -19,6 +19,9 @@
   --warn: #a84c08;
   --warn-soft: rgb(245 158 11 / 0.12);
   --ok: #15803d;
+  --ok-soft: rgb(21 128 61 / 0.12);
+  --modal-scrim: rgb(15 23 42 / 0.45);
+  --modal-shadow: 0 20px 48px rgb(15 23 42 / 0.22);
   --selection: rgb(29 78 216 / 0.16);
   --hover-wash: rgb(255 255 255 / 0.72);
   --hover-subtle: rgb(15 23 42 / 0.06);
@@ -3284,4 +3287,267 @@ details[open] > summary[data-tip]::after,
   .live-header-status { gap: 5px; }
   .live-header .live-state { padding: 4px 7px; font-size: 10px; }
   .live-timer { padding: 4px 7px; font-size: 11px; }
+}
+
+/* Goodnotes PDF Export Modal */
+.gn-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--modal-scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 900;
+  padding: 20px;
+}
+
+.gn-modal {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  padding: 20px 22px;
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--modal-shadow);
+}
+
+.gn-modal h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.gn-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.gn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.gn-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--rule-strong);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.gn-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gn-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gn-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* MCP & Goodnotes Settings Section */
+.mcp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mcp-card {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mcp-kv {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--ink-soft);
+  word-break: break-all;
+}
+
+.mcp-clients {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.mcp-client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+.mcp-client-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mcp-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-client-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mcp-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.mcp-badge-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.mcp-badge-off {
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.mcp-code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.mcp-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.gn-modal-wide {
+  max-width: 580px;
+}
+
+.gn-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.gn-tpl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 5px;
+  border-radius: 9px;
+  border: 1.5px solid var(--rule);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.gn-tpl-card:hover {
+  border-color: var(--ink-faint);
+}
+
+.gn-tpl-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.gn-tpl-thumb {
+  width: 68px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gn-tpl-thumb svg {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.gn-tpl-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.gn-tpl-sub {
+  font-size: 10.5px;
+  color: var(--ink-soft);
+  text-align: center;
+  line-height: 1.15;
+}
+
+.gn-tpl-desc {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.4;
 }

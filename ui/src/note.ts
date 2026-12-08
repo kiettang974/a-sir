@@ -735,14 +735,14 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
       }));
 
     const exportExcel = async () => {
-      await save(note);
-      const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
-      const path = await saveDialog({
-        defaultPath: `${safeName}.xlsx`,
-        filters: [{ name: "Excel", extensions: ["xlsx"] }],
-      });
-      if (!path) return;
       try {
+        await save(note);
+        const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
+        const path = await saveDialog({
+          defaultPath: `${safeName}.xlsx`,
+          filters: [{ name: "Excel", extensions: ["xlsx"] }],
+        });
+        if (!path) return;
         const rows = exportRows();
         const saved = await invoke<string>("export_note_excel", { rows, path });
         const left = note.pending.length;
@@ -758,14 +758,14 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
     };
 
     const exportWord = async () => {
-      await save(note);
-      const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
-      const path = await saveDialog({
-        defaultPath: `${safeName}.docx`,
-        filters: [{ name: "Word", extensions: ["docx"] }],
-      });
-      if (!path) return;
       try {
+        await save(note);
+        const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
+        const path = await saveDialog({
+          defaultPath: `${safeName}.docx`,
+          filters: [{ name: "Word", extensions: ["docx"] }],
+        });
+        if (!path) return;
         const rows = exportRows();
         const saved = await invoke<string>("export_note_docx", {
           title: name,
@@ -783,6 +783,231 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
         revealItemInDir(saved).catch(() => {});
       } catch (e) {
         setStatus(`Xuất Word thất bại: ${e}`, true);
+      }
+    };
+
+    const exportGoodnotesPdf = () => {
+      const overlay = el("div", {
+        className: "gn-modal-backdrop",
+        onclick: (ev: MouseEvent) => {
+          if (ev.target === overlay) overlay.remove();
+        },
+      });
+
+      const TEMPLATES: {
+        id: string;
+        name: string;
+        sub: string;
+        desc: string;
+        svg: string;
+      }[] = [
+        {
+          id: "cornell",
+          name: "Cornell Notes",
+          sub: "Học / Workshop",
+          desc: "Cột trái ghi từ khoá & câu hỏi (Cues), cột phải nội dung chi tiết có dòng kẻ, đáy trang là tóm tắt & Action Items.",
+          svg: `<svg viewBox="0 0 80 104" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="104" rx="4" fill="#fff" stroke="#cbd5e1"/><rect x="8" y="8" width="64" height="7" rx="1.5" fill="#e2e8f0"/><line x1="8" y1="20" x2="72" y2="20" stroke="#64748b" stroke-width="1"/><line x1="28" y1="20" x2="28" y2="76" stroke="#94a3b8" stroke-width="1"/><line x1="8" y1="76" x2="72" y2="76" stroke="#94a3b8" stroke-width="1"/><rect x="11" y="25" width="13" height="3" rx="1" fill="#1e3a5f"/><rect x="11" y="34" width="11" height="3" rx="1" fill="#1e3a5f"/><rect x="11" y="45" width="12" height="3" rx="1" fill="#c2410c"/><line x1="32" y1="27" x2="69" y2="27" stroke="#cbd5e1" stroke-width="2"/><line x1="32" y1="34" x2="65" y2="34" stroke="#cbd5e1" stroke-width="2"/><line x1="32" y1="41" x2="68" y2="41" stroke="#cbd5e1" stroke-width="2"/><line x1="32" y1="48" x2="60" y2="48" stroke="#cbd5e1" stroke-width="2"/><line x1="32" y1="55" x2="66" y2="55" stroke="#e2e8f0" stroke-width="1.5"/><line x1="32" y1="62" x2="66" y2="62" stroke="#e2e8f0" stroke-width="1.5"/><rect x="11" y="81" width="46" height="3" rx="1" fill="#2f5d46"/><line x1="11" y1="89" x2="68" y2="89" stroke="#cbd5e1" stroke-width="1.8"/><line x1="11" y1="95" x2="55" y2="95" stroke="#cbd5e1" stroke-width="1.8"/></svg>`,
+        },
+        {
+          id: "meeting_notes",
+          name: "Meeting Notes",
+          sub: "Cuộc họp",
+          desc: "Khung trên chia 2 cột Agenda & Action Items có ô tick, phần dưới là vùng Notes rộng có dòng kẻ cho các quyết định.",
+          svg: `<svg viewBox="0 0 80 104" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="104" rx="4" fill="#fff" stroke="#cbd5e1"/><rect x="7" y="7" width="66" height="10" rx="2" fill="#e2e8f0"/><rect x="7" y="21" width="31" height="26" rx="2" fill="#f8fafc" stroke="#cbd5e1"/><rect x="42" y="21" width="31" height="26" rx="2" fill="#f8fafc" stroke="#cbd5e1"/><line x1="11" y1="28" x2="34" y2="28" stroke="#94a3b8" stroke-width="1.8"/><line x1="11" y1="34" x2="31" y2="34" stroke="#cbd5e1" stroke-width="1.5"/><line x1="11" y1="40" x2="33" y2="40" stroke="#cbd5e1" stroke-width="1.5"/><rect x="46" y="26" width="3" height="3" fill="#2f5d46"/><line x1="52" y1="28" x2="69" y2="28" stroke="#94a3b8" stroke-width="1.5"/><rect x="46" y="33" width="3" height="3" fill="#2f5d46"/><line x1="52" y1="35" x2="67" y2="35" stroke="#cbd5e1" stroke-width="1.5"/><rect x="7" y="51" width="66" height="46" rx="2" fill="#fff" stroke="#cbd5e1"/><line x1="11" y1="60" x2="69" y2="60" stroke="#cbd5e1" stroke-width="2"/><line x1="11" y1="68" x2="64" y2="68" stroke="#e2e8f0" stroke-width="1.5"/><line x1="11" y1="76" x2="68" y2="76" stroke="#e2e8f0" stroke-width="1.5"/><line x1="11" y1="84" x2="62" y2="84" stroke="#e2e8f0" stroke-width="1.5"/></svg>`,
+        },
+        {
+          id: "product_planning",
+          name: "Product Plan",
+          sub: "Giấy kem ấm",
+          desc: "Nền giấy kem dịu mắt: mô tả & giả định bên trái, danh sách Checklist có vòng tròn tick bên phải, ghi chú ở đáy.",
+          svg: `<svg viewBox="0 0 80 104" xmlns="http://www.w3.org/2000/svg"><rect width="80" height="104" rx="4" fill="#fbf8ee" stroke="#cbd5e1"/><rect x="14" y="8" width="52" height="6" rx="1.5" fill="#1f2937"/><rect x="7" y="19" width="36" height="22" fill="#fff" fill-opacity="0.6" stroke="#6b7280"/><rect x="7" y="44" width="36" height="18" fill="#fff" fill-opacity="0.6" stroke="#6b7280"/><rect x="46" y="19" width="27" height="43" fill="#fff" fill-opacity="0.6" stroke="#6b7280"/><circle cx="51" cy="27" r="2" fill="none" stroke="#6b7280"/><line x1="56" y1="27" x2="69" y2="27" stroke="#9ca3af" stroke-width="1.5"/><circle cx="51" cy="35" r="2" fill="none" stroke="#6b7280"/><line x1="56" y1="35" x2="69" y2="35" stroke="#9ca3af" stroke-width="1.5"/><circle cx="51" cy="43" r="2" fill="none" stroke="#6b7280"/><line x1="56" y1="43" x2="69" y2="43" stroke="#9ca3af" stroke-width="1.5"/><rect x="7" y="66" width="66" height="30" fill="#fff" fill-opacity="0.55" stroke="#6b7280"/><line x1="11" y1="75" x2="68" y2="75" stroke="#d6d0be" stroke-width="1.5"/><line x1="11" y1="83" x2="65" y2="83" stroke="#d6d0be" stroke-width="1.5"/></svg>`,
+        },
+        {
+          id: "dot_grid",
+          name: "Dot Grid",
+          sub: "Giấy chấm bi",
+          desc: "Nền chấm bi 5mm thoáng mắt — hợp vẽ mindmap, phác thảo ý tưởng và ghi chú tự do bằng Apple Pencil.",
+          svg: `<svg viewBox="0 0 80 104" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="gn-p-dot" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="0.9" fill="#94a3b8"/></pattern></defs><rect width="80" height="104" rx="4" fill="#fff" stroke="#cbd5e1"/><rect x="4" y="4" width="72" height="96" fill="url(#gn-p-dot)"/><rect x="10" y="10" width="60" height="9" rx="2" fill="#fff" stroke="#94a3b8"/><rect x="10" y="25" width="60" height="32" rx="3" fill="#fff" fill-opacity="0.9" stroke="#cbd5e1"/><line x1="15" y1="34" x2="64" y2="34" stroke="#64748b" stroke-width="1.8"/><line x1="15" y1="42" x2="58" y2="42" stroke="#cbd5e1" stroke-width="1.5"/><line x1="15" y1="49" x2="62" y2="49" stroke="#cbd5e1" stroke-width="1.5"/></svg>`,
+        },
+        {
+          id: "graph_paper",
+          name: "Graph Paper",
+          sub: "Ô ly xanh",
+          desc: "Giấy ô ly kỹ thuật nền xanh nhạt — chuẩn để vẽ sơ đồ kiến trúc, flowchart và ghi chú kỹ thuật.",
+          svg: `<svg viewBox="0 0 80 104" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="gn-p-grid" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M 8 0 L 0 0 0 8" fill="none" stroke="#7ba7cc" stroke-width="0.6"/></pattern></defs><rect width="80" height="104" rx="4" fill="#f4f9fd" stroke="#4a80b4"/><rect x="4" y="4" width="72" height="96" fill="url(#gn-p-grid)"/><rect x="10" y="10" width="60" height="9" rx="2" fill="#fff" stroke="#4a80b4"/><rect x="18" y="28" width="44" height="12" rx="2" fill="#fff" stroke="#1e3a5f"/><line x1="40" y1="40" x2="40" y2="50" stroke="#334155" stroke-width="1.2"/><rect x="18" y="50" width="44" height="12" rx="2" fill="#fff" stroke="#1e3a5f"/></svg>`,
+        },
+      ];
+
+      let selectedTemplate = "cornell";
+      const templateDesc = el("p", {
+        className: "gn-tpl-desc",
+        textContent: TEMPLATES[0].desc,
+      });
+      const cardButtons: HTMLButtonElement[] = [];
+      const templateGrid = el(
+        "div",
+        { className: "gn-tpl-grid", role: "radiogroup", ariaLabel: "Chọn mẫu giấy Goodnotes" },
+        ...TEMPLATES.map((tpl) => {
+          const thumb = el("div", { className: "gn-tpl-thumb" });
+          thumb.innerHTML = tpl.svg;
+          const btn = el(
+            "button",
+            {
+              type: "button",
+              className: `gn-tpl-card${tpl.id === selectedTemplate ? " active" : ""}`,
+              onclick: () => {
+                selectedTemplate = tpl.id;
+                templateDesc.textContent = tpl.desc;
+                cardButtons.forEach((b, i) => b.classList.toggle("active", TEMPLATES[i].id === selectedTemplate));
+              },
+            },
+            thumb,
+            el("span", { className: "gn-tpl-name", textContent: tpl.name }),
+            el("span", { className: "gn-tpl-sub", textContent: tpl.sub }),
+          ) as HTMLButtonElement;
+          cardButtons.push(btn);
+          return btn;
+        }),
+      );
+
+      const sizeSel = el(
+        "select",
+        { className: "gn-select" },
+        el("option", { value: "a4", textContent: "A4 (210 × 297 mm)" }),
+        el("option", { value: "ipad_11", textContent: 'iPad 11" (167 × 239 mm)' }),
+        el("option", { value: "ipad_13", textContent: 'iPad 13" (206 × 275 mm)' }),
+        el("option", { value: "a5", textContent: "A5 (148 × 210 mm)" }),
+        el("option", { value: "letter", textContent: "US Letter (216 × 279 mm)" }),
+      ) as HTMLSelectElement;
+      const orientSel = el(
+        "select",
+        { className: "gn-select" },
+        el("option", { value: "portrait", textContent: "Dọc (Portrait)" }),
+        el("option", { value: "landscape", textContent: "Ngang (Landscape)" }),
+      ) as HTMLSelectElement;
+      const diagBgSel = el(
+        "select",
+        { className: "gn-select" },
+        el("option", { value: "dot_grid", textContent: "Nền Dot Grid (chấm bi)" }),
+        el("option", { value: "graph_paper", textContent: "Nền Graph Paper (ô ly xanh)" }),
+      ) as HTMLSelectElement;
+      const includeDiagChk = el("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+      const includeImgsChk = el("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+      const syncIcloudChk = el("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+      const blankChk = el("input", { type: "checkbox", checked: false }) as HTMLInputElement;
+
+      const field = (label: string, control: HTMLElement) =>
+        el("label", { className: "gn-field" }, el("span", { textContent: label }), control);
+
+      const modal = el(
+        "div",
+        { className: "gn-modal gn-modal-wide" },
+        el("h3", { textContent: "Xuất PDF cho Goodnotes" }),
+        el("div", { className: "gn-field" }, el("span", { textContent: "Chọn mẫu giấy" }), templateGrid),
+        templateDesc,
+        el("div", { className: "gn-row-2" }, field("Khổ giấy", sizeSel), field("Hướng giấy", orientSel)),
+        el("label", { className: "gn-check" }, includeDiagChk, el("span", { textContent: "Thêm trang sơ đồ vector (nếu đã vẽ sơ đồ)" })),
+        field("Nền trang sơ đồ", diagBgSel),
+        el("label", { className: "gn-check" }, includeImgsChk, el("span", { textContent: "Đính kèm ảnh slide từ tab Ngữ cảnh (tự chèn ngay dưới mục liên quan)" })),
+        el("label", { className: "gn-check" }, syncIcloudChk, el("span", { textContent: "Đồng bộ bản sao vào iCloud Drive (Goodnotes-Import) để mở trên iPad" })),
+        el("label", { className: "gn-check" }, blankChk, el("span", { textContent: "Chỉ xuất template rỗng (để lưu vào Goodnotes Notebook Templates)" })),
+        el(
+          "div",
+          { className: "gn-modal-actions" },
+          el("button", { className: "btn-ghost", textContent: "Huỷ", onclick: () => overlay.remove() }),
+          el("button", {
+            className: "btn-primary",
+            textContent: "Chọn nơi lưu PDF...",
+            onclick: async () => {
+              try {
+                await save(note);
+                const safeName = name.replace(/[/:\\]/g, "-").trim() || "goodnotes";
+                const suffix = blankChk.checked ? `template_${selectedTemplate}` : `${safeName}_${selectedTemplate}`;
+                const path = await saveDialog({
+                  defaultPath: `${suffix}_${sizeSel.value}.pdf`,
+                  filters: [{ name: "PDF", extensions: ["pdf"] }],
+                });
+                if (!path) return;
+                overlay.remove();
+                setStatus("Đang xuất PDF Goodnotes...");
+                const saved = await invoke<{ pdfPath: string; icloudPath: string | null }>("export_goodnotes_pdf", {
+                  id: blankChk.checked ? null : id,
+                  options: {
+                    title: name,
+                    template: selectedTemplate,
+                    pageSize: sizeSel.value,
+                    orientation: orientSel.value,
+                    includeDiagram: includeDiagChk.checked,
+                    diagramTemplate: diagBgSel.value,
+                    blankTemplate: blankChk.checked,
+                    includeContextImages: includeImgsChk.checked,
+                    syncToIcloud: syncIcloudChk.checked,
+                  },
+                  path,
+                });
+                setStatus(
+                  saved.icloudPath
+                    ? `Đã xuất PDF Goodnotes & đồng bộ sang iCloud Drive (Goodnotes-Import).`
+                    : `Đã xuất PDF Goodnotes (${selectedTemplate}, ${sizeSel.value.toUpperCase()}).`,
+                );
+                revealItemInDir(saved.pdfPath).catch(() => {});
+              } catch (e) {
+                overlay.remove();
+                setStatus(`Xuất PDF Goodnotes thất bại: ${e}`, true);
+              }
+            },
+          }),
+        ),
+      );
+      overlay.appendChild(modal);
+      document.body.appendChild(overlay);
+    };
+
+    const exportMarkdown = async () => {
+      try {
+        await save(note);
+        const safeName = name.replace(/[/:\\]/g, "-").trim() || "bien-ban-hop";
+        const path = await saveDialog({
+          defaultPath: `${safeName}.md`,
+          filters: [{ name: "Markdown", extensions: ["md"] }],
+        });
+        if (!path) return;
+        const lines: string[] = [`# ${name}`, ""];
+        const introText = htmlToText(note.intro).trim();
+        if (introText) lines.push(introText, "");
+        const disc = note.discussion ?? [];
+        if (disc.length) {
+          lines.push("## Thảo luận chính", ...disc.map((d) => `- ${htmlToText(d)}`), "");
+        }
+        if (note.rows.length) {
+          lines.push("## Nội dung thống nhất", "");
+          note.rows.forEach((r, idx) => {
+            lines.push(`### ${idx + 1}. ${htmlToText(r.title)}`, htmlToText(r.agreed));
+            const sub = htmlToText(r.note).trim();
+            if (sub) lines.push(`> Ghi chú: ${sub}`);
+            lines.push("");
+          });
+        }
+        const acts = note.actions ?? [];
+        if (acts.length) {
+          lines.push(
+            "## Action Items",
+            ...acts.map((a) => `- [ ] ${a.task}${a.owner ? ` (@${a.owner})` : ""}${a.deadline ? ` — ${a.deadline}` : ""}`),
+            "",
+          );
+        }
+        if (note.pending.length) {
+          lines.push(
+            "## Điểm chờ xác nhận",
+            ...note.pending.map((p) => `- **${htmlToText(p.row.title)}:** ${p.reason}`),
+            "",
+          );
+        }
+        const saved = await invoke<string>("export_note_markdown", { content: lines.join("\n"), path });
+        setStatus("Đã xuất Markdown (.md).");
+        revealItemInDir(saved).catch(() => {});
+      } catch (e) {
+        setStatus(`Xuất Markdown thất bại: ${e}`, true);
       }
     };
 
@@ -816,6 +1041,22 @@ export function notePane(id: number, name: string, links: Links): HTMLElement {
             void exportWord();
           },
         }, icon("fileText", 16), el("span", { textContent: "Word (.docx)" })),
+        el("button", {
+          className: "more-menu-item note-export-item",
+          title: "Xuất PDF mẫu giấy Goodnotes",
+          onclick: (event: MouseEvent) => {
+            (event.currentTarget as HTMLElement).closest("details")!.open = false;
+            exportGoodnotesPdf();
+          },
+        }, icon("fileText", 16), el("span", { textContent: "Goodnotes PDF..." })),
+        el("button", {
+          className: "more-menu-item note-export-item",
+          title: "Xuất Markdown (.md)",
+          onclick: (event: MouseEvent) => {
+            (event.currentTarget as HTMLElement).closest("details")!.open = false;
+            void exportMarkdown();
+          },
+        }, icon("fileText", 16), el("span", { textContent: "Markdown (.md)" })),
       ),
     );
 

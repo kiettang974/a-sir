@@ -426,7 +426,7 @@ type JobDiagramState = {
   transcriptHash: string | null;
   loadedDiagramSource: DiagramSource | null;
   cache: Map<string, CachedDiagramEntry>;
-  exportError: { format: "png" | "drawio"; message: string } | null;
+  exportError: { format: "png" | "drawio" | "excalidraw" | "svg"; message: string } | null;
   exportNotice: string | null;
 };
 
@@ -1127,28 +1127,39 @@ export function diagramPane(
   const activeAi = () => pickConfiguredProvider(ai);
   const hasAnyAiKey = () => activeAi() !== null;
 
-  const exportFile = async (format: "png" | "drawio") => {
+  const exportFile = async (format: "png" | "drawio" | "excalidraw" | "svg") => {
     const st = getState(id);
     if (!st.rendered || !st.diagram) return;
     st.exportError = null;
     st.exportNotice = null;
     draw();
 
-    const ext = format === "png" ? "png" : "drawio";
-    const filterName = format === "png" ? "Ảnh PNG" : "Sơ đồ draw.io";
+    const ext = format;
+    const filterName =
+      format === "png"
+        ? "Ảnh PNG"
+        : format === "drawio"
+          ? "Sơ đồ draw.io"
+          : format === "excalidraw"
+            ? "Sơ đồ Excalidraw"
+            : "Ảnh vector SVG";
     const defaultPath = `${sanitizeFileStem(st.diagram.title || name)}.${ext}`;
-    const chosen = await saveDialog({
-      defaultPath,
-      filters: [{ name: filterName, extensions: [ext] }],
-    });
-    if (!chosen) return;
-
     try {
+      const chosen = await saveDialog({
+        defaultPath,
+        filters: [{ name: filterName, extensions: [ext] }],
+      });
+      if (!chosen) return;
+
       let bytes: Uint8Array;
       if (format === "png") {
         bytes = await rasterizeSvgToPng(activeSvgMarkup(st.rendered), st.rendered.width, st.rendered.height);
-      } else {
+      } else if (format === "drawio") {
         bytes = new TextEncoder().encode(st.rendered.drawioXml);
+      } else if (format === "excalidraw") {
+        bytes = new TextEncoder().encode(st.rendered.excalidrawJson);
+      } else {
+        bytes = new TextEncoder().encode(activeSvgMarkup(st.rendered));
       }
       await invoke<string>("export_diagram_file", {
         path: chosen,
@@ -2216,6 +2227,26 @@ export function diagramPane(
               onclick: () => void exportFile("drawio"),
             },
             el("span", { textContent: "Xuất .drawio" }),
+          ),
+          el(
+            "button",
+            {
+              className: "btn-ghost",
+              disabled: st.running,
+              title: "Xuất Excalidraw (sửa tiếp từng node & chữ)",
+              onclick: () => void exportFile("excalidraw"),
+            },
+            el("span", { textContent: "Xuất .excalidraw" }),
+          ),
+          el(
+            "button",
+            {
+              className: "btn-ghost",
+              disabled: st.running,
+              title: "Xuất SVG vector",
+              onclick: () => void exportFile("svg"),
+            },
+            el("span", { textContent: "Xuất .svg" }),
           ),
           renderStrategyDropdown(st),
           renderUncertaintyDropdown(st),

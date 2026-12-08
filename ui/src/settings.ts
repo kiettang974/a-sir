@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { appVersion, checkForAppUpdate, showUpdatePrompt } from "./updates";
 
@@ -162,16 +163,36 @@ type ProfilesConfig = {
   custom: SummaryProfile[];
 };
 
-type TabId = "speech" | "ai" | "minutes" | "glossary" | "storage" | "update";
+type TabId = "speech" | "ai" | "minutes" | "glossary" | "mcp" | "storage" | "update";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "speech", label: "Chép lời" },
   { id: "ai", label: "Tài khoản AI" },
   { id: "minutes", label: "Biên bản" },
   { id: "glossary", label: "Từ vựng riêng" },
+  { id: "mcp", label: "MCP & Goodnotes" },
   { id: "storage", label: "Dung lượng" },
   { id: "update", label: "Cập nhật" },
 ];
+
+type McpClientStatus = {
+  id: string;
+  name: string;
+  configPath: string;
+  installed: boolean;
+  asrStudio: boolean;
+  goodnotes: boolean;
+};
+
+type McpStatusView = {
+  serverReady: boolean;
+  pythonPath: string;
+  serverPath: string;
+  dataDir: string;
+  goodnotesUrl: string;
+  configJson: string;
+  clients: McpClientStatus[];
+};
 
 type StorageBucket = { files: number; bytes: number };
 type StorageStats = {
@@ -540,6 +561,11 @@ export function settingsPane(initialTab?: TabId): HTMLElement {
       } else {
         panel.replaceChildren(minutesSection(aiState.data));
       }
+      return;
+    }
+
+    if (activeTab === "mcp") {
+      panel.replaceChildren(mcpSection());
       return;
     }
 
@@ -2005,6 +2031,152 @@ function formatStorageSize(bytes: number): string {
   if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
   if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
   return `${bytes} B`;
+}
+
+function mcpSection(): HTMLElement {
+  const wrap = el("section", { className: "mcp-section" });
+  const notice = el("p", { className: "hint", textContent: "" });
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await writeClipboardText(text);
+    } catch {
+      await navigator.clipboard.writeText(text).catch(() => {});
+    }
+    notice.textContent = `Đã sao chép ${label}.`;
+  };
+
+  const render = async (preloaded?: McpStatusView) => {
+    wrap.replaceChildren(el("p", { className: "hint", textContent: "Đang kiểm tra trạng thái MCP…" }));
+    let view: McpStatusView;
+    try {
+      view = preloaded ?? (await invoke<McpStatusView>("mcp_status"));
+    } catch (e) {
+      wrap.replaceChildren(el("p", { className: "problem problem-text", textContent: `Không kiểm tra được MCP: ${e}` }));
+      return;
+    }
+
+    const samplePrompt =
+      'Đọc tóm tắt và sơ đồ bản ghi [tên bản ghi] từ asr-studio, rồi tạo Text Document và sơ đồ đẩy sang goodnotes giúp tôi.';
+
+    const anyDisconnected = view.clients.some((c) => !c.asrStudio);
+    const clientRows = view.clients.map((c) => {
+      return el(
+        "div",
+        { className: "mcp-client-row" },
+        el("strong", { textContent: c.name }),
+        el(
+          "div",
+          { className: "mcp-client-badges" },
+          c.asrStudio
+            ? el("span", { className: "mcp-badge mcp-badge-ok", textContent: "✓ Đã kết nối" })
+            : el("button", {
+                className: "btn-primary",
+                textContent: "Kết nối ngay",
+                onclick: async () => {
+                  notice.textContent = `Đang kết nối ${c.name}…`;
+                  try {
+                    const updated = await invoke<McpStatusView>("install_mcp_client", { client: c.id });
+                    notice.textContent = `Đã kết nối ${c.name}. Mở lại app để áp dụng.`;
+                    void render(updated);
+                  } catch (e) {
+                    notice.textContent = `Lỗi: ${e}`;
+                  }
+                },
+              }),
+        ),
+      );
+    });
+
+    wrap.replaceChildren(
+      el("h3", { textContent: "Dùng với AI & Goodnotes" }),
+      el(
+        "div",
+        { className: "mcp-card" },
+        el("strong", { textContent: "Cách dùng ngay" }),
+        el(
+          "div",
+          { className: "mcp-step" },
+          el("strong", { textContent: "1. Xuất PDF theo mẫu giấy (Cornell, Meeting Notes, Dot Grid…)" }),
+          el("span", { className: "hint", textContent: "Mở bất kỳ bản ghi nào → tab Biên bản → bấm Xuất → Goodnotes PDF." }),
+        ),
+        el(
+          "div",
+          { className: "mcp-step" },
+          el(
+            "div",
+            { className: "mcp-card-head" },
+            el("strong", { textContent: "2. Đẩy thẳng Text & Sơ đồ sửa được sang Goodnotes" }),
+            el("button", {
+              className: "btn-ghost",
+              textContent: "Chép câu lệnh mẫu",
+              onclick: () => void copyText(samplePrompt, "câu lệnh mẫu"),
+            }),
+          ),
+          el("div", { className: "mcp-kv", textContent: samplePrompt }),
+        ),
+      ),
+      el(
+        "div",
+        { className: "mcp-card" },
+        el(
+          "div",
+          { className: "mcp-card-head" },
+          el("strong", { textContent: "Ứng dụng AI trên máy này" }),
+          anyDisconnected
+            ? el("button", {
+                className: "btn-primary",
+                textContent: "Kết nối tất cả",
+                onclick: async () => {
+                  notice.textContent = "Đang kết nối tất cả ứng dụng AI…";
+                  try {
+                    const updated = await invoke<McpStatusView>("install_mcp_client", { client: "all" });
+                    notice.textContent = "Đã kết nối xong tất cả (Antigravity, Claude Desktop, Claude Code, Codex).";
+                    void render(updated);
+                  } catch (e) {
+                    notice.textContent = `Lỗi: ${e}`;
+                  }
+                },
+              })
+            : el("span", { className: "mcp-badge mcp-badge-ok", textContent: "✓ Tất cả đã sẵn sàng" }),
+        ),
+        el("div", { className: "mcp-clients" }, ...clientRows),
+        el(
+          "div",
+          { className: "mcp-client-row" },
+          el(
+            "div",
+            { className: "mcp-client-info" },
+            el("strong", { textContent: "Claude / ChatGPT / Gemini Web" }),
+            el("span", { className: "hint", textContent: "Dán URL vào Settings → Connectors để tạo file Goodnotes" }),
+          ),
+          el("button", {
+            className: "btn-ghost",
+            textContent: "Chép URL Goodnotes",
+            onclick: () => void copyText(view.goodnotesUrl, "URL Goodnotes"),
+          }),
+        ),
+      ),
+      el(
+        "details",
+        { className: "mcp-card" },
+        el("summary", { className: "mcp-card-head", textContent: "Cấu hình nâng cao (JSON)" }),
+        el("div", { className: "mcp-card-head" },
+          el("span", { className: "mcp-kv", textContent: `Thư mục dữ liệu: ${view.dataDir}` }),
+          el("button", {
+            className: "btn-ghost",
+            textContent: "Chép JSON",
+            onclick: () => void copyText(view.configJson, "JSON cấu hình MCP"),
+          }),
+        ),
+        el("pre", { className: "mcp-code", textContent: view.configJson }),
+      ),
+      notice,
+    );
+  };
+
+  void render();
+  return wrap;
 }
 
 function storageSection(): HTMLElement {

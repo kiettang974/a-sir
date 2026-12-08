@@ -31,6 +31,7 @@ fn main() {
     .unwrap();
     let t = std::time::Instant::now();
     runner.enqueue(PathBuf::from(&a[3])).unwrap();
+    runner.set_paused(false);
     for state in rx {
         match state {
             JobState::Running { percent, eta_s, .. } => eprint!("\r{percent}% eta {eta_s:?}s   "),

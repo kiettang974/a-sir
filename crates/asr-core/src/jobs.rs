@@ -318,7 +318,8 @@ impl JobRunner {
                 groups.push(g.clone());
             }
         }
-        let next_id = jobs.iter().map(|j| j.id + 1).max().unwrap_or(1);
+        let mut next_id = jobs.iter().map(|j| j.id + 1).max().unwrap_or(1);
+        discover_external_outputs(&paths.output, &mut jobs, &mut groups, &mut next_id);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 jobs,
@@ -852,6 +853,64 @@ impl JobRunner {
         self.shared.interrupt.store(true, Ordering::Relaxed);
         self.shared.publish(&state);
         self.shared.wake.notify_all();
+        Ok(id)
+    }
+
+    /// Imports a plain text or markdown file directly as a finished transcript (bypassing Whisper)
+    /// so the user can immediately run AI Clean, Diagram, Meeting Note, and Goodnotes PDF export.
+    pub fn import_text_in_group(
+        &self,
+        source: PathBuf,
+        title: Option<String>,
+        group: Option<String>,
+    ) -> Result<u64, String> {
+        if !is_text_import(&source) {
+            return Err("Chỉ hỗ trợ file .txt hoặc .md".into());
+        }
+        let raw = fs::read_to_string(&source)
+            .map_err(|e| format!("Không đọc được file văn bản: {e}"))?;
+        let segments = text_to_segments(&raw);
+        if segments.is_empty() {
+            return Err("File văn bản trống".into());
+        }
+        let clean_group = group.as_deref().and_then(|g| sanitize_group_name(g).ok());
+        let out_dir = match &clean_group {
+            Some(g) => self.shared.paths.output.join(g),
+            None => self.shared.paths.output.clone(),
+        };
+        fs::create_dir_all(&out_dir)
+            .map_err(|e| format!("Không tạo được thư mục đầu ra: {e}"))?;
+
+        let mut state = self.shared.lock();
+        if let Some(ref g) = clean_group
+            && !state.groups.contains(g)
+        {
+            state.groups.push(g.clone());
+        }
+        let id = state.next_id;
+        state.next_id += 1;
+        let draft_job = Job {
+            id,
+            source: source.clone(),
+            title: title.clone(),
+            title_customized: title.is_some(),
+            model: Some("text-import".into()),
+            group: clean_group.clone(),
+            recording_type: None,
+            language: None,
+            speaker_count: None,
+            transcription_style: TranscriptionStyle::default(),
+            merged_sources: Vec::new(),
+            state: JobState::Queued,
+        };
+        let stem = output_name(&draft_job);
+        let (txt, srt) = write_outputs(&out_dir, &stem, &segments)
+            .map_err(|e| format!("Không ghi được file bản chép: {e}"))?;
+
+        let mut job = draft_job;
+        job.state = JobState::Done { txt, srt };
+        state.jobs.push(job);
+        self.shared.publish(&state);
         Ok(id)
     }
 
@@ -1443,6 +1502,128 @@ fn fingerprint(path: &Path) -> Result<String, String> {
 }
 
 /// A title like "Họp 09/11/2026" is user text, so it can't be used as a file name as it is.
+fn discover_external_outputs(
+    output_root: &Path,
+    jobs: &mut Vec<Job>,
+    groups: &mut Vec<String>,
+    next_id: &mut u64,
+) {
+    let mut known: std::collections::HashSet<PathBuf> = jobs
+        .iter()
+        .filter_map(|j| match &j.state {
+            JobState::Done { txt, .. } => Some(fs::canonicalize(txt).unwrap_or_else(|_| txt.clone())),
+            _ => None,
+        })
+        .collect();
+
+    let mut scan_dir = |dir: &Path, group: Option<String>| {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for txt in paths {
+            if !txt.is_file() {
+                continue;
+            }
+            let Some(name) = txt.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".txt")
+                || name.ends_with("_ai_fixed.txt")
+                || name.ends_with("_fixed.txt")
+            {
+                continue;
+            }
+            let srt = txt.with_extension("srt");
+            if !srt.is_file() {
+                continue;
+            }
+            let canon = fs::canonicalize(&txt).unwrap_or_else(|_| txt.clone());
+            if !known.insert(canon) {
+                continue;
+            }
+            let stem = txt
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("transcript")
+                .to_owned();
+            if let Some(ref g) = group
+                && !groups.contains(g)
+            {
+                groups.push(g.clone());
+            }
+            let id = *next_id;
+            *next_id += 1;
+            jobs.push(Job {
+                id,
+                source: txt.clone(),
+                title: Some(stem),
+                title_customized: false,
+                model: Some("external-import".into()),
+                group: group.clone(),
+                recording_type: None,
+                language: None,
+                speaker_count: None,
+                transcription_style: TranscriptionStyle::default(),
+                merged_sources: Vec::new(),
+                state: JobState::Done { txt, srt },
+            });
+        }
+    };
+
+    scan_dir(output_root, None);
+    if let Ok(entries) = fs::read_dir(output_root) {
+        let mut subdirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        subdirs.sort();
+        for sub in subdirs {
+            if !sub.is_dir() {
+                continue;
+            }
+            let Some(name) = sub.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.')
+                || matches!(name, "goodnotes-exports" | "mcp-server" | "__pycache__")
+            {
+                continue;
+            }
+            scan_dir(&sub, Some(name.to_owned()));
+        }
+    }
+}
+
+pub fn is_text_import(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
+}
+
+fn text_to_segments(raw: &str) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let mut cursor_ms: u64 = 0;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (_, body) = crate::transcript::split_line(trimmed);
+        let clean = body.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        let start_ms = cursor_ms;
+        let end_ms = start_ms + 5_000;
+        cursor_ms = end_ms;
+        segments.push(Segment {
+            start_ms,
+            end_ms,
+            text: clean.to_owned(),
+        });
+    }
+    segments
+}
+
 fn output_name(job: &Job) -> String {
     let name = match &job.title {
         Some(title) => title

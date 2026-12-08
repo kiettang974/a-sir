@@ -611,7 +611,18 @@ async function select(id: number) {
 async function addFiles(group?: string) {
   const picked = await open({
     multiple: true,
-    filters: [{ name: "Âm thanh và video", extensions: audioExtensions }],
+    filters: [
+      { name: "Âm thanh, video & văn bản", extensions: [...audioExtensions, "txt", "md"] },
+      { name: "Văn bản (.txt, .md)", extensions: ["txt", "md"] },
+    ],
+  });
+  if (picked) await enqueue(picked, group);
+}
+
+async function addTextFiles(group?: string) {
+  const picked = await open({
+    multiple: true,
+    filters: [{ name: "Văn bản (.txt, .md)", extensions: ["txt", "md"] }],
   });
   if (picked) await enqueue(picked, group);
 }
@@ -1735,7 +1746,8 @@ function appNav(): HTMLElement {
     }, icon(glyph, 17), el("span", { textContent: label }));
   return el("nav", { className: "app-nav", ariaLabel: "Điều hướng chính" },
     el("div", { className: "app-nav-utilities" },
-      utility("nav-add-files", "Thêm file", "plus", false, () => addFiles(selectedGroup ?? undefined), selectedGroup ? `Thêm file vào nhóm “${selectedGroup}”` : "Thêm file"),
+      utility("nav-add-files", "Thêm file", "plus", false, () => addFiles(selectedGroup ?? undefined), selectedGroup ? `Thêm file vào nhóm “${selectedGroup}”` : "Thêm file âm thanh, video hoặc văn bản"),
+      utility("nav-add-text", "Nhập text", "fileText", false, () => addTextFiles(selectedGroup ?? undefined), selectedGroup ? `Nhập file .txt/.md vào nhóm “${selectedGroup}” (không cần Whisper)` : "Nhập file .txt/.md (không cần Whisper)"),
       utility("nav-search-toggle", "Tìm bản ghi", "search", searchingQueue, () => {
         searchingQueue = !searchingQueue;
         if (!searchingQueue) queueSearchQuery = "";

@@ -106,6 +106,7 @@ fn snapshot(app: State<App>) -> Snapshot {
 }
 
 /// Adds what it can and says why the rest were skipped.
+/// Plain text (.txt / .md) files bypass Whisper and are imported immediately as finished transcripts.
 #[tauri::command]
 fn enqueue(app: State<App>, paths: Vec<PathBuf>, group: Option<String>) -> Vec<String> {
     let style = app.workspace.transcription_style();
@@ -117,10 +118,17 @@ fn enqueue(app: State<App>, paths: Vec<PathBuf>, group: Option<String>) -> Vec<S
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            app.runner
-                .enqueue_in_group_with_style(path, None, group.clone(), style)
-                .err()
-                .map(|e| format!("{name}: {e}"))
+            if asr_core::is_text_import(&path) {
+                app.runner
+                    .import_text_in_group(path, None, group.clone())
+                    .err()
+                    .map(|e| format!("{name}: {e}"))
+            } else {
+                app.runner
+                    .enqueue_in_group_with_style(path, None, group.clone(), style)
+                    .err()
+                    .map(|e| format!("{name}: {e}"))
+            }
         })
         .collect()
 }
@@ -1214,6 +1222,346 @@ fn export_note_docx(
     Ok(path)
 }
 
+#[tauri::command]
+fn export_note_markdown(content: String, path: PathBuf) -> Result<PathBuf, String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Không tạo được thư mục xuất Markdown: {e}"))?;
+    }
+    std::fs::write(&path, content.as_bytes())
+        .map_err(|e| format!("Không ghi được file Markdown: {e}"))?;
+    Ok(path)
+}
+
+#[tauri::command]
+async fn export_goodnotes_pdf(
+    app: State<'_, App>,
+    id: Option<u64>,
+    options: asr_core::goodnotes_pdf::GoodnotesPdfOptions,
+    path: PathBuf,
+) -> Result<asr_core::goodnotes_pdf::GoodnotesPdfResult, String> {
+    let (note, diagram, context_images) = if options.blank_template {
+        (None, None, Vec::new())
+    } else {
+        let job_id = id.ok_or_else(|| "Thiếu ID bản ghi để xuất PDF Goodnotes".to_owned())?;
+        let tr = app.runner.transcript(job_id)?;
+        let mut imgs = Vec::new();
+        if options.include_context_images
+            && let Ok((_, attachments)) = app.workspace.context_store().load_ai_attachments(job_id)
+        {
+            for att in attachments {
+                if let asr_core::ai::AiAttachment::Binary {
+                    name,
+                    mime_type,
+                    base64,
+                } = att
+                    && mime_type.starts_with("image/")
+                {
+                    let stem = std::path::Path::new(&name)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&name)
+                        .to_owned();
+                    imgs.push(asr_core::goodnotes_pdf::EmbeddedImage {
+                        stem,
+                        data_uri: format!("data:{mime_type};base64,{base64}"),
+                    });
+                }
+            }
+        }
+        (tr.note()?, tr.diagram()?, imgs)
+    };
+    off_thread(move || {
+        asr_core::goodnotes_pdf::export_pdf(
+            &options,
+            note.as_ref(),
+            diagram.as_ref(),
+            &context_images,
+            &path,
+        )
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpClientStatus {
+    id: String,
+    name: String,
+    config_path: String,
+    installed: bool,
+    asr_studio: bool,
+    goodnotes: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpStatusView {
+    server_ready: bool,
+    python_path: String,
+    server_path: String,
+    data_dir: String,
+    goodnotes_url: String,
+    config_json: String,
+    clients: Vec<McpClientStatus>,
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn check_json_mcp(path: &std::path::Path) -> (bool, bool, bool) {
+    if !path.exists() {
+        return (false, false, false);
+    }
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return (true, false, false);
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (true, false, false);
+    };
+    let servers = val.get("mcpServers").and_then(|v| v.as_object());
+    let has_asr = servers.is_some_and(|m| m.contains_key("asr-studio"));
+    let has_gn = servers.is_some_and(|m| m.contains_key("goodnotes"));
+    (true, has_asr, has_gn)
+}
+
+fn claude_desktop_config_path(home: &std::path::Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata)
+                .join("Claude")
+                .join("claude_desktop_config.json");
+        }
+        return home
+            .join("AppData")
+            .join("Roaming")
+            .join("Claude")
+            .join("claude_desktop_config.json");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        home.join("Library")
+            .join("Application Support")
+            .join("Claude")
+            .join("claude_desktop_config.json")
+    }
+}
+
+#[tauri::command]
+fn mcp_status(app: State<App>) -> McpStatusView {
+    let home = home_dir();
+    let mcp_dir = home.join("tools").join("asr-studio-mcp");
+    #[cfg(target_os = "windows")]
+    let python_path = mcp_dir.join(".venv").join("Scripts").join("python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let python_path = mcp_dir.join(".venv").join("bin").join("python");
+    let server_path = mcp_dir.join("server.py");
+    let server_ready = python_path.exists() && server_path.exists();
+    let data_dir = app.output_dir.display().to_string();
+    let goodnotes_url = "https://claude-mcp-api.ml.goodnotes.com/mcp".to_owned();
+
+    let config_json = serde_json::to_string_pretty(&serde_json::json!({
+        "mcpServers": {
+            "asr-studio": {
+                "command": python_path.display().to_string(),
+                "args": [server_path.display().to_string()],
+                "env": { "ASR_STUDIO_DIR": data_dir }
+            },
+            "goodnotes": {
+                "url": goodnotes_url
+            }
+        }
+    }))
+    .unwrap_or_default();
+
+    let agy_path = home.join(".gemini").join("config").join("mcp_config.json");
+    let (agy_ok, agy_asr, agy_gn) = check_json_mcp(&agy_path);
+
+    let claude_desktop_path = claude_desktop_config_path(&home);
+    let (cd_ok, cd_asr, cd_gn) = check_json_mcp(&claude_desktop_path);
+
+    let claude_code_path = home.join(".claude.json");
+    let (cc_ok, cc_asr, cc_gn) = check_json_mcp(&claude_code_path);
+
+    let codex_path = home.join(".codex").join("config.toml");
+    let codex_raw = std::fs::read_to_string(&codex_path).unwrap_or_default();
+    let codex_ok = codex_path.exists();
+    let codex_asr = codex_raw.contains("mcp_servers.asr-studio") || codex_raw.contains("mcp_servers.\"asr-studio\"");
+    let codex_gn = codex_raw.contains("mcp_servers.goodnotes");
+
+    McpStatusView {
+        server_ready,
+        python_path: python_path.display().to_string(),
+        server_path: server_path.display().to_string(),
+        data_dir,
+        goodnotes_url,
+        config_json,
+        clients: vec![
+            McpClientStatus {
+                id: "antigravity".into(),
+                name: "Antigravity".into(),
+                config_path: agy_path.display().to_string(),
+                installed: agy_ok,
+                asr_studio: agy_asr,
+                goodnotes: agy_gn,
+            },
+            McpClientStatus {
+                id: "claude_desktop".into(),
+                name: "Claude Desktop".into(),
+                config_path: claude_desktop_path.display().to_string(),
+                installed: cd_ok,
+                asr_studio: cd_asr,
+                goodnotes: cd_gn,
+            },
+            McpClientStatus {
+                id: "claude_code".into(),
+                name: "Claude Code".into(),
+                config_path: claude_code_path.display().to_string(),
+                installed: cc_ok,
+                asr_studio: cc_asr,
+                goodnotes: cc_gn,
+            },
+            McpClientStatus {
+                id: "codex".into(),
+                name: "Codex".into(),
+                config_path: codex_path.display().to_string(),
+                installed: codex_ok,
+                asr_studio: codex_asr,
+                goodnotes: codex_gn,
+            },
+        ],
+    }
+}
+
+fn install_codex_mcp(
+    home: &std::path::Path,
+    python_path: &std::path::Path,
+    server_path: &std::path::Path,
+    data_dir: &str,
+) -> Result<(), String> {
+    let codex_dir = home.join(".codex");
+    std::fs::create_dir_all(&codex_dir)
+        .map_err(|e| format!("Không tạo được thư mục ~/.codex: {e}"))?;
+    let cfg_path = codex_dir.join("config.toml");
+    let mut content = std::fs::read_to_string(&cfg_path).unwrap_or_default();
+
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    if !content.contains("mcp_servers.asr-studio") && !content.contains("mcp_servers.\"asr-studio\"") {
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(&format!(
+            "\n[mcp_servers.asr-studio]\ncommand = \"{}\"\nargs = [\"{}\"]\n\n[mcp_servers.asr-studio.env]\nASR_STUDIO_DIR = \"{}\"\n",
+            esc(&python_path.display().to_string()),
+            esc(&server_path.display().to_string()),
+            esc(data_dir),
+        ));
+    }
+    if !content.contains("mcp_servers.goodnotes") {
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(
+            "\n[mcp_servers.goodnotes]\nurl = \"https://claude-mcp-api.ml.goodnotes.com/mcp\"\n",
+        );
+    }
+    std::fs::write(&cfg_path, content)
+        .map_err(|e| format!("Không ghi được ~/.codex/config.toml: {e}"))?;
+    Ok(())
+}
+
+fn install_one_mcp_client(
+    home: &std::path::Path,
+    python_path: &std::path::Path,
+    server_path: &std::path::Path,
+    data_dir: &str,
+    client: &str,
+) -> Result<(), String> {
+    if client == "codex" {
+        return install_codex_mcp(home, python_path, server_path, data_dir);
+    }
+
+    let (target_path, include_goodnotes) = match client {
+        "antigravity" => (home.join(".gemini").join("config").join("mcp_config.json"), true),
+        "claude_desktop" => (claude_desktop_config_path(home), false),
+        "claude_code" => (home.join(".claude.json"), true),
+        other => return Err(format!("Chưa hỗ trợ tự cài cho client: {other}")),
+    };
+
+    if let Some(parent) = target_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Không tạo được thư mục cấu hình: {e}"))?;
+    }
+    let mut root: serde_json::Value = if target_path.exists() {
+        let raw = std::fs::read_to_string(&target_path)
+            .map_err(|e| format!("Không đọc được file cấu hình: {e}"))?;
+        serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}))
+    } else {
+        serde_json::json!({})
+    };
+    if !root.is_object() {
+        root = serde_json::json!({});
+    }
+    let servers = root
+        .as_object_mut()
+        .unwrap()
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}));
+    if !servers.is_object() {
+        *servers = serde_json::json!({});
+    }
+    let map = servers.as_object_mut().unwrap();
+    map.insert(
+        "asr-studio".into(),
+        serde_json::json!({
+            "command": python_path.display().to_string(),
+            "args": [server_path.display().to_string()],
+            "env": { "ASR_STUDIO_DIR": data_dir }
+        }),
+    );
+    if include_goodnotes {
+        map.insert(
+            "goodnotes".into(),
+            if client == "claude_code" {
+                serde_json::json!({ "type": "http", "url": "https://claude-mcp-api.ml.goodnotes.com/mcp" })
+            } else {
+                serde_json::json!({ "url": "https://claude-mcp-api.ml.goodnotes.com/mcp" })
+            },
+        );
+    }
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| format!("Lỗi định dạng JSON: {e}"))?;
+    std::fs::write(&target_path, format!("{formatted}\n"))
+        .map_err(|e| format!("Không ghi được file cấu hình: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn install_mcp_client(app: State<App>, client: String) -> Result<McpStatusView, String> {
+    let home = home_dir();
+    let mcp_dir = home.join("tools").join("asr-studio-mcp");
+    #[cfg(target_os = "windows")]
+    let python_path = mcp_dir.join(".venv").join("Scripts").join("python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let python_path = mcp_dir.join(".venv").join("bin").join("python");
+    let server_path = mcp_dir.join("server.py");
+    let data_dir = app.output_dir.display().to_string();
+
+    if client == "all" {
+        for c in ["antigravity", "claude_desktop", "claude_code", "codex"] {
+            install_one_mcp_client(&home, &python_path, &server_path, &data_dir, c)?;
+        }
+    } else {
+        install_one_mcp_client(&home, &python_path, &server_path, &data_dir, &client)?;
+    }
+    Ok(mcp_status(app))
+}
+
 /// Lets the page play this job's recording, and no other file.
 #[tauri::command]
 fn allow_job_audio(app: State<App>, id: u64) -> Result<String, String> {
@@ -1761,6 +2109,10 @@ fn main() {
             reset_meeting_template,
             export_note_excel,
             export_note_docx,
+            export_note_markdown,
+            export_goodnotes_pdf,
+            mcp_status,
+            install_mcp_client,
             allow_job_audio
         ])
         .run(tauri::generate_context!())

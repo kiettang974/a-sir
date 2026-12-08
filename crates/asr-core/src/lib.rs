@@ -60,6 +60,7 @@ pub mod diagram_render;
 pub mod docx;
 pub mod excel;
 pub mod glossary;
+pub mod goodnotes_pdf;
 mod jobs;
 pub mod models;
 pub mod output;
@@ -72,4 +73,4 @@ mod ve_font_metrics;
 pub mod voice_memos;
 pub mod workspace;
 
-pub use jobs::{Job, JobRunner, JobState, Paths, Queue, RecordingType, Rejected};
+pub use jobs::{is_text_import, Job, JobRunner, JobState, Paths, Queue, RecordingType, Rejected};

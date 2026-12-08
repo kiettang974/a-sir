@@ -15,6 +15,13 @@ use rune::{AppHandle, Pixels, Player, TextEdit, Waker};
 use crate::backend::{Backend, McpStatusView};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueKind {
+    #[default]
+    Audio,
+    Text,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum MainView {
     #[default]
     Records,
@@ -88,6 +95,7 @@ pub struct State {
     pub paused: bool,
     pub busy: bool,
     pub selected_group: Option<String>,
+    pub queue_kind: QueueKind,
     pub search_open: bool,
     pub search_edit: TextEdit,
     pub selected_job: Option<u64>,
@@ -178,6 +186,7 @@ impl State {
             paused,
             busy,
             selected_group: None,
+            queue_kind: QueueKind::Audio,
             search_open: false,
             search_edit: TextEdit::new(""),
             selected_job: None,
@@ -331,17 +340,6 @@ impl State {
             } else {
                 player.play();
             }
-        }
-    }
-
-    pub fn skip_audio(&mut self, id: u64, delta: f64) {
-        if !self.ensure_audio_player(id) {
-            return;
-        }
-        if let Some(ref player) = self.audio_player {
-            let max_t = player.duration().unwrap_or(f64::MAX);
-            let target = (player.time() + delta).clamp(0.0, max_t);
-            player.seek(target);
         }
     }
 

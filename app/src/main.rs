@@ -48,6 +48,11 @@ const SCENES: &[(&str, fn(&mut State))] = &[
         s.settings_tab = SettingsTab::Mcp;
         s.refresh_settings();
     }),
+    ("settings-minutes", |s| {
+        s.view = MainView::Settings;
+        s.settings_tab = SettingsTab::Minutes;
+        s.refresh_settings();
+    }),
 ];
 
 fn main() {

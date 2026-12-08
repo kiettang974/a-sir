@@ -20,28 +20,35 @@ use crate::backend::{
     note_value_to_meeting_rows, strip_html_tags,
 };
 use crate::icons::{Icon, ico};
-use crate::state::{MainView, RecordTab, SettingsTab, State};
+use crate::state::{MainView, QueueKind, RecordTab, SettingsTab, State};
 
 const ACCENT: Color = Color { r: 0.114, g: 0.306, b: 0.847, a: 1.0 }; // #1d4ed8
 const OK_GREEN: Color = Color { r: 0.082, g: 0.502, b: 0.239, a: 1.0 }; // #15803d
-const WARN_AMBER: Color = Color { r: 0.659, g: 0.298, b: 0.031, a: 1.0 }; // #a84c08
 const ERR_RED: Color = Color { r: 0.765, g: 0.125, b: 0.125, a: 1.0 }; // #c32020
 const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-const PAPER_LIGHT: Color = Color { r: 0.945, g: 0.961, b: 0.976, a: 1.0 }; // #f1f5f9
-const CARD_SELECTED_LIGHT: Color = Color { r: 0.961, g: 0.973, b: 1.0, a: 1.0 }; // #f5f8ff
+const PAPER_LIGHT: Color = Color { r: 0.910, g: 0.933, b: 0.961, a: 1.0 }; // #e8eef5
+const CARD_SELECTED_LIGHT: Color = Color { r: 0.937, g: 0.961, b: 1.0, a: 1.0 }; // #eff5ff
+const BORDER_STRONG: Color = Color { r: 0.580, g: 0.639, b: 0.722, a: 1.0 }; // #94a3b8
 const DIAGRAM_PAPER_LIGHT: Color = Color { r: 0.992, g: 0.984, b: 0.969, a: 1.0 }; // #fdfbf7
 
 fn asir_theme(dark: bool) -> tok::Theme {
     let mut t = tok::theme(dark);
     if !dark {
-        t.bg = Color { r: 0.980, g: 0.984, b: 0.992, a: 1.0 }; // #fafbfd (--sheet)
+        t.bg = Color { r: 0.973, g: 0.980, b: 0.988, a: 1.0 }; // #f8fafc (--sheet)
         t.card = WHITE; // #ffffff (--card)
-        t.card_border = Color { r: 0.886, g: 0.910, b: 0.941, a: 1.0 }; // #e2e8f0 (--rule)
+        t.card_border = Color { r: 0.745, g: 0.796, b: 0.855, a: 1.0 }; // #becbda (crisp border!)
         t.text = Color { r: 0.059, g: 0.090, b: 0.165, a: 1.0 }; // #0f172a (--ink)
         t.text_secondary = Color { r: 0.278, g: 0.333, b: 0.412, a: 1.0 }; // #475569 (--ink-soft)
-        t.hover = Color { r: 0.886, g: 0.910, b: 0.941, a: 1.0 }; // #e2e8f0 (--paper-hover)
+        t.hover = Color { r: 0.855, g: 0.890, b: 0.933, a: 1.0 }; // #dae3ee
     }
     t
+}
+
+fn is_text_job(job: &asr_core::Job) -> bool {
+    job.source
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
 }
 
 fn btn(
@@ -432,6 +439,72 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 .on_edit(|s: &mut State| &mut s.search_edit),
         );
 
+    let audio_count = s.jobs.iter().filter(|j| !is_text_job(j)).count();
+    let text_count = s.jobs.iter().filter(|j| is_text_job(j)).count();
+    let matches_kind = |j: &asr_core::Job| match s.queue_kind {
+        QueueKind::Audio => !is_text_job(j),
+        QueueKind::Text => is_text_job(j),
+    };
+
+    let kind_tabs = row()
+        .key("queue-kind-tabs")
+        .w_full()
+        .gap(space::S1)
+        .child(
+            row()
+                .key("qk-audio")
+                .role("tab")
+                .label("Ghi âm")
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .grow(1.0)
+                .h(30.0)
+                .px(space::S2)
+                .gap(space::S1)
+                .center()
+                .radius(radius::MD)
+                .fill(if s.queue_kind == QueueKind::Audio { ACCENT.alpha(0.12) } else { t.card })
+                .border(
+                    if s.queue_kind == QueueKind::Audio { 1.5 } else { 1.0 },
+                    if s.queue_kind == QueueKind::Audio { ACCENT } else { t.card_border },
+                )
+                .on_press(|s: &mut State| s.queue_kind = QueueKind::Audio)
+                .child(ico(Icon::Mic, 13.0, if s.queue_kind == QueueKind::Audio { ACCENT } else { t.text }))
+                .child(
+                    text(format!("Ghi âm ({audio_count})"))
+                        .font(type_::LABEL)
+                        .color(if s.queue_kind == QueueKind::Audio { ACCENT } else { t.text })
+                        .nowrap(),
+                ),
+        )
+        .child(
+            row()
+                .key("qk-text")
+                .role("tab")
+                .label("Văn bản")
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .grow(1.0)
+                .h(30.0)
+                .px(space::S2)
+                .gap(space::S1)
+                .center()
+                .radius(radius::MD)
+                .fill(if s.queue_kind == QueueKind::Text { ACCENT.alpha(0.12) } else { t.card })
+                .border(
+                    if s.queue_kind == QueueKind::Text { 1.5 } else { 1.0 },
+                    if s.queue_kind == QueueKind::Text { ACCENT } else { t.card_border },
+                )
+                .on_press(|s: &mut State| s.queue_kind = QueueKind::Text)
+                .child(ico(Icon::FileText, 13.0, if s.queue_kind == QueueKind::Text { ACCENT } else { t.text }))
+                .child(
+                    text(format!("Văn bản ({text_count})"))
+                        .font(type_::LABEL)
+                        .color(if s.queue_kind == QueueKind::Text { ACCENT } else { t.text })
+                        .nowrap(),
+                ),
+        );
+
     let build_job_card = |job: &asr_core::Job| -> El {
         let name = job_display_name(job);
         let id = job.id;
@@ -448,37 +521,28 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         let is_running = matches!(job.state, JobState::Running { .. });
         let is_failed = matches!(job.state, JobState::Failed { .. } | JobState::Cancelled);
 
-        let mut card = col()
-            .key(format!("job-card-{id}"))
-            .w_full()
-            .padding(space::S2)
-            .gap(space::S1)
-            .radius(radius::MD)
+        let checkbox = row()
+            .key(format!("job-chk-{id}"))
+            .role("checkbox")
+            .label(format!("Chọn {name} để ghép"))
+            .focusable(true)
             .cursor(Cursor::Pointer)
-            .fill(if selected || in_merge {
-                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
-            } else {
-                t.card
-            })
-            .border(1.0, if selected || in_merge { ACCENT } else { t.card_border })
+            .size(18.0, 18.0)
+            .center()
+            .radius(radius::SM)
+            .fill(if in_merge { ACCENT } else { t.card })
+            .border(1.5, if in_merge { ACCENT } else { BORDER_STRONG })
             .on_press(move |s: &mut State| {
-                if s.merge_mode {
-                    if let Some(pos) = s.merge_selection.iter().position(|x| *x == id) {
-                        s.merge_selection.remove(pos);
-                    } else if s.merge_selection.len() < 5 {
-                        s.merge_selection.push(id);
-                    }
-                } else {
-                    s.select_job(id);
+                if let Some(pos) = s.merge_selection.iter().position(|x| *x == id) {
+                    s.merge_selection.remove(pos);
+                } else if s.merge_selection.len() < 5 {
+                    s.merge_selection.push(id);
                 }
             })
             .child(
-                text(if in_merge { format!("✓ {name}") } else { name.clone() })
+                text(if in_merge { "✓" } else { "" })
                     .font(type_::LABEL)
-                    .color(t.text)
-                    .truncate()
-                    .w_full()
-                    .min_w(0.0),
+                    .color(WHITE),
             );
 
         let mut meta = row().w_full().items_center().gap(space::S1).child(
@@ -511,8 +575,43 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 s.selected_job = None;
             }
         }));
-        card = card.child(meta);
-        card
+
+        row()
+            .key(format!("job-card-{id}"))
+            .w_full()
+            .padding(space::S2)
+            .gap(space::S2)
+            .items_center()
+            .radius(radius::MD)
+            .fill(if selected || in_merge {
+                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+            } else {
+                t.card
+            })
+            .border(
+                if selected || in_merge { 1.5 } else { 1.0 },
+                if selected || in_merge { ACCENT } else { t.card_border },
+            )
+            .child(checkbox)
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(space::S1)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut State| {
+                        s.select_job(id);
+                    })
+                    .child(
+                        text(name)
+                            .font(type_::LABEL)
+                            .color(t.text)
+                            .truncate()
+                            .w_full()
+                            .min_w(0.0),
+                    )
+                    .child(meta),
+            )
     };
 
     let mut list = col().key("job-list").w_full().gap(space::S2);
@@ -523,6 +622,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .jobs
             .iter()
             .filter(|j| j.group.as_deref() == Some(g.as_str()))
+            .filter(|j| matches_kind(j))
             .filter(|j| query.is_empty() || job_display_name(j).to_lowercase().contains(&query))
             .collect();
         if !query.is_empty() && g_jobs.is_empty() && !g.to_lowercase().contains(&query) {
@@ -591,9 +691,9 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         list = list.child(g_block);
     }
 
-    // Ungrouped recordings
+    // Ungrouped items matching the selected tab (Audio vs Text)
     for job in &s.jobs {
-        if job.group.is_some() {
+        if job.group.is_some() || !matches_kind(job) {
             continue;
         }
         let name = job_display_name(job);
@@ -605,7 +705,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
 
     let mut side = col()
         .key("queue-sidebar")
-        .w(296.0)
+        .w(300.0)
         .h_full()
         .px(space::S3)
         .pb(space::S3)
@@ -613,7 +713,8 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         .gap(space::S2)
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
-        .child(header_actions);
+        .child(header_actions)
+        .child(kind_tabs);
 
     if s.search_open || !s.search_edit.text.is_empty() {
         side = side.child(search_box);
@@ -662,7 +763,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         );
     }
 
-    if s.merge_mode && s.merge_selection.len() >= 2 {
+    if s.merge_selection.len() >= 2 {
         let count = s.merge_selection.len();
         side = side.child(btn(
             "merge-run",
@@ -2085,10 +2186,13 @@ fn settings_pane(s: &State, t: tok::Theme) -> El {
         .key("settings-pane")
         .grow(1.0)
         .h_full()
-        .padding(space::S6)
+        .px(space::S6)
+        .pb(space::S6)
+        .pt(36.0)
         .gap(space::S3)
         .child(text("Cấu hình").font(type_::TITLE).color(t.text))
         .child(tabs)
+        .child(el().w_full().h(1.0).fill(t.card_border))
         .child(body.scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0))
 }
 
@@ -2322,26 +2426,110 @@ fn settings_minutes(s: &State, t: tok::Theme) -> El {
         .workspace
         .template_name(TemplateFormat::Docx)
         .unwrap_or_else(|| "Mặc định".into());
+    let mut columns = s.backend.workspace.active_template_columns();
+    if columns.is_empty() {
+        columns = vec![
+            "STT".into(),
+            "Chủ đề".into(),
+            "Nội dung thống nhất".into(),
+            "Ghi chú".into(),
+        ];
+    }
+
+    // Live template preview table (matches Tauri template preview)
+    let mut header_row = row()
+        .w_full()
+        .padding(space::S2)
+        .gap(space::S2)
+        .fill(if s.dark_mode { t.bg } else { PAPER_LIGHT })
+        .border(1.0, t.card_border);
+    let mut sample_row_1 = row()
+        .w_full()
+        .padding(space::S2)
+        .gap(space::S2)
+        .fill(t.card)
+        .border(1.0, t.card_border);
+    let mut sample_row_2 = row()
+        .w_full()
+        .padding(space::S2)
+        .gap(space::S2)
+        .fill(if s.dark_mode { t.card } else { Color { r: 0.973, g: 0.980, b: 0.988, a: 1.0 } })
+        .border(1.0, t.card_border);
+
+    let sample_vals_1 = ["1", "Kiến trúc Semantic Layer", "Thống nhất luồng Sources → DW → Semantic Layer → Analytics", "Slide 1"];
+    let sample_vals_2 = ["2", "Kế hoạch triển khai Q2", "Hoàn thiện tài liệu đặc tả & chốt đầu mối phụ trách", "Hạn: Thứ 6"];
+
+    for (i, col_name) in columns.iter().enumerate() {
+        let w_grow = if i == 0 { 0.35 } else if i == 2 { 1.6 } else { 1.0 };
+        header_row = header_row.child(
+            text(col_name.clone())
+                .font(type_::LABEL)
+                .color(t.text)
+                .grow(w_grow)
+                .min_w(0.0)
+                .truncate(),
+        );
+        sample_row_1 = sample_row_1.child(
+            text(sample_vals_1.get(i).copied().unwrap_or("Nội dung mẫu…").to_owned())
+                .font(type_::BODY)
+                .color(t.text_secondary)
+                .grow(w_grow)
+                .min_w(0.0)
+                .wrap(),
+        );
+        sample_row_2 = sample_row_2.child(
+            text(sample_vals_2.get(i).copied().unwrap_or("Nội dung mẫu…").to_owned())
+                .font(type_::BODY)
+                .color(t.text_secondary)
+                .grow(w_grow)
+                .min_w(0.0)
+                .wrap(),
+        );
+    }
+
+    let preview_card = col()
+        .w_full()
+        .padding(space::S3)
+        .gap(space::S2)
+        .radius(radius::MD)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .child(text("Xem trước cấu trúc bảng biên bản").font(type_::LABEL).color(ACCENT).grow(1.0))
+                .child(text(format!("{} cột đang áp dụng", columns.len())).font(type_::LABEL).color(t.text_secondary)),
+        )
+        .child(
+            col()
+                .w_full()
+                .radius(radius::SM)
+                .border(1.0, t.card_border)
+                .child(header_row)
+                .child(sample_row_1)
+                .child(sample_row_2),
+        );
 
     col()
         .w_full()
-        .gap(space::S2)
-        .child(tab_pill(
-            "tpl-toggle",
-            if enabled { "✓ Dùng mẫu riêng Excel/Word" } else { "○ Dùng mẫu mặc định" },
-            enabled,
-            t,
-            |s| {
-                let next = !s.backend.workspace.templates_enabled();
-                let _ = s.backend.workspace.set_templates_enabled(next);
-            },
-        ))
-        .child(text(format!("Mẫu Excel: {xlsx}")).font(type_::BODY).color(t.text))
-        .child(text(format!("Mẫu Word: {docx}")).font(type_::BODY).color(t.text))
+        .gap(space::S3)
         .child(
             row()
+                .w_full()
+                .items_center()
                 .gap(space::S2)
-                .child(btn("tpl-import", "Nhập file mẫu (.xlsx/.docx)", false, t, |_, tx| {
+                .child(tab_pill(
+                    "tpl-toggle",
+                    if enabled { "✓ Đang dùng mẫu riêng Excel/Word" } else { "○ Đang dùng mẫu mặc định" },
+                    enabled,
+                    t,
+                    |s| {
+                        let next = !s.backend.workspace.templates_enabled();
+                        let _ = s.backend.workspace.set_templates_enabled(next);
+                    },
+                ))
+                .child(ibtn("tpl-import", Icon::Plus, "Nhập file mẫu (.xlsx/.docx)", false, t, |_, tx| {
                     let opts = FileDialogOptions {
                         title: "Chọn file mẫu biên bản".into(),
                         filters: vec![("Mẫu".into(), vec!["xlsx".into(), "docx".into()])],
@@ -2364,6 +2552,34 @@ fn settings_minutes(s: &State, t: tok::Theme) -> El {
                     s.set_status("Đã khôi phục mẫu biên bản mặc định.", false);
                 })),
         )
+        .child(
+            row()
+                .w_full()
+                .gap(space::S2)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .padding(space::S3)
+                        .gap(space::S1)
+                        .radius(radius::MD)
+                        .fill(t.card)
+                        .border(1.0, t.card_border)
+                        .child(text("Mẫu Excel (.xlsx)").font(type_::LABEL).color(t.text_secondary))
+                        .child(text(xlsx).font(type_::BODY).color(t.text)),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .padding(space::S3)
+                        .gap(space::S1)
+                        .radius(radius::MD)
+                        .fill(t.card)
+                        .border(1.0, t.card_border)
+                        .child(text("Mẫu Word (.docx)").font(type_::LABEL).color(t.text_secondary))
+                        .child(text(docx).font(type_::BODY).color(t.text)),
+                ),
+        )
+        .child(preview_card)
 }
 
 fn settings_glossary(s: &State, t: tok::Theme) -> El {

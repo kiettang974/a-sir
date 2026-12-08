@@ -40,6 +40,13 @@ fn asir_theme(dark: bool) -> tok::Theme {
         t.text = Color { r: 0.059, g: 0.090, b: 0.165, a: 1.0 }; // #0f172a (--ink)
         t.text_secondary = Color { r: 0.278, g: 0.333, b: 0.412, a: 1.0 }; // #475569 (--ink-soft)
         t.hover = Color { r: 0.855, g: 0.890, b: 0.933, a: 1.0 }; // #dae3ee
+    } else {
+        t.bg = Color { r: 0.067, g: 0.086, b: 0.125, a: 1.0 }; // #111620
+        t.card = Color { r: 0.106, g: 0.133, b: 0.188, a: 1.0 }; // #1b2230
+        t.card_border = Color { r: 0.302, g: 0.365, b: 0.455, a: 1.0 }; // #4d5d74 (crisp dark border!)
+        t.text = Color { r: 0.945, g: 0.961, b: 0.976, a: 1.0 }; // #f1f5f9
+        t.text_secondary = Color { r: 0.643, g: 0.706, b: 0.788, a: 1.0 }; // #a4b4c9
+        t.hover = Color { r: 0.165, g: 0.208, b: 0.290, a: 1.0 }; // #2a354a
     }
     t
 }

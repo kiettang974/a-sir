@@ -6,6 +6,6 @@ edition = "2024"
 [dependencies]
 asr-core = { path = "../crates/asr-core" }
 resvg = "0.50"
-rune = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc", features = ["native-file-dialog"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -11,8 +11,8 @@ use asr_core::workspace::CleanupTarget;
 use asr_core::{JobState, RecordingType};
 use rune::tok::{self, radius, space, type_};
 use rune::{
-    ClipboardContent, Color, Cursor, Cx, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit,
-    Tx, col, el, row, text, text_input,
+    Align, ClipboardContent, Color, Cursor, Cx, El, FileDialogOptions, ScrollSpec, Side,
+    SurfaceFit, TextEdit, Tx, col, el, row, text, text_input,
 };
 
 use crate::backend::{
@@ -53,6 +53,41 @@ fn asir_theme(dark: bool) -> tok::Theme {
 
 fn is_text_job(job: &asr_core::Job) -> bool {
     job.model.as_deref() == Some("text-import")
+}
+
+const GROUP_COLORS: &[(&str, Color)] = &[
+    ("blue", Color { r: 0.141, g: 0.400, b: 0.804, a: 1.0 }),   // #2466cd
+    ("green", Color { r: 0.086, g: 0.514, b: 0.294, a: 1.0 }),  // #16834b
+    ("orange", Color { r: 0.714, g: 0.314, b: 0.082, a: 1.0 }), // #b65015
+    ("purple", Color { r: 0.533, g: 0.267, b: 0.824, a: 1.0 }), // #8844d2
+    ("red", Color { r: 0.784, g: 0.196, b: 0.196, a: 1.0 }),    // #c83232
+    ("yellow", Color { r: 0.588, g: 0.396, b: 0.000, a: 1.0 }), // #966500
+    ("gray", Color { r: 0.384, g: 0.455, b: 0.549, a: 1.0 }),   // #62748c
+];
+
+const GROUP_ICONS: &[(&str, Icon)] = &[
+    ("folder", Icon::Folder),
+    ("mic", Icon::Mic),
+    ("file", Icon::FileText),
+    ("table", Icon::Table),
+    ("diagram", Icon::Diagram),
+    ("summary", Icon::Summary),
+];
+
+fn resolve_group_color(key: &str) -> Color {
+    GROUP_COLORS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, c)| *c)
+        .unwrap_or(ACCENT)
+}
+
+fn resolve_group_icon(key: &str) -> Icon {
+    GROUP_ICONS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, i)| *i)
+        .unwrap_or(Icon::Folder)
 }
 
 fn btn(
@@ -223,6 +258,179 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
         shell = shell.child(status_bar(hint, false, false, t));
     } else if let Some(msg) = &s.status_msg {
         shell = shell.child(status_bar(msg, s.status_error, false, t));
+    }
+
+    // Floating anchored popover for job '...' menu (never shifts layout!)
+    if let Some(jid) = s.menu_job_id
+        && let Some(job) = s.jobs.iter().find(|j| j.id == jid)
+    {
+        let jname = job_display_name(job);
+        let in_g = job.group.is_some();
+        let mut pop = col()
+            .key(format!("job-pop-{jid}"))
+            .w(156.0)
+            .padding(space::S1)
+            .gap(2.0)
+            .radius(radius::MD)
+            .fill(t.card)
+            .border(1.0, BORDER_STRONG)
+            .anchored_fit(format!("more-{jid}"), Side::Bottom, Align::End, 4.0);
+        let menu_item = |key: String, icon: Icon, label: &'static str, danger: bool, f: Box<dyn Fn(&mut State, &mut Tx)>| {
+            let fg = if danger { ERR_RED } else { t.text };
+            row()
+                .key(key)
+                .role("menuitem")
+                .label(label)
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .w_full()
+                .h(28.0)
+                .px(space::S2)
+                .gap(space::S2)
+                .items_center()
+                .radius(radius::SM)
+                .hover(t.hover)
+                .on_press_tx(move |st, tx| f(st, tx))
+                .child(ico(icon, 14.0, fg))
+                .child(text(label).font(type_::LABEL).color(fg).nowrap())
+        };
+        pop = pop.child(menu_item(
+            format!("jp-ren-{jid}"),
+            Icon::Edit,
+            "Đổi tên",
+            false,
+            Box::new(move |st, tx| {
+                st.menu_job_id = None;
+                st.select_job(jid);
+                st.rename_edit = TextEdit::new(jname.clone());
+                st.rename_open = true;
+                tx.focus("rename-input", true);
+            }),
+        ));
+        if let Some(target_g) = s.groups.first().cloned() {
+            pop = pop.child(menu_item(
+                format!("jp-grp-{jid}"),
+                Icon::Folder,
+                if in_g { "Bỏ khỏi nhóm" } else { "Chuyển vào nhóm" },
+                false,
+                Box::new(move |st, _| {
+                    st.menu_job_id = None;
+                    let next = if in_g { None } else { Some(target_g.clone()) };
+                    let _ = st.backend.runner.set_job_group(jid, next);
+                    let jobs = st.backend.runner.jobs();
+                    st.sync_jobs(jobs);
+                }),
+            ));
+        }
+        pop = pop.child(el().w_full().h(1.0).fill(t.card_border));
+        pop = pop.child(menu_item(
+            format!("jp-del-{jid}"),
+            Icon::Trash,
+            "Xoá bản ghi",
+            true,
+            Box::new(move |st, _| {
+                st.menu_job_id = None;
+                st.backend.runner.remove(jid);
+                let jobs = st.backend.runner.jobs();
+                st.sync_jobs(jobs);
+            }),
+        ));
+        shell = shell.child(pop);
+    }
+
+    // Floating anchored popover for group '...' menu (color + icon + delete)
+    if let Some(ref gname) = s.menu_group {
+        let g = gname.clone();
+        let cur_style = s.group_styles.get(&g).cloned().unwrap_or_default();
+        let mut color_row = row().w_full().gap(space::S1).items_center();
+        for (ckey, cval) in GROUP_COLORS {
+            let g_c = g.clone();
+            let k_str = (*ckey).to_owned();
+            let active = cur_style.color == *ckey;
+            color_row = color_row.child(
+                el()
+                    .key(format!("gpop-c-{g}-{ckey}"))
+                    .role("button")
+                    .label(format!("Màu {ckey}"))
+                    .cursor(Cursor::Pointer)
+                    .size(18.0, 18.0)
+                    .radius(9.0)
+                    .fill(*cval)
+                    .border(if active { 2.0 } else { 1.0 }, if active { t.text } else { Color::TRANSPARENT })
+                    .on_press(move |st: &mut State| {
+                        st.set_group_style(&g_c, Some(k_str.clone()), None);
+                    }),
+            );
+        }
+        let mut icon_row = row().w_full().gap(space::S1).items_center();
+        for (ikey, ival) in GROUP_ICONS {
+            let g_i = g.clone();
+            let k_str = (*ikey).to_owned();
+            let active = cur_style.icon == *ikey;
+            let fg = if active { resolve_group_color(&cur_style.color) } else { t.text_secondary };
+            icon_row = icon_row.child(
+                row()
+                    .key(format!("gpop-i-{g}-{ikey}"))
+                    .role("button")
+                    .label(format!("Biểu tượng {ikey}"))
+                    .cursor(Cursor::Pointer)
+                    .size(24.0, 24.0)
+                    .center()
+                    .radius(radius::SM)
+                    .fill(if active { fg.alpha(0.14) } else { Color::TRANSPARENT })
+                    .border(1.0, if active { fg } else { t.card_border })
+                    .on_press(move |st: &mut State| {
+                        st.set_group_style(&g_i, None, Some(k_str.clone()));
+                    })
+                    .child(ico(*ival, 14.0, fg)),
+            );
+        }
+        let g_del = g.clone();
+        let pop = col()
+            .key(format!("grp-pop-{g}"))
+            .w(188.0)
+            .padding(space::S2)
+            .gap(space::S2)
+            .radius(radius::MD)
+            .fill(t.card)
+            .border(1.0, BORDER_STRONG)
+            .anchored_fit(format!("grp-more-{g}"), Side::Bottom, Align::End, 4.0)
+            .child(text("Màu & biểu tượng").font(type_::LABEL).color(t.text_secondary))
+            .child(color_row)
+            .child(icon_row)
+            .child(el().w_full().h(1.0).fill(t.card_border))
+            .child(
+                row()
+                    .key(format!("gpop-del-{g}"))
+                    .role("menuitem")
+                    .label("Xoá nhóm")
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .w_full()
+                    .h(28.0)
+                    .px(space::S2)
+                    .gap(space::S2)
+                    .items_center()
+                    .radius(radius::SM)
+                    .hover(t.hover)
+                    .on_press(move |st: &mut State| {
+                        st.menu_group = None;
+                        if let Err(e) = st.backend.runner.delete_group(&g_del) {
+                            st.set_status(e, true);
+                        } else {
+                            st.groups = st.backend.runner.groups();
+                            let jobs = st.backend.runner.jobs();
+                            st.sync_jobs(jobs);
+                            if st.selected_group.as_deref() == Some(g_del.as_str()) {
+                                st.selected_group = None;
+                            }
+                            st.set_status("Đã xoá nhóm.", false);
+                        }
+                    })
+                    .child(ico(Icon::Trash, 14.0, ERR_RED))
+                    .child(text("Xoá nhóm").font(type_::LABEL).color(ERR_RED).nowrap()),
+            );
+        shell = shell.child(pop);
     }
     shell.on_drop_files(|s: &mut State, files, _| {
         let skipped = s.backend.enqueue_paths(files.to_vec(), s.selected_group.clone());
@@ -686,7 +894,6 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .child(ico(Icon::More, 15.0, if menu_open { ACCENT } else { t.text_secondary }));
         right_actions = right_actions.child(more_btn);
 
-        let name_for_rename = name.clone();
         let mut card_body = col()
             .grow(1.0)
             .min_w(0.0)
@@ -717,7 +924,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             );
         }
 
-        let main_card = row()
+        row()
             .key(format!("job-card-{id}"))
             .w_full()
             .padding(space::S2)
@@ -750,51 +957,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             })
             .child(checkbox)
             .child(card_body)
-            .child(right_actions);
-
-        if menu_open {
-            let mut action_menu = row()
-                .key(format!("job-menu-{id}"))
-                .w_full()
-                .px(space::S2)
-                .py(space::S1)
-                .gap(space::S1)
-                .items_center()
-                .radius(radius::SM)
-                .fill(t.bg)
-                .border(1.0, t.card_border)
-                .child(btn(format!("jm-ren-{id}"), "Đổi tên", false, t, move |st: &mut State, _| {
-                    st.menu_job_id = None;
-                    st.select_job(id);
-                    st.rename_edit = TextEdit::new(name_for_rename.clone());
-                    st.rename_open = true;
-                }))
-                .child(btn(format!("jm-del-{id}"), "Xoá", false, t, move |st: &mut State, _| {
-                    st.menu_job_id = None;
-                    st.backend.runner.remove(id);
-                    let jobs = st.backend.runner.jobs();
-                    st.sync_jobs(jobs);
-                }));
-            if let Some(target_g) = s.groups.first().cloned() {
-                let in_g = job.group.is_some();
-                action_menu = action_menu.child(btn(
-                    format!("jm-grp-{id}"),
-                    if in_g { "Bỏ nhóm" } else { "Vào nhóm" },
-                    false,
-                    t,
-                    move |st: &mut State, _| {
-                        st.menu_job_id = None;
-                        let next = if in_g { None } else { Some(target_g.clone()) };
-                        let _ = st.backend.runner.set_job_group(id, next);
-                        let jobs = st.backend.runner.jobs();
-                        st.sync_jobs(jobs);
-                    },
-                ));
-            }
-            col().key(format!("job-wrap-{id}")).w_full().gap(space::S1).child(main_card).child(action_menu)
-        } else {
-            main_card
-        }
+            .child(right_actions)
     };
 
     let mut list = col().key("job-list").w_full().gap(space::S2);
@@ -811,11 +974,13 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         if !query.is_empty() && g_jobs.is_empty() && !g.to_lowercase().contains(&query) {
             continue;
         }
-        let g_del = g.clone();
         let g_tog = g.clone();
         let g_menu_key = g.clone();
         let g_menu_key2 = g.clone();
         let g_menu_open = s.menu_group.as_deref() == Some(g.as_str());
+        let g_style = s.group_styles.get(g.as_str()).cloned().unwrap_or_default();
+        let g_color = resolve_group_color(&g_style.color);
+        let g_icon = resolve_group_icon(&g_style.icon);
         let collapsed = s.collapsed_groups.contains(g.as_str());
         let is_selected_group = s.selected_group.as_deref() == Some(g.as_str());
         let mut g_block = col()
@@ -829,7 +994,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             } else {
                 t.bg
             })
-            .border(1.0, if is_selected_group { ACCENT } else { t.card_border })
+            .border(1.0, if is_selected_group { g_color } else { t.card_border })
             .child(
                 row()
                     .key(format!("grp-hdr-{g}"))
@@ -838,6 +1003,8 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                     .gap(space::S1)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut State| {
+                        s.menu_group = None;
+                        s.menu_job_id = None;
                         if s.collapsed_groups.contains(&g_tog) {
                             s.collapsed_groups.remove(&g_tog);
                         } else {
@@ -857,7 +1024,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                         14.0,
                         t.text_secondary,
                     ))
-                    .child(ico(Icon::Folder, 15.0, ACCENT))
+                    .child(ico(g_icon, 15.0, g_color))
                     .child(
                         text(format!("{g} ({})", g_jobs.len()))
                             .font(type_::LABEL)
@@ -889,33 +1056,6 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                             .child(ico(Icon::More, 15.0, if g_menu_open { ACCENT } else { t.text_secondary })),
                     ),
             );
-        if g_menu_open {
-            g_block = g_block.child(
-                row()
-                    .key(format!("grp-menu-{g}"))
-                    .w_full()
-                    .px(space::S2)
-                    .py(space::S1)
-                    .gap(space::S1)
-                    .radius(radius::SM)
-                    .fill(t.card)
-                    .border(1.0, t.card_border)
-                    .child(btn(format!("grp-del-go-{g}"), "Xoá nhóm", false, t, move |s, _| {
-                        s.menu_group = None;
-                        if let Err(e) = s.backend.runner.delete_group(&g_del) {
-                            s.set_status(e, true);
-                        } else {
-                            s.groups = s.backend.runner.groups();
-                            let jobs = s.backend.runner.jobs();
-                            s.sync_jobs(jobs);
-                            if s.selected_group.as_deref() == Some(g_del.as_str()) {
-                                s.selected_group = None;
-                            }
-                            s.set_status("Đã xoá nhóm.", false);
-                        }
-                    })),
-            );
-        }
         if !collapsed {
             for j in g_jobs {
                 g_block = g_block.child(build_job_card(j));
@@ -954,45 +1094,98 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
     }
 
     if s.new_group_open {
+        let mut color_row = row().w_full().gap(space::S1).items_center();
+        for (ckey, cval) in GROUP_COLORS {
+            let k_str = (*ckey).to_owned();
+            let active = s.new_group_color == *ckey;
+            color_row = color_row.child(
+                el()
+                    .key(format!("ng-c-{ckey}"))
+                    .role("button")
+                    .label(format!("Màu {ckey}"))
+                    .cursor(Cursor::Pointer)
+                    .size(18.0, 18.0)
+                    .radius(9.0)
+                    .fill(*cval)
+                    .border(if active { 2.0 } else { 1.0 }, if active { t.text } else { Color::TRANSPARENT })
+                    .on_press(move |st: &mut State| st.new_group_color = k_str.clone()),
+            );
+        }
+        let mut icon_row = row().w_full().gap(space::S1).items_center();
+        let preview_col = resolve_group_color(&s.new_group_color);
+        for (ikey, ival) in GROUP_ICONS {
+            let k_str = (*ikey).to_owned();
+            let active = s.new_group_icon == *ikey;
+            let fg = if active { preview_col } else { t.text_secondary };
+            icon_row = icon_row.child(
+                row()
+                    .key(format!("ng-i-{ikey}"))
+                    .role("button")
+                    .label(format!("Biểu tượng {ikey}"))
+                    .cursor(Cursor::Pointer)
+                    .size(26.0, 26.0)
+                    .center()
+                    .radius(radius::SM)
+                    .fill(if active { preview_col.alpha(0.14) } else { t.card })
+                    .border(1.0, if active { preview_col } else { t.card_border })
+                    .on_press(move |st: &mut State| st.new_group_icon = k_str.clone())
+                    .child(ico(*ival, 14.0, fg)),
+            );
+        }
+
         side = side.child(
-            row()
+            col()
+                .key("new-grp-card")
                 .w_full()
-                .gap(space::S1)
+                .padding(space::S2)
+                .gap(space::S2)
+                .radius(radius::MD)
+                .fill(t.card)
+                .border(1.0, t.card_border)
                 .child(
-                    el()
-                        .grow(1.0)
-                        .h(28.0)
-                        .px(space::S2)
-                        .radius(radius::SM)
-                        .fill(t.bg)
-                        .border(1.0, ACCENT)
-                        .center_y()
-                        
+                    row()
+                        .w_full()
+                        .gap(space::S1)
                         .child(
-                            text_input(&s.new_group_edit, type_::BODY)
-                                .key("new-grp-input")
-                                .w_full()
-                                .label("Tên nhóm")
-                                .placeholder("Tên nhóm mới…", t.text_secondary)
-                                .color(t.text)
-                                .on_edit(|s: &mut State| &mut s.new_group_edit),
-                        ),
-                )
-                .child(btn("new-grp-save", "Tạo", true, t, |s, _| {
-                    let name = s.new_group_edit.text.trim().to_owned();
-                    if !name.is_empty() {
-                        match s.backend.runner.create_group(&name) {
-                            Ok(created) => {
-                                s.groups = s.backend.runner.groups();
-                                s.selected_group = Some(created);
-                                s.new_group_edit = TextEdit::new("");
-                                s.new_group_open = false;
-                                s.set_status("Đã tạo nhóm mới.", false);
+                            el()
+                                .grow(1.0)
+                                .h(28.0)
+                                .px(space::S2)
+                                .radius(radius::SM)
+                                .fill(t.bg)
+                                .border(1.0, ACCENT)
+                                .center_y()
+                                .child(
+                                    text_input(&s.new_group_edit, type_::BODY)
+                                        .key("new-grp-input")
+                                        .w_full()
+                                        .label("Tên nhóm")
+                                        .placeholder("Tên nhóm mới…", t.text_secondary)
+                                        .color(t.text)
+                                        .on_edit(|s: &mut State| &mut s.new_group_edit),
+                                ),
+                        )
+                        .child(btn("new-grp-save", "Tạo", true, t, |s, _| {
+                            let name = s.new_group_edit.text.trim().to_owned();
+                            if !name.is_empty() {
+                                match s.backend.runner.create_group(&name) {
+                                    Ok(created) => {
+                                        let c = s.new_group_color.clone();
+                                        let i = s.new_group_icon.clone();
+                                        s.set_group_style(&created, Some(c), Some(i));
+                                        s.groups = s.backend.runner.groups();
+                                        s.selected_group = Some(created);
+                                        s.new_group_edit = TextEdit::new("");
+                                        s.new_group_open = false;
+                                        s.set_status("Đã tạo nhóm mới.", false);
+                                    }
+                                    Err(e) => s.set_status(e, true),
+                                }
                             }
-                            Err(e) => s.set_status(e, true),
-                        }
-                    }
-                })),
+                        })),
+                )
+                .child(color_row)
+                .child(icon_row),
         );
     }
 

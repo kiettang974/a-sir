@@ -12,8 +12,24 @@ use asr_core::voice_memos::Recording;
 use asr_core::workspace::StorageStats;
 use asr_core::{Job, RecordingType};
 use rune::{AppHandle, Pixels, Player, TextEdit, Waker};
+use serde::{Deserialize, Serialize};
 
 use crate::backend::{Backend, McpStatusView};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GroupStyle {
+    pub color: String,
+    pub icon: String,
+}
+
+impl Default for GroupStyle {
+    fn default() -> Self {
+        Self {
+            color: "blue".into(),
+            icon: "folder".into(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum QueueKind {
@@ -108,6 +124,9 @@ pub struct State {
     pub rename_edit: TextEdit,
     pub new_group_open: bool,
     pub new_group_edit: TextEdit,
+    pub new_group_color: String,
+    pub new_group_icon: String,
+    pub group_styles: BTreeMap<String, GroupStyle>,
 
     // Loaded data for selected job
     pub transcript_text: String,
@@ -176,6 +195,7 @@ impl State {
         let key_hints = backend.workspace.key_hints().unwrap_or_default();
         let glossary = backend.workspace.glossary();
         let mcp_status = backend.mcp_status();
+        let group_styles = load_group_styles(&backend.data_dir);
         let has_audio_jobs = jobs
             .iter()
             .any(|j| j.model.as_deref() != Some("text-import"));
@@ -212,6 +232,9 @@ impl State {
             rename_edit: TextEdit::new(""),
             new_group_open: false,
             new_group_edit: TextEdit::new(""),
+            new_group_color: "blue".into(),
+            new_group_icon: "folder".into(),
+            group_styles,
             transcript_text: String::new(),
             transcript_lines: Vec::new(),
             ai_clean_text: String::new(),
@@ -259,6 +282,20 @@ impl State {
             s.select_job(id);
         }
         s
+    }
+
+    pub fn set_group_style(&mut self, group: &str, color: Option<String>, icon: Option<String>) {
+        let entry = self
+            .group_styles
+            .entry(group.to_owned())
+            .or_default();
+        if let Some(c) = color {
+            entry.color = c;
+        }
+        if let Some(i) = icon {
+            entry.icon = i;
+        }
+        save_group_styles(&self.backend.data_dir, &self.group_styles);
     }
 
     pub fn set_status(&mut self, msg: impl Into<String>, error: bool) {
@@ -529,6 +566,21 @@ impl State {
             Ok(list) => self.memos = list,
             Err(e) => self.memos_error = Some(format!("{e:?}")),
         }
+    }
+}
+
+fn load_group_styles(data_dir: &std::path::Path) -> BTreeMap<String, GroupStyle> {
+    let path = data_dir.join("group-styles.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_group_styles(data_dir: &std::path::Path, styles: &BTreeMap<String, GroupStyle>) {
+    let path = data_dir.join("group-styles.json");
+    if let Ok(json) = serde_json::to_string_pretty(styles) {
+        let _ = std::fs::write(path, json);
     }
 }
 

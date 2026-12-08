@@ -266,6 +266,23 @@ impl State {
         self.status_error = error;
     }
 
+    pub fn sync_jobs(&mut self, jobs: Vec<Job>) {
+        self.jobs = jobs;
+        self.merge_selection
+            .retain(|id| self.jobs.iter().any(|j| j.id == *id));
+        if let Some(sel) = self.selected_job
+            && !self.jobs.iter().any(|j| j.id == sel)
+        {
+            self.selected_job = None;
+            self.transcript_text.clear();
+            self.transcript_lines.clear();
+            self.ai_clean_text.clear();
+            self.note_json = None;
+            self.diagram_json = None;
+            self.diagram_pixels = None;
+        }
+    }
+
     pub fn select_job(&mut self, id: u64) {
         self.selected_job = Some(id);
         self.view = MainView::Records;

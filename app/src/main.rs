@@ -72,11 +72,11 @@ fn main() {
         {
             handle.update(move |s, _| {
                 let prev_selected = s.selected_job;
-                s.jobs = jobs;
+                s.sync_jobs(jobs);
                 s.groups = groups;
                 s.paused = paused;
                 s.busy = busy;
-                if prev_selected.is_some() {
+                if prev_selected.is_some() && s.selected_job.is_some() {
                     s.reload_selected();
                 }
             });

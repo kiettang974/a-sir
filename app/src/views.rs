@@ -377,7 +377,16 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
 
 fn queue_sidebar(s: &State, t: tok::Theme) -> El {
     let query = s.search_edit.text.trim().to_lowercase();
-    let header_actions = row()
+    let can_merge = s.merge_selection.len() >= 2;
+    let has_selection = !s.merge_selection.is_empty();
+    let has_removable = s.jobs.iter().any(|j| !matches!(j.state, JobState::Running { .. }));
+    let can_pause_queue = s.busy
+        || (s.paused
+            && s.jobs
+                .iter()
+                .any(|j| matches!(j.state, JobState::Queued | JobState::Running { .. })));
+
+    let mut header_actions = row()
         .w_full()
         .items_center()
         .gap(space::S1)
@@ -385,42 +394,105 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         .child(icon_only_btn(
             "queue-new-grp-ico",
             if s.new_group_open { Icon::Close } else { Icon::FolderPlus },
-            "Tạo nhóm",
+            if s.new_group_open { "Đóng tạo nhóm" } else { "Tạo nhóm mới" },
             s.new_group_open,
             t,
             |s, _| {
                 s.new_group_open = !s.new_group_open;
             },
-        ))
-        .child(icon_only_btn(
-            "queue-merge-toggle",
-            Icon::Merge,
-            "Ghép bản ghi",
-            s.merge_mode,
-            t,
-            |s, _| {
-                s.merge_mode = !s.merge_mode;
-                if !s.merge_mode {
+        ));
+
+    if has_selection {
+        header_actions = header_actions
+            .child(icon_only_btn(
+                "queue-delete-selected",
+                Icon::Trash,
+                "Xoá các bản ghi đã tích chọn",
+                false,
+                t,
+                |s, _| {
+                    let ids: Vec<u64> = s
+                        .merge_selection
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            s.jobs
+                                .iter()
+                                .find(|j| j.id == *id)
+                                .is_some_and(|j| !matches!(j.state, JobState::Running { .. }))
+                        })
+                        .collect();
+                    let count = ids.len();
+                    for id in ids {
+                        s.backend.runner.remove(id);
+                    }
                     s.merge_selection.clear();
-                }
-            },
-        ))
-        .child(icon_only_btn(
+                    let jobs = s.backend.runner.jobs();
+                    s.sync_jobs(jobs);
+                    s.set_status(format!("Đã xoá {count} bản ghi đã chọn."), false);
+                },
+            ))
+            .child(icon_only_btn(
+                "queue-merge-run",
+                Icon::Merge,
+                if can_merge {
+                    "Ghép các bản ghi đã chọn"
+                } else {
+                    "Tích chọn ít nhất 2 bản ghi để ghép"
+                },
+                can_merge,
+                t,
+                |s, _| {
+                    if s.merge_selection.len() < 2 {
+                        s.set_status("Tích chọn ít nhất 2 bản ghi để ghép.", true);
+                        return;
+                    }
+                    let ids = s.merge_selection.clone();
+                    let count = ids.len();
+                    let backend = s.backend.clone();
+                    let handle = s.handle.clone();
+                    s.working_msg = Some(format!("Đang ghép {count} bản ghi…"));
+                    s.merge_selection.clear();
+                    std::thread::spawn(move || {
+                        let res = backend.runner.merge_sources(ids);
+                        if let Some(h) = handle {
+                            h.update(move |s, _| {
+                                s.working_msg = None;
+                                let jobs = s.backend.runner.jobs();
+                                s.sync_jobs(jobs);
+                                match res {
+                                    Ok(new_id) => {
+                                        s.set_status(format!("Đã tạo bản ghi ghép #{new_id}."), false);
+                                    }
+                                    Err(e) => s.set_status(format!("Ghép thất bại: {e}"), true),
+                                }
+                            });
+                        }
+                    });
+                },
+            ));
+    } else if has_removable {
+        header_actions = header_actions.child(icon_only_btn(
             "queue-clear",
             Icon::Trash,
-            "Dọn danh sách",
+            "Dọn danh sách bản ghi",
             false,
             t,
             |s, _| {
                 s.backend.runner.clear_removable();
-                s.jobs = s.backend.runner.jobs();
-                s.set_status("Đã dọn các mục có thể xoá.", false);
+                s.merge_selection.clear();
+                let jobs = s.backend.runner.jobs();
+                s.sync_jobs(jobs);
+                s.set_status("Đã dọn các bản ghi có thể xoá.", false);
             },
-        ))
-        .child(icon_only_btn(
+        ));
+    }
+
+    if can_pause_queue {
+        header_actions = header_actions.child(icon_only_btn(
             "queue-pause",
             if s.paused { Icon::Play } else { Icon::Pause },
-            if s.paused { "Tiếp tục" } else { "Tạm dừng" },
+            if s.paused { "Tiếp tục hàng chờ" } else { "Tạm dừng hàng chờ" },
             false,
             t,
             |s, _| {
@@ -428,6 +500,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 s.paused = s.backend.runner.is_paused();
             },
         ));
+    }
 
     let search_box = row()
         .key("queue-search-wrap")
@@ -585,10 +658,8 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             t,
             move |s, _| {
                 s.backend.runner.remove(id);
-                s.jobs = s.backend.runner.jobs();
-                if s.selected_job == Some(id) {
-                    s.selected_job = None;
-                }
+                let jobs = s.backend.runner.jobs();
+                s.sync_jobs(jobs);
             },
         ));
 
@@ -802,37 +873,6 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                     }
                 })),
         );
-    }
-
-    if s.merge_selection.len() >= 2 {
-        let count = s.merge_selection.len();
-        side = side.child(btn(
-            "merge-run",
-            format!("Ghép {count} bản ghi"),
-            true,
-            t,
-            |s, _| {
-                let ids = s.merge_selection.clone();
-                let backend = s.backend.clone();
-                let handle = s.handle.clone();
-                s.working_msg = Some("Đang ghép audio…".into());
-                s.merge_mode = false;
-                s.merge_selection.clear();
-                std::thread::spawn(move || {
-                    let res = backend.runner.merge_sources(ids);
-                    if let Some(h) = handle {
-                        h.update(move |s, _| {
-                            s.working_msg = None;
-                            s.jobs = s.backend.runner.jobs();
-                            match res {
-                                Ok(new_id) => s.set_status(format!("Đã tạo bản ghi ghép #{new_id}."), false),
-                                Err(e) => s.set_status(format!("Ghép thất bại: {e}"), true),
-                            }
-                        });
-                    }
-                });
-            },
-        ));
     }
 
     side.child(

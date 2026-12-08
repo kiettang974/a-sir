@@ -45,10 +45,7 @@ fn asir_theme(dark: bool) -> tok::Theme {
 }
 
 fn is_text_job(job: &asr_core::Job) -> bool {
-    job.source
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
+    job.model.as_deref() == Some("text-import")
 }
 
 fn btn(

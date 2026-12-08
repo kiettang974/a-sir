@@ -174,12 +174,9 @@ impl State {
         let key_hints = backend.workspace.key_hints().unwrap_or_default();
         let glossary = backend.workspace.glossary();
         let mcp_status = backend.mcp_status();
-        let has_audio_jobs = jobs.iter().any(|j| {
-            !j.source
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
-        });
+        let has_audio_jobs = jobs
+            .iter()
+            .any(|j| j.model.as_deref() != Some("text-import"));
         let queue_kind = if has_audio_jobs || jobs.is_empty() {
             QueueKind::Audio
         } else {

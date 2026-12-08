@@ -38,6 +38,7 @@ const SCENES: &[(&str, fn(&mut State))] = &[
     ("diagram", |s| {
         s.view = MainView::Records;
         s.record_tab = RecordTab::Diagram;
+        s.rebuild_diagram_pixels();
     }),
     ("context", |s| {
         s.view = MainView::Records;

@@ -664,6 +664,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         ));
 
         let mut card_body = col()
+            .key(format!("job-body-{id}"))
             .grow(1.0)
             .min_w(0.0)
             .gap(space::S1)
@@ -750,6 +751,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .border(1.0, if is_selected_group { ACCENT } else { t.card_border })
             .child(
                 row()
+                    .key(format!("grp-hdr-{g}"))
                     .w_full()
                     .items_center()
                     .gap(space::S1)
@@ -905,7 +907,12 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         .child(el().w(1.0).h(16.0).fill(t.card_border))
         .child(itab_pill("rt-clean", Icon::Sync, "Bản làm sạch", s.record_tab == RecordTab::AiClean, t, |s| s.record_tab = RecordTab::AiClean))
         .child(itab_pill("rt-note", Icon::Table, "Biên bản", s.record_tab == RecordTab::Note, t, |s| s.record_tab = RecordTab::Note))
-        .child(itab_pill("rt-diag", Icon::Diagram, "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| s.record_tab = RecordTab::Diagram));
+        .child(itab_pill("rt-diag", Icon::Diagram, "Sơ đồ", s.record_tab == RecordTab::Diagram, t, |s| {
+            s.record_tab = RecordTab::Diagram;
+            if s.diagram_pixels.is_none() {
+                s.rebuild_diagram_pixels();
+            }
+        }));
 
     let body = match s.record_tab {
         RecordTab::Transcript => transcript_tab(s, id, t),

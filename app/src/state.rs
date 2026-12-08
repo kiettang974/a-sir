@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use asr_core::ai::{AiSettings, Provider};
 use asr_core::context::MeetingContext;
@@ -101,7 +102,6 @@ pub struct State {
     pub search_edit: TextEdit,
     pub selected_job: Option<u64>,
     pub merge_selection: Vec<u64>,
-    pub merge_mode: bool,
     pub rename_open: bool,
     pub rename_edit: TextEdit,
     pub new_group_open: bool,
@@ -207,7 +207,6 @@ impl State {
             search_edit: TextEdit::new(""),
             selected_job: None,
             merge_selection: Vec::new(),
-            merge_mode: false,
             rename_open: false,
             rename_edit: TextEdit::new(""),
             new_group_open: false,
@@ -330,7 +329,11 @@ impl State {
                 self.diagram_json = None;
             }
         }
-        self.rebuild_diagram_pixels();
+        if self.record_tab == RecordTab::Diagram {
+            self.rebuild_diagram_pixels();
+        } else {
+            self.diagram_pixels = None;
+        }
     }
 
     pub fn ensure_audio_player(&mut self, id: u64) -> bool {
@@ -528,6 +531,18 @@ impl State {
     }
 }
 
+static SYSTEM_FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+
+fn system_fontdb() -> Arc<resvg::usvg::fontdb::Database> {
+    SYSTEM_FONTS
+        .get_or_init(|| {
+            let mut db = resvg::usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        })
+        .clone()
+}
+
 fn rasterize_svg_with_system_fonts(svg: &str, max_dim: u32) -> Option<(u32, u32, Vec<u8>)> {
     // diagram_render.rs sizes boxes for the narrow Patrick Hand font; scale down slightly
     // for system sans-serif fallback so text stays comfortably inside every box.
@@ -536,7 +551,7 @@ fn rasterize_svg_with_system_fonts(svg: &str, max_dim: u32) -> Option<(u32, u32,
         .replace("font-size=\"14.5\"", "font-size=\"12.0\"");
     let mut opt = resvg::usvg::Options::default();
     opt.font_family = "Helvetica Neue".into();
-    opt.fontdb_mut().load_system_fonts();
+    opt.fontdb = system_fontdb();
     let tree = resvg::usvg::Tree::from_str(&adjusted, &opt).ok()?;
     let size = tree.size();
     let (sw, sh) = (size.width().max(1.0), size.height().max(1.0));

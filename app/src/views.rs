@@ -1566,14 +1566,24 @@ fn transcript_tab(s: &State, id: u64, t: tok::Theme) -> El {
 }
 
 fn ai_clean_tab(s: &State, id: u64, t: tok::Theme) -> El {
+    let edits: Vec<&serde_json::Value> = s
+        .ai_clean_meta
+        .as_ref()
+        .and_then(|m| m.get("edits"))
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().collect())
+        .unwrap_or_default();
+    let edit_count = edits.len();
+
     let bar = row()
         .gap(space::S2)
-        .child(btn("ai-clean-run", "Làm sạch bằng AI", true, t, move |s, _| {
+        .items_center()
+        .child(ibtn("ai-clean-run", Icon::Sync, "Làm sạch bằng AI", true, t, move |s, _| {
             let backend = s.backend.clone();
             let handle = s.handle.clone();
             s.working_msg = Some("Đang gửi AI làm sạch bản chép…".into());
             std::thread::spawn(move || {
-                let res = (|| -> Result<String, String> {
+                let res = (|| -> Result<(String, serde_json::Value), String> {
                     let tr = backend.runner.transcript(id)?;
                     let raw = tr.text()?;
                     let (ctx_notes, ctx_atts) = backend
@@ -1586,16 +1596,19 @@ fn ai_clean_tab(s: &State, id: u64, t: tok::Theme) -> El {
                         .workspace
                         .propose_ai_clean(provider, &raw, &ctx_notes, &ctx_atts)
                         .map_err(|e| e.to_string())?;
+                    let meta = serde_json::to_value(&proposal).unwrap_or_default();
                     tr.write_ai_cleaned(&proposal.cleaned_text)?;
-                    tr.save_ai_clean_meta(&serde_json::to_value(&proposal).unwrap_or_default())?;
-                    Ok(proposal.cleaned_text)
+                    tr.save_ai_clean_meta(&meta)?;
+                    Ok((proposal.cleaned_text, meta))
                 })();
                 if let Some(h) = handle {
                     h.update(move |s, _| {
                         s.working_msg = None;
                         match res {
-                            Ok(cleaned) => {
+                            Ok((cleaned, meta)) => {
                                 s.ai_clean_text = cleaned;
+                                s.ai_clean_meta = Some(meta);
+                                s.ai_clean_view_full = false;
                                 s.set_status("Đã làm sạch bản chép bằng AI.", false);
                             }
                             Err(e) => s.set_status(format!("Làm sạch AI lỗi: {e}"), true),
@@ -1604,21 +1617,164 @@ fn ai_clean_tab(s: &State, id: u64, t: tok::Theme) -> El {
                 }
             });
         }))
-        .child(btn("ai-clean-copy", "Chép bản sạch", false, t, |s, tx| {
+        .child(ibtn("ai-clean-copy", Icon::Copy, "Chép bản sạch", false, t, |s, tx| {
             tx.copy(s.ai_clean_text.clone());
             s.set_status("Đã sao chép bản làm sạch AI.", false);
-        }));
+        }))
+        .child(tab_pill(
+            "ac-mode-diff",
+            "Đoạn sửa",
+            !s.ai_clean_view_full,
+            t,
+            |s| s.ai_clean_view_full = false,
+        ))
+        .child(tab_pill(
+            "ac-mode-full",
+            "Toàn văn",
+            s.ai_clean_view_full,
+            t,
+            |s| s.ai_clean_view_full = true,
+        ));
 
-    let body = col().w_full().padding(space::S2).child(
-        text(if s.ai_clean_text.is_empty() {
-            "Chưa có bản làm sạch AI. Bấm 'Làm sạch bằng AI' để tạo.".to_owned()
+    let mut body = col().w_full().padding(space::S2).gap(space::S2);
+    if s.ai_clean_text.is_empty() && edits.is_empty() {
+        body = body.child(
+            text("Chưa có bản làm sạch AI. Bấm 'Làm sạch bằng AI' để rà soát và sửa lỗi chính tả, thuật ngữ.")
+                .font(type_::BODY)
+                .color(t.text_secondary)
+                .wrap(),
+        );
+    } else if !s.ai_clean_view_full && !edits.is_empty() {
+        let provider_label = s
+            .ai_clean_meta
+            .as_ref()
+            .and_then(|m| m.get("providerName").or_else(|| m.get("provider")))
+            .and_then(|v| v.as_str())
+            .unwrap_or("AI");
+        body = body
+            .child(
+                text(format!("Bản làm sạch đã lưu ({edit_count} đoạn sửa)"))
+                    .font(type_::TITLE)
+                    .color(t.text),
+            )
+            .child(
+                text(format!("Nguồn xử lý: {provider_label}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        for (idx, edit) in edits.iter().enumerate() {
+            let time_raw = edit.get("time").and_then(|v| v.as_str()).unwrap_or("");
+            let display_time = time_raw.strip_prefix("00:").unwrap_or(time_raw).to_owned();
+            let reason = edit.get("reason").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            let orig = edit.get("original").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            let sugg = edit
+                .get("suggested")
+                .and_then(|v| v.as_str())
+                .filter(|x| !x.is_empty())
+                .unwrap_or("(đã loại bỏ)")
+                .to_owned();
+            let secs = parse_timestamp_seconds(time_raw);
+            let has_time = !display_time.is_empty();
+
+            let mut head = row().w_full().items_center().gap(space::S2);
+            if has_time {
+                head = head.child(
+                    row()
+                        .key(format!("ac-time-{idx}"))
+                        .role("button")
+                        .label(format!("Nghe lại {display_time}"))
+                        .cursor(Cursor::Pointer)
+                        .h(24.0)
+                        .px(space::S2)
+                        .gap(space::S1)
+                        .center()
+                        .radius(radius::SM)
+                        .fill(if s.dark_mode { t.bg } else { PAPER_LIGHT })
+                        .hover(ACCENT.alpha(0.16))
+                        .on_press(move |s: &mut State| s.play_audio_at(id, secs))
+                        .child(ico(Icon::PlaySm, 11.0, ACCENT))
+                        .child(text(display_time).font(type_::LABEL).color(ACCENT).nowrap()),
+                );
+            }
+            if !reason.is_empty() {
+                head = head.child(
+                    text(reason)
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .grow(1.0)
+                        .wrap(),
+                );
+            }
+
+            let mut old_box = col()
+                .w_full()
+                .padding(space::S2)
+                .radius(radius::SM)
+                .fill(ERR_RED.alpha(if s.dark_mode { 0.16 } else { 0.08 }))
+                .child(text(orig).font(type_::BODY).color(ERR_RED).wrap());
+            if has_time {
+                old_box = old_box
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut State| s.play_audio_at(id, secs));
+            }
+
+            let new_box = col()
+                .w_full()
+                .padding(space::S2)
+                .radius(radius::SM)
+                .fill(OK_GREEN.alpha(if s.dark_mode { 0.16 } else { 0.09 }))
+                .child(text(sugg).font(type_::BODY).color(OK_GREEN).wrap());
+
+            body = body.child(
+                col()
+                    .key(format!("ac-edit-{idx}"))
+                    .w_full()
+                    .padding(space::S2)
+                    .gap(space::S1)
+                    .radius(radius::MD)
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .child(head)
+                    .child(old_box)
+                    .child(new_box),
+            );
+        }
+    } else {
+        let lines = asr_core::transcript::lines(&s.ai_clean_text);
+        if lines.is_empty() {
+            body = body.child(text(s.ai_clean_text.clone()).font(type_::BODY).color(t.text).wrap());
         } else {
-            s.ai_clean_text.clone()
-        })
-        .font(type_::BODY)
-        .color(t.text)
-        .wrap(),
-    );
+            for (idx, line) in lines.iter().enumerate() {
+                let display_time = line.start.strip_prefix("00:").unwrap_or(&line.start).to_owned();
+                let secs = parse_timestamp_seconds(&line.start);
+                body = body.child(
+                    row()
+                        .key(format!("ac-line-{idx}"))
+                        .w_full()
+                        .padding(space::S1)
+                        .gap(space::S3)
+                        .child(if !display_time.is_empty() {
+                            row()
+                                .cursor(Cursor::Pointer)
+                                .w(72.0)
+                                .h(26.0)
+                                .px(space::S1)
+                                .gap(space::S1)
+                                .center()
+                                .radius(radius::SM)
+                                .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
+                                .on_press(move |s: &mut State| s.play_audio_at(id, secs))
+                                .child(ico(Icon::PlaySm, 11.0, ACCENT))
+                                .child(text(display_time).font(type_::LABEL).color(ACCENT).nowrap())
+                        } else {
+                            el().w(72.0)
+                        })
+                        .child(text(line.text.clone()).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0).wrap()),
+                );
+            }
+        }
+    }
+
     col()
         .w_full()
         .h_full()

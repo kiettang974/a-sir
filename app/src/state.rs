@@ -132,6 +132,8 @@ pub struct State {
     pub transcript_text: String,
     pub transcript_lines: Vec<TranscriptLine>,
     pub ai_clean_text: String,
+    pub ai_clean_meta: Option<serde_json::Value>,
+    pub ai_clean_view_full: bool,
     pub note_json: Option<serde_json::Value>,
     pub diagram_json: Option<serde_json::Value>,
     pub diagram_pixels: Option<Pixels>,
@@ -238,6 +240,8 @@ impl State {
             transcript_text: String::new(),
             transcript_lines: Vec::new(),
             ai_clean_text: String::new(),
+            ai_clean_meta: None,
+            ai_clean_view_full: false,
             note_json: None,
             diagram_json: None,
             diagram_pixels: None,
@@ -356,6 +360,7 @@ impl State {
                     self.audio_path = Some(src);
                 }
                 self.ai_clean_text = tr.read_ai_cleaned().ok().flatten().unwrap_or_default();
+                self.ai_clean_meta = tr.load_ai_clean_meta();
                 self.note_json = tr.note().ok().flatten();
                 self.diagram_json = tr.diagram().ok().flatten();
             }
@@ -363,6 +368,7 @@ impl State {
                 self.transcript_text.clear();
                 self.transcript_lines.clear();
                 self.ai_clean_text.clear();
+                self.ai_clean_meta = None;
                 self.note_json = None;
                 self.diagram_json = None;
             }
@@ -584,12 +590,15 @@ fn save_group_styles(data_dir: &std::path::Path, styles: &BTreeMap<String, Group
     }
 }
 
+const PATRICK_HAND_TTF: &[u8] = include_bytes!("../assets/PatrickHand-Regular.ttf");
+
 static SYSTEM_FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
 
 fn system_fontdb() -> Arc<resvg::usvg::fontdb::Database> {
     SYSTEM_FONTS
         .get_or_init(|| {
             let mut db = resvg::usvg::fontdb::Database::new();
+            db.load_font_data(PATRICK_HAND_TTF.to_vec());
             db.load_system_fonts();
             Arc::new(db)
         })
@@ -597,15 +606,10 @@ fn system_fontdb() -> Arc<resvg::usvg::fontdb::Database> {
 }
 
 fn rasterize_svg_with_system_fonts(svg: &str, max_dim: u32) -> Option<(u32, u32, Vec<u8>)> {
-    // diagram_render.rs sizes boxes for the narrow Patrick Hand font; scale down slightly
-    // for system sans-serif fallback so text stays comfortably inside every box.
-    let adjusted = svg
-        .replace("font-size=\"16.5\"", "font-size=\"13.2\"")
-        .replace("font-size=\"14.5\"", "font-size=\"12.0\"");
     let mut opt = resvg::usvg::Options::default();
-    opt.font_family = "Helvetica Neue".into();
+    opt.font_family = "Patrick Hand".into();
     opt.fontdb = system_fontdb();
-    let tree = resvg::usvg::Tree::from_str(&adjusted, &opt).ok()?;
+    let tree = resvg::usvg::Tree::from_str(svg, &opt).ok()?;
     let size = tree.size();
     let (sw, sh) = (size.width().max(1.0), size.height().max(1.0));
     let scale = (max_dim as f32 / sw.max(sh)).min(2.0);

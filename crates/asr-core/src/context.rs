@@ -71,6 +71,10 @@ impl ContextStore {
         self.job_dir(job_id).join("files")
     }
 
+    pub fn attachment_path(&self, job_id: u64, stored_file: &str) -> PathBuf {
+        self.files_dir(job_id).join(stored_file)
+    }
+
     pub fn load(&self, job_id: u64) -> MeetingContext {
         let mut ctx: MeetingContext = fs::read(self.meta_path(job_id))
             .ok()

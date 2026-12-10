@@ -4,3 +4,14 @@ resolver = "3"
 
 [profile.release]
 lto = "thin"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc" }

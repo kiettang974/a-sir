@@ -184,10 +184,10 @@ fn glossary_lines(terms: &[Term]) -> String {
 const COMPACT_TS_THRESHOLD_CHARS: usize = 12_000;
 /// Ultra-long meetings (> ~2 hours) switch to 2-stage Map-Reduce summarization so context limits
 /// and lost-in-the-middle degradation never drop decisions or truncate output.
-const SUMMARY_MAP_REDUCE_CHARS: usize = 80_000;
-const SUMMARY_MAP_CHUNK_CHARS: usize = 50_000;
+const SUMMARY_MAP_REDUCE_CHARS: usize = 140_000;
+const SUMMARY_MAP_CHUNK_CHARS: usize = 80_000;
 const SUMMARY_MAP_OVERLAP_LINES: usize = 10;
-const SUMMARY_MAP_MAX_CONCURRENT: usize = 3;
+const SUMMARY_MAP_MAX_CONCURRENT: usize = 5;
 
 fn compact_transcript_for_summary(raw: &str) -> String {
     if raw.len() < COMPACT_TS_THRESHOLD_CHARS {

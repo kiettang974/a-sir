@@ -1596,25 +1596,98 @@ fn discover_external_outputs(
 pub fn is_text_import(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md"))
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md" | "srt" | "vtt"))
+}
+
+fn parse_subtitle_ts_ms(raw: &str) -> Option<u64> {
+    let cleaned = raw.trim().replace(',', ".");
+    let (hms, ms_str) = match cleaned.split_once('.') {
+        Some((a, b)) => (a, b),
+        None => (cleaned.as_str(), "0"),
+    };
+    let parts: Vec<u64> = hms.split(':').filter_map(|p| p.trim().parse::<u64>().ok()).collect();
+    let secs = match parts.as_slice() {
+        [h, m, s] => h * 3600 + m * 60 + s,
+        [m, s] => m * 60 + s,
+        _ => return None,
+    };
+    let ms_digits: String = ms_str.chars().take(3).collect();
+    let ms = match ms_digits.len() {
+        0 => 0,
+        1 => ms_digits.parse::<u64>().unwrap_or(0) * 100,
+        2 => ms_digits.parse::<u64>().unwrap_or(0) * 10,
+        _ => ms_digits.parse::<u64>().unwrap_or(0),
+    };
+    Some(secs * 1000 + ms)
 }
 
 fn text_to_segments(raw: &str) -> Vec<Segment> {
+    // 1. Detect SRT / WebVTT cues (`HH:MM:SS,mmm --> HH:MM:SS,mmm` or `MM:SS.mmm --> MM:SS.mmm`)
+    let mut sub_segments = Vec::new();
+    let lines_vec: Vec<&str> = raw.lines().collect();
+    let mut i = 0;
+    while i < lines_vec.len() {
+        let trimmed = lines_vec[i].trim();
+        if let Some((left, right)) = trimmed.split_once("-->")
+            && !trimmed.starts_with('[')
+            && let (Some(start_ms), Some(end_ms)) = (
+                parse_subtitle_ts_ms(left),
+                parse_subtitle_ts_ms(right.split_whitespace().next().unwrap_or(right)),
+            )
+        {
+            i += 1;
+            let mut body_parts = Vec::new();
+            while i < lines_vec.len() {
+                let l = lines_vec[i].trim();
+                if l.is_empty() {
+                    break;
+                }
+                if l.contains("-->") {
+                    break;
+                }
+                body_parts.push(l);
+                i += 1;
+            }
+            let text = body_parts.join(" ").trim().to_owned();
+            if !text.is_empty() {
+                sub_segments.push(Segment {
+                    start_ms,
+                    end_ms: end_ms.max(start_ms + 500),
+                    text,
+                });
+            }
+            continue;
+        }
+        i += 1;
+    }
+    if !sub_segments.is_empty() {
+        return sub_segments;
+    }
+
+    // 2. Plain text / Markdown / `[HH:MM:SS --> HH:MM:SS] text` lines
     let mut segments = Vec::new();
     let mut cursor_ms: u64 = 0;
     for line in raw.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || trimmed == "WEBVTT" {
             continue;
         }
-        let (_, body) = crate::transcript::split_line(trimmed);
+        let (ts, body) = crate::transcript::split_line(trimmed);
         let clean = body.trim();
         if clean.is_empty() {
             continue;
         }
-        let start_ms = cursor_ms;
-        let end_ms = start_ms + 5_000;
-        cursor_ms = end_ms;
+        let (start_ms, end_ms) = if let Some((s_str, e_str)) = ts
+            && let (Some(s), Some(e)) = (parse_subtitle_ts_ms(s_str), parse_subtitle_ts_ms(e_str))
+        {
+            cursor_ms = e.max(s + 500);
+            (s, cursor_ms)
+        } else {
+            let s = cursor_ms;
+            let e = s + 5_000;
+            cursor_ms = e;
+            (s, e)
+        };
         segments.push(Segment {
             start_ms,
             end_ms,

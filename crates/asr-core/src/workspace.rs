@@ -274,13 +274,13 @@ impl Workspace {
             .and_then(|e| e.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        if ext != "md" && ext != "markdown" {
-            return Err("chỉ hỗ trợ file Markdown (.md)".into());
+        if ext != "md" && ext != "markdown" && ext != "txt" {
+            return Err("chỉ hỗ trợ file Markdown (.md) hoặc văn bản (.txt)".into());
         }
         let content =
-            fs::read_to_string(path).map_err(|e| format!("không đọc được file .md: {e}"))?;
+            fs::read_to_string(path).map_err(|e| format!("không đọc được file hồ sơ: {e}"))?;
         if content.trim().is_empty() {
-            return Err("file .md đang trống".into());
+            return Err("file hồ sơ đang trống".into());
         }
         let source_file = path
             .file_name()
@@ -344,7 +344,9 @@ impl Workspace {
                 order.push(p);
             }
         }
-        let client = order.into_iter().find_map(|p| self.client(p, None).ok())?;
+        let Some(client) = order.into_iter().find_map(|p| self.client(p, None).ok()) else {
+            return None;
+        };
         let snippet: String = content.chars().take(3000).collect();
         let system = "Bạn đặt tên ngắn gọn tiếng Việt cho một profile hướng dẫn tóm tắt cuộc họp.\nTrả lời ĐÚNG 2 dòng, không giải thích thêm:\nNAME: <tên profile ngắn 2-5 từ>\nDESC: <mô tả 1 câu ngắn dưới 18 từ>";
         let reply = client.quick_text(system, &snippet, 120).ok()?;

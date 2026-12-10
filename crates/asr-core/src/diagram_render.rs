@@ -1949,7 +1949,11 @@ fn append_uncertainty_footer_card(
 /// One-shot entry point for the UI. Both rich specs and legacy process diagrams are rendered by
 /// the same native VE renderer so their typography, colors, and exports stay consistent.
 pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, String> {
-    if !diagram.ve_elements.is_empty() {
+    let has_scene_ve = diagram
+        .ve_elements
+        .iter()
+        .any(|e| e.get("t").and_then(|v| v.as_str()) != Some("note"));
+    if has_scene_ve {
         let icons = crate::ve_engine::builtin_icons();
         let augmented = append_uncertainty_footer_card(diagram, &diagram.ve_elements, icons);
         let export_els = augmented.as_deref().unwrap_or(&diagram.ve_elements);
@@ -1971,7 +1975,12 @@ pub fn render_diagram(diagram: &ProcessDiagram) -> Result<RenderedDiagram, Strin
         });
     }
     let layout = layout_diagram(diagram)?;
-    let spec = legacy_layout_to_ve_spec(&layout);
+    let mut spec = legacy_layout_to_ve_spec(&layout);
+    for e in &diagram.ve_elements {
+        if e.get("t").and_then(|v| v.as_str()) == Some("note") {
+            spec.push(e.clone());
+        }
+    }
     let icons = crate::ve_engine::builtin_icons();
     let out = crate::ve_engine::render_spec_elements(&spec, icons)?;
     let dark_svg = crate::ve_engine::render_spec_elements_with_theme(

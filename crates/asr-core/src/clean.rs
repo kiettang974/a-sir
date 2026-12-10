@@ -267,9 +267,9 @@ fn ai_clean_schema() -> Value {
     })
 }
 
-const AI_CLEAN_CHUNK_LINES: usize = 60;
+const AI_CLEAN_CHUNK_LINES: usize = 140;
 const AI_CLEAN_CONTEXT_OVERLAP: usize = 5;
-const AI_CLEAN_MAX_CONCURRENT: usize = 3;
+const AI_CLEAN_MAX_CONCURRENT: usize = 6;
 
 fn glossary_block(terms: &[Term]) -> String {
     let lines: Vec<String> = terms

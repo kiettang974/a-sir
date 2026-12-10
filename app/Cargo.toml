@@ -1,18 +1,11 @@
 [package]
 name = "asr-studio"
-version = "0.9.8"
+version = "0.10.0-rune"
 edition = "2024"
-
-[build-dependencies]
-tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 asr-core = { path = "../crates/asr-core" }
+resvg = "0.50"
+rune = { git = "https://github.com/anomalyco/rune", rev = "c0f5ef8ba45924a50f2245c40e6510c3df73adfc", features = ["native-file-dialog"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "=2.12.7", features = ["protocol-asset", "custom-protocol"] }
-tauri-plugin-clipboard-manager = "=2.5.0"
-tauri-plugin-dialog = "=2.8.4"
-tauri-plugin-opener = "=2.7.3"
-tauri-plugin-process = "2.4.0"
-tauri-plugin-updater = "2.14.1"

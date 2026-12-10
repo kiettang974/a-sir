@@ -168,9 +168,14 @@ impl Pcm16File {
 
 /// Streams any supported audio/video file directly into a 16 kHz mono PCM16 file on disk
 /// with bounded RAM usage (~a few MB regardless of recording length).
+/// Falls back automatically through:
+///   0. Symphonia native audio-track selection
+///   1. OS built-in converter (macOS `/usr/bin/afconvert`)
+///   2. External `ffmpeg` (auto-discovered in PATH / Homebrew)
 pub fn decode_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, String> {
-    decode_native_to_pcm16(source, dest)
-        .or_else(|error| decode_with_afconvert_to_pcm16(source, dest).ok_or(error))
+    decode_native_to_pcm16(source, dest).or_else(|error| {
+        decode_with_fallback_to_pcm16(source, dest).ok_or(error)
+    })
 }
 
 /// Decodes two to five source files to a single 16 kHz mono PCM WAV, preserving their order.
@@ -252,25 +257,131 @@ pub fn merge_to_wav(sources: &[PathBuf], dest: &Path) -> Result<Vec<u64>, String
     Ok(durations_ms)
 }
 
-fn decode_with_afconvert_to_pcm16(source: &Path, dest: &Path) -> Option<Pcm16File> {
-    if !cfg!(target_os = "macos") {
-        return None;
+fn find_ffmpeg_binary() -> Option<PathBuf> {
+    let candidates: &[&str] = if cfg!(target_os = "windows") {
+        &["ffmpeg.exe", "ffmpeg"]
+    } else {
+        &[
+            "/opt/homebrew/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+            "/usr/bin/ffmpeg",
+            "ffmpeg",
+        ]
+    };
+    for cand in candidates {
+        let p = Path::new(cand);
+        if p.is_absolute() {
+            if p.is_file() {
+                return Some(p.to_path_buf());
+            }
+        } else if Command::new(cand)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            return Some(PathBuf::from(cand));
+        }
     }
+    None
+}
+
+/// Layer 1 (OS built-in) + Layer 2 (external ffmpeg) auto-conversion to 16 kHz mono PCM WAV.
+fn convert_fallback_to_wav(source: &Path, wav_dest: &Path) -> bool {
+    // Layer 1: macOS CoreAudio built-in converter (`/usr/bin/afconvert`)
+    if cfg!(target_os = "macos") {
+        let afconvert = if Path::new("/usr/bin/afconvert").is_file() {
+            "/usr/bin/afconvert"
+        } else {
+            "afconvert"
+        };
+        let ok = Command::new(afconvert)
+            .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
+            .arg(source)
+            .arg(wav_dest)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok && wav_dest.metadata().is_ok_and(|m| m.len() > 44) {
+            return true;
+        }
+        let _ = std::fs::remove_file(wav_dest);
+    }
+
+    // Layer 2: External ffmpeg fallback (handles .webm, .mkv, Opus, .amr, .wma, etc.)
+    if let Some(ffmpeg) = find_ffmpeg_binary() {
+        let ok = Command::new(ffmpeg)
+            .args(["-y", "-v", "error", "-i"])
+            .arg(source)
+            .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav"])
+            .arg(wav_dest)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok && wav_dest.metadata().is_ok_and(|m| m.len() > 44) {
+            return true;
+        }
+        let _ = std::fs::remove_file(wav_dest);
+    }
+
+    false
+}
+
+fn decode_with_fallback_to_pcm16(source: &Path, dest: &Path) -> Option<Pcm16File> {
     let dir = tempfile::tempdir().ok()?;
     let wav = dir.path().join("converted.wav");
-    let converted = Command::new("afconvert")
-        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
-        .arg(source)
-        .arg(&wav)
-        .stderr(Stdio::null())
-        .status()
-        .ok()?
-        .success();
-    if converted {
+    if convert_fallback_to_wav(source, &wav) {
         decode_native_to_pcm16(&wav, dest).ok()
     } else {
         None
     }
+}
+
+/// Layer 0: Pick an actual decodable audio track instead of blindly taking track #0
+/// (which on .mp4/.mov files is often the H.264/HEVC video track).
+fn select_audio_track(
+    format: &dyn symphonia::core::formats::FormatReader,
+) -> Result<(symphonia::core::formats::Track, Box<dyn symphonia::core::codecs::Decoder>), String> {
+    let unsupported = |e: SymphoniaError| format!("không đọc được định dạng này: {e}");
+    let codecs = symphonia::default::get_codecs();
+    let opts = DecoderOptions::default();
+
+    // First pass: tracks that explicitly declare an audio sample rate.
+    let mut last_err: Option<String> = None;
+    for tr in format.tracks() {
+        if tr.codec_params.codec == symphonia::core::codecs::CODEC_TYPE_NULL {
+            continue;
+        }
+        if tr.codec_params.sample_rate.is_some() {
+            match codecs.make(&tr.codec_params, &opts) {
+                Ok(dec) => return Ok((tr.clone(), dec)),
+                Err(e) => last_err = Some(unsupported(e)),
+            }
+        }
+    }
+
+    // Second pass: any track with a supported decoder (even if sample_rate wasn't probed upfront).
+    for tr in format.tracks() {
+        if tr.codec_params.codec == symphonia::core::codecs::CODEC_TYPE_NULL {
+            continue;
+        }
+        if let Ok(dec) = codecs.make(&tr.codec_params, &opts) {
+            return Ok((tr.clone(), dec));
+        }
+    }
+
+    if let Some(err) = last_err {
+        return Err(err);
+    }
+    let tr = format
+        .default_track()
+        .ok_or_else(|| "file không có luồng âm thanh".to_owned())?
+        .clone();
+    let dec = codecs.make(&tr.codec_params, &opts).map_err(unsupported)?;
+    Ok((tr, dec))
 }
 
 /// Online 1-pass tracker for silence-end positions (>= 0.5 s below -35 dB) during PCM16 write.
@@ -377,13 +488,7 @@ fn decode_native_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, Strin
         )
         .map_err(unsupported)?
         .format;
-    let track = format
-        .default_track()
-        .ok_or("file không có luồng âm thanh")?
-        .clone();
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(unsupported)?;
+    let (track, mut decoder) = select_audio_track(format.as_ref())?;
 
     let out_file = File::create(dest).map_err(|e| format!("không tạo được bộ đệm audio: {e}"))?;
     let mut writer = BufWriter::with_capacity(128 * 1024, out_file);
@@ -518,26 +623,13 @@ fn decode_native_to_pcm16(source: &Path, dest: &Path) -> Result<Pcm16File, Strin
 }
 
 pub fn decode(path: &Path) -> Result<Vec<f32>, String> {
-    decode_native(path).or_else(|error| decode_with_afconvert(path).ok_or(error))
+    decode_native(path).or_else(|error| decode_with_fallback(path).ok_or(error))
 }
 
-/// Voice Memos can store codecs Symphonia won't read inside QuickTime files, and macOS
-/// always ships a converter that does.
-fn decode_with_afconvert(path: &Path) -> Option<Vec<f32>> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
+fn decode_with_fallback(path: &Path) -> Option<Vec<f32>> {
     let dir = tempfile::tempdir().ok()?;
     let wav = dir.path().join("converted.wav");
-    let converted = Command::new("afconvert")
-        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
-        .arg(path)
-        .arg(&wav)
-        .stderr(Stdio::null())
-        .status()
-        .ok()?
-        .success();
-    if converted {
+    if convert_fallback_to_wav(path, &wav) {
         decode_native(&wav).ok()
     } else {
         None
@@ -561,13 +653,7 @@ fn decode_native(path: &Path) -> Result<Vec<f32>, String> {
         )
         .map_err(unsupported)?
         .format;
-    let track = format
-        .default_track()
-        .ok_or("file không có luồng âm thanh")?
-        .clone();
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(unsupported)?;
+    let (track, mut decoder) = select_audio_track(format.as_ref())?;
 
     let mut rate = track.codec_params.sample_rate.unwrap_or(0) as usize;
     let mut mono = Vec::new();

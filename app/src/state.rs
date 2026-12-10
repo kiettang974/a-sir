@@ -2,19 +2,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
 
 use asr_core::ai::{AiSettings, Provider};
 use asr_core::context::MeetingContext;
+use asr_core::diagram_examples::DiagramExample;
 use asr_core::glossary::Term;
+use asr_core::models::DiscoveredModel;
 use asr_core::transcript::Line as TranscriptLine;
 use asr_core::voice_memos::Recording;
-use asr_core::workspace::StorageStats;
+use asr_core::workspace::{ProfilesConfig, StorageStats, UpdateInfo};
 use asr_core::{Job, RecordingType};
 use rune::{AppHandle, Pixels, Player, TextEdit, Waker};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::{Backend, McpStatusView};
+use crate::diagram_ui::DiagramHitbox;
+use crate::features::{
+    ActivityInsights, Bookmark, ChatMessage, LocalLlmConfig, NoteOutputMode, ProjectTask, SearchHit,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GroupStyle {
@@ -39,11 +44,14 @@ pub enum QueueKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[allow(dead_code)]
 pub enum MainView {
     #[default]
     Records,
     LiveRecording,
     VoiceMemos,
+    Search,
+    Tasks,
     Settings,
 }
 
@@ -54,6 +62,7 @@ pub enum RecordTab {
     AiClean,
     Note,
     Diagram,
+    Chat,
     Context,
 }
 
@@ -66,6 +75,13 @@ pub enum SettingsTab {
     Glossary,
     Mcp,
     Storage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BtnFeedback {
+    Busy(String),
+    Success(String),
+    Error(String),
 }
 
 #[derive(Clone)]
@@ -131,13 +147,61 @@ pub struct State {
     // Loaded data for selected job
     pub transcript_text: String,
     pub transcript_lines: Vec<TranscriptLine>,
+    pub tr_editing_line: Option<usize>,
+    pub tr_line_edit: TextEdit,
+    #[allow(dead_code)]
+    pub speaker_editing_line: Option<usize>,
+    #[allow(dead_code)]
+    pub speaker_name_edit: TextEdit,
+    pub bookmarks: BTreeMap<u64, Vec<Bookmark>>,
+    pub fts_query_edit: TextEdit,
+    pub fts_hits: Vec<SearchHit>,
     pub ai_clean_text: String,
     pub ai_clean_meta: Option<serde_json::Value>,
     pub ai_clean_view_full: bool,
+    pub ai_clean_editing_idx: Option<usize>,
+    pub ai_clean_line_edit: TextEdit,
+    pub ai_clean_provider: Option<Provider>,
+    pub ai_clean_prov_open: bool,
     pub note_json: Option<serde_json::Value>,
+    pub note_provider: Option<Provider>,
+    pub note_prov_open: bool,
+    pub note_profile_id: Option<String>,
+    pub note_prof_open: bool,
+    pub note_output_mode: NoteOutputMode,
+    pub note_mode_open: bool,
+    pub note_output_lang: String,
+    pub note_lang_open: bool,
+    pub note_use_context: bool,
+    pub chat_messages: BTreeMap<u64, Vec<ChatMessage>>,
+    pub chat_action_queue: Vec<(u64, crate::features::ChatAppAction)>,
+    pub chat_input_edit: TextEdit,
     pub diagram_json: Option<serde_json::Value>,
+    pub diagram_initial: Option<serde_json::Value>,
+    pub diagram_variants: BTreeMap<String, serde_json::Value>,
+    pub diagram_strategy: String,
+    pub diagram_uncertainty_mode: String,
+    pub diagram_source: String,
+    pub diagram_stale: bool,
     pub diagram_pixels: Option<Pixels>,
+    pub diagram_svg_size: (f32, f32),
+    pub diagram_hitboxes: Vec<DiagramHitbox>,
     pub diagram_zoom: f32,
+    pub diagram_strategy_open: bool,
+    pub diagram_strategy_search: TextEdit,
+    pub diagram_uncertainty_open: bool,
+    pub diagram_fullscreen: bool,
+    pub diagram_dark: bool,
+    pub diagram_focus_node: Option<String>,
+    pub diagram_editing_node: Option<(String, String)>,
+    pub diagram_note_pos: Option<(f32, f32)>,
+    pub diagram_note_edit: TextEdit,
+    pub diagram_drag_note: Option<(String, String, f64, f64)>,
+    pub diagram_drag_preview: Option<(f32, f32, String)>,
+    pub diagram_pan_scroll: (f32, f32),
+    pub diagram_panning: Option<(f32, f32)>,
+    pub diagram_strategy_previews: BTreeMap<&'static str, Pixels>,
+    pub diagram_uncertainty_previews: BTreeMap<&'static str, Pixels>,
     pub context: MeetingContext,
     pub context_notes_edit: TextEdit,
 
@@ -150,29 +214,70 @@ pub struct State {
 
     // Inline note editor
     pub note_editing: bool,
+    pub note_open_evidence: Option<usize>,
     pub note_summary_edit: TextEdit,
     pub note_discussion_edit: TextEdit,
     pub note_rows_edit: Vec<(TextEdit, TextEdit, TextEdit)>,
+    pub note_actions_edit: Vec<TextEdit>,
+    pub note_pending_edit: Vec<(TextEdit, TextEdit)>,
 
     // Theme & visual previews
     pub dark_mode: bool,
     pub goodnotes_previews: Vec<(&'static str, &'static str, &'static str, Pixels)>,
+    pub ram_gb: u64,
+
+    // Drag-drop, onboarding & guided tour
+    pub file_drop_hover: bool,
+    pub onboarding_open: bool,
+    pub tour_open: bool,
+    pub tour_step: usize,
 
     // Live recording & Voice Memos
     pub live_active: bool,
     pub live_type: RecordingType,
     pub live_preview: String,
+    pub live_started_at: Option<std::time::Instant>,
+    pub live_memo_edit: TextEdit,
+    pub live_memos: Vec<(String, String)>,
     pub memos: Vec<Recording>,
+    pub memo_selection: BTreeSet<usize>,
     pub memos_error: Option<String>,
+
+    // Project Tasks & Insights
+    pub project_tasks: Vec<ProjectTask>,
+    pub activity_insights: ActivityInsights,
+    pub tasks_filter_group: Option<String>,
+    pub tasks_show_done: bool,
+
+    // Local LLM (OpenAI-compatible)
+    pub local_llm: LocalLlmConfig,
+    pub local_llm_url_edit: TextEdit,
+    pub local_llm_model_edit: TextEdit,
+    pub local_llm_key_edit: TextEdit,
 
     // Settings state
     pub ai_settings: AiSettings,
     pub key_hints: BTreeMap<Provider, String>,
     pub key_provider: Provider,
     pub api_key_edit: TextEdit,
+    pub ai_models_list: BTreeMap<Provider, Vec<String>>,
     pub glossary: Vec<Term>,
     pub glossary_correct_edit: TextEdit,
     pub glossary_heard_edit: TextEdit,
+    pub glossary_note_edit: TextEdit,
+    pub summary_profiles: ProfilesConfig,
+    pub diagram_examples: Vec<DiagramExample>,
+    #[allow(dead_code)]
+    pub example_domain_editing: Option<String>,
+    #[allow(dead_code)]
+    pub example_domain_edit: TextEdit,
+    pub hf_query_edit: TextEdit,
+    pub hf_results: Vec<DiscoveredModel>,
+    pub custom_model_open: bool,
+    pub custom_model_id_edit: TextEdit,
+    pub custom_model_name_edit: TextEdit,
+    pub custom_model_url_edit: TextEdit,
+    pub update_info: Option<UpdateInfo>,
     pub mcp_status: McpStatusView,
     pub storage_stats: Option<StorageStats>,
     pub model_download_pct: Option<(String, u8)>,
@@ -183,8 +288,12 @@ pub struct State {
     pub diagram_export_open: bool,
     pub hover_hint: Option<&'static str>,
     pub working_msg: Option<String>,
+    pub working_started: Option<std::time::Instant>,
+    pub working_est_secs: u64,
     pub status_msg: Option<String>,
     pub status_error: bool,
+    pub btn_states: BTreeMap<String, (u64, BtnFeedback)>,
+    pub btn_seq: u64,
 }
 
 impl State {
@@ -196,8 +305,15 @@ impl State {
         let ai_settings = backend.workspace.ai_settings();
         let key_hints = backend.workspace.key_hints().unwrap_or_default();
         let glossary = backend.workspace.glossary();
+        let summary_profiles = backend.workspace.summary_profiles();
+        let diagram_examples = backend.workspace.diagram_examples();
         let mcp_status = backend.mcp_status();
         let group_styles = load_group_styles(&backend.data_dir);
+        let (diagram_zoom, diagram_dark) = load_diagram_view(&backend.data_dir);
+        let bookmarks = crate::features::load_bookmarks(&backend.data_dir);
+        let local_llm = crate::features::load_local_llm(&backend.data_dir);
+        let (project_tasks, activity_insights) =
+            crate::features::collect_tasks_and_insights(&backend, &jobs, &bookmarks);
         let has_audio_jobs = jobs
             .iter()
             .any(|j| j.model.as_deref() != Some("text-import"));
@@ -211,6 +327,9 @@ impl State {
             .find(|j| matches!(j.state, asr_core::JobState::Done { .. }))
             .map(|j| j.id);
 
+        let onboarding_flag = backend.data_dir.join("onboarding-done.flag");
+        let onboarding_open = !onboarding_flag.exists() && (!backend.models.are_ready() || key_hints.is_empty());
+        let ram_gb = crate::backend::detect_ram_gb();
         let mut s = Self {
             backend,
             handle: None,
@@ -239,13 +358,59 @@ impl State {
             group_styles,
             transcript_text: String::new(),
             transcript_lines: Vec::new(),
+            tr_editing_line: None,
+            tr_line_edit: TextEdit::new(""),
+            speaker_editing_line: None,
+            speaker_name_edit: TextEdit::new(""),
+            bookmarks,
+            fts_query_edit: TextEdit::new(""),
+            fts_hits: Vec::new(),
             ai_clean_text: String::new(),
             ai_clean_meta: None,
             ai_clean_view_full: false,
+            ai_clean_editing_idx: None,
+            ai_clean_line_edit: TextEdit::new(""),
+            ai_clean_provider: None,
+            ai_clean_prov_open: false,
             note_json: None,
+            note_provider: None,
+            note_prov_open: false,
+            note_profile_id: None,
+            note_prof_open: false,
+            note_output_mode: NoteOutputMode::Meeting,
+            note_mode_open: false,
+            note_output_lang: "vi".into(),
+            note_lang_open: false,
+            note_use_context: true,
+            chat_messages: BTreeMap::new(),
+            chat_action_queue: Vec::new(),
+            chat_input_edit: TextEdit::new(""),
             diagram_json: None,
+            diagram_initial: None,
+            diagram_variants: BTreeMap::new(),
+            diagram_strategy: "auto".into(),
+            diagram_uncertainty_mode: "off".into(),
+            diagram_source: "raw".into(),
+            diagram_stale: false,
             diagram_pixels: None,
-            diagram_zoom: 1.0,
+            diagram_svg_size: (1.0, 1.0),
+            diagram_hitboxes: Vec::new(),
+            diagram_zoom,
+            diagram_strategy_open: false,
+            diagram_strategy_search: TextEdit::new(""),
+            diagram_uncertainty_open: false,
+            diagram_fullscreen: false,
+            diagram_dark,
+            diagram_focus_node: None,
+            diagram_editing_node: None,
+            diagram_note_pos: None,
+            diagram_note_edit: TextEdit::new(""),
+            diagram_drag_note: None,
+            diagram_drag_preview: None,
+            diagram_pan_scroll: (0.0, 0.0),
+            diagram_panning: None,
+            diagram_strategy_previews: crate::diagram_ui::build_strategy_previews(),
+            diagram_uncertainty_previews: crate::diagram_ui::build_uncertainty_previews(),
             context: MeetingContext::default(),
             context_notes_edit: TextEdit::new(""),
             waker: None,
@@ -254,23 +419,56 @@ impl State {
             audio_path: None,
             audio_rate: 1.0,
             note_editing: false,
+            note_open_evidence: None,
             note_summary_edit: TextEdit::new(""),
             note_discussion_edit: TextEdit::new(""),
             note_rows_edit: Vec::new(),
+            note_actions_edit: Vec::new(),
+            note_pending_edit: Vec::new(),
             dark_mode: false,
             goodnotes_previews: build_goodnotes_previews(),
+            ram_gb,
+            file_drop_hover: false,
+            onboarding_open,
+            tour_open: false,
+            tour_step: 0,
             live_active: false,
             live_type: RecordingType::Meeting,
             live_preview: String::new(),
+            live_started_at: None,
+            live_memo_edit: TextEdit::new(""),
+            live_memos: Vec::new(),
             memos: Vec::new(),
+            memo_selection: BTreeSet::new(),
             memos_error: None,
+            project_tasks,
+            activity_insights,
+            tasks_filter_group: None,
+            tasks_show_done: false,
+            local_llm_url_edit: TextEdit::new(local_llm.base_url.clone()),
+            local_llm_model_edit: TextEdit::new(local_llm.model.clone()),
+            local_llm_key_edit: TextEdit::new(local_llm.api_key.clone()),
+            local_llm,
             key_provider: ai_settings.default_provider,
             ai_settings,
             key_hints,
             api_key_edit: TextEdit::new(""),
+            ai_models_list: BTreeMap::new(),
             glossary,
             glossary_correct_edit: TextEdit::new(""),
             glossary_heard_edit: TextEdit::new(""),
+            glossary_note_edit: TextEdit::new(""),
+            summary_profiles,
+            diagram_examples,
+            example_domain_editing: None,
+            example_domain_edit: TextEdit::new(""),
+            hf_query_edit: TextEdit::new("whisper vietnamese"),
+            hf_results: Vec::new(),
+            custom_model_open: false,
+            custom_model_id_edit: TextEdit::new(""),
+            custom_model_name_edit: TextEdit::new(""),
+            custom_model_url_edit: TextEdit::new(""),
+            update_info: None,
             mcp_status,
             storage_stats: None,
             model_download_pct: None,
@@ -279,13 +477,21 @@ impl State {
             diagram_export_open: false,
             hover_hint: None,
             working_msg: None,
+            working_started: None,
+            working_est_secs: 0,
             status_msg: None,
             status_error: false,
+            btn_states: BTreeMap::new(),
+            btn_seq: 0,
         };
         if let Some(id) = first_done {
             s.select_job(id);
         }
         s
+    }
+
+    pub fn save_diagram_view_settings(&self) {
+        save_diagram_view(&self.backend.data_dir, self.diagram_zoom, self.diagram_dark);
     }
 
     pub fn set_group_style(&mut self, group: &str, color: Option<String>, icon: Option<String>) {
@@ -305,6 +511,96 @@ impl State {
     pub fn set_status(&mut self, msg: impl Into<String>, error: bool) {
         self.status_msg = Some(msg.into());
         self.status_error = error;
+    }
+
+    pub fn start_working(&mut self, msg: impl Into<String>, est_secs: u64) {
+        self.working_msg = Some(msg.into());
+        self.working_started = Some(std::time::Instant::now());
+        self.working_est_secs = est_secs;
+    }
+
+    pub fn stop_working(&mut self) {
+        self.working_msg = None;
+        self.working_started = None;
+        self.working_est_secs = 0;
+    }
+
+    #[allow(dead_code)]
+    pub fn formatted_working_msg(&self) -> Option<String> {
+        let base = self.working_msg.as_ref()?;
+        if let Some(started) = self.working_started
+            && self.working_est_secs > 0
+        {
+            let elapsed = started.elapsed().as_secs();
+            if self.working_est_secs > elapsed + 2 {
+                let rem = self.working_est_secs - elapsed;
+                return Some(format!("{base} · {elapsed}s · Ước tính còn ~{rem}s"));
+            }
+            return Some(format!("{base} · {elapsed}s · Sắp xong…"));
+        }
+        Some(base.clone())
+    }
+
+    pub fn dismiss_onboarding(&mut self) {
+        self.onboarding_open = false;
+        let _ = std::fs::write(self.backend.data_dir.join("onboarding-done.flag"), "1");
+    }
+
+    pub fn toggle_note_action(&mut self, idx: usize) {
+        let Some(id) = self.selected_job else { return };
+        let Some(mut val) = self.note_json.clone() else { return };
+        if let Some(arr) = val.get_mut("actions").and_then(|v| v.as_array_mut())
+            && let Some(item) = arr.get_mut(idx).and_then(|v| v.as_object_mut())
+        {
+            let cur = item.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+            item.insert("done".into(), serde_json::json!(!cur));
+            let html = crate::backend::note_value_to_email_html(&val);
+            if let Ok(tr) = self.backend.runner.transcript(id) {
+                let _ = tr.save_note(&val, &html);
+            }
+            self.note_json = Some(val);
+        }
+    }
+
+    pub fn btn_busy(&mut self, key: impl Into<String>, label: impl Into<String>) {
+        self.btn_seq = self.btn_seq.wrapping_add(1);
+        self.btn_states
+            .insert(key.into(), (self.btn_seq, BtnFeedback::Busy(label.into())));
+    }
+
+    pub fn btn_flash(&mut self, key: impl Into<String>, label: impl Into<String>, error: bool) {
+        let key_s = key.into();
+        self.btn_seq = self.btn_seq.wrapping_add(1);
+        let seq = self.btn_seq;
+        let fb = if error {
+            BtnFeedback::Error(label.into())
+        } else {
+            BtnFeedback::Success(label.into())
+        };
+        self.btn_states.insert(key_s.clone(), (seq, fb));
+        if let Some(handle) = self.handle.clone() {
+            let ms = if error { 2400 } else { 1800 };
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                handle.update(move |s, _| {
+                    if s.btn_states.get(&key_s).is_some_and(|(id, _)| *id == seq) {
+                        s.btn_states.remove(&key_s);
+                    }
+                });
+            });
+        }
+    }
+
+    pub fn btn_clear(&mut self, key: &str) {
+        self.btn_states.remove(key);
+    }
+
+    pub fn btn_state(&self, key: &str) -> Option<&BtnFeedback> {
+        self.btn_states.get(key).map(|(_, fb)| fb)
+    }
+
+    pub fn is_btn_busy(&self, key: &str) -> bool {
+        matches!(self.btn_state(key), Some(BtnFeedback::Busy(_)))
     }
 
     pub fn sync_jobs(&mut self, jobs: Vec<Job>) {
@@ -338,6 +634,15 @@ impl State {
         self.context_notes_edit = TextEdit::new(self.context.notes.clone());
 
         self.note_editing = false;
+        self.note_open_evidence = None;
+        self.tr_editing_line = None;
+        self.ai_clean_editing_idx = None;
+        self.diagram_editing_node = None;
+        self.diagram_focus_node = None;
+        self.diagram_drag_note = None;
+        self.diagram_strategy_open = false;
+        self.diagram_uncertainty_open = false;
+        self.diagram_fullscreen = false;
         if self.audio_job_id != Some(id) {
             if let Some(ref p) = self.audio_player {
                 p.pause();
@@ -362,7 +667,26 @@ impl State {
                 self.ai_clean_text = tr.read_ai_cleaned().ok().flatten().unwrap_or_default();
                 self.ai_clean_meta = tr.load_ai_clean_meta();
                 self.note_json = tr.note().ok().flatten();
-                self.diagram_json = tr.diagram().ok().flatten();
+                let default_src = if !self.ai_clean_text.trim().is_empty() { "cleaned" } else { "raw" };
+                if let Some(saved) = tr.diagram().ok().flatten() {
+                    let (variants, strat, umode, src_mode) =
+                        crate::diagram_ui::hydrate_variants(&saved, default_src);
+                    let clean = crate::diagram_ui::strip_variants(&saved);
+                    self.diagram_variants = variants;
+                    self.diagram_strategy = strat;
+                    self.diagram_uncertainty_mode = umode;
+                    self.diagram_source = src_mode;
+                    self.diagram_initial = Some(clean.clone());
+                    self.diagram_json = Some(clean);
+                } else {
+                    self.diagram_variants.clear();
+                    self.diagram_strategy = "auto".into();
+                    self.diagram_uncertainty_mode = "off".into();
+                    self.diagram_source = default_src.into();
+                    self.diagram_initial = None;
+                    self.diagram_json = None;
+                }
+                self.recompute_diagram_stale();
             }
             Err(_) => {
                 self.transcript_text.clear();
@@ -371,13 +695,34 @@ impl State {
                 self.ai_clean_meta = None;
                 self.note_json = None;
                 self.diagram_json = None;
+                self.diagram_initial = None;
+                self.diagram_variants.clear();
+                self.diagram_stale = false;
             }
         }
         if self.record_tab == RecordTab::Diagram {
             self.rebuild_diagram_pixels();
         } else {
             self.diagram_pixels = None;
+            self.diagram_hitboxes.clear();
         }
+    }
+
+    pub fn recompute_diagram_stale(&mut self) {
+        self.diagram_stale = false;
+        let Some(ref d) = self.diagram_json else {
+            return;
+        };
+        let Some(saved_hash) = d.get("transcriptHash").and_then(|v| v.as_str()) else {
+            return;
+        };
+        let active_text = if self.diagram_source == "cleaned" && !self.ai_clean_text.trim().is_empty() {
+            &self.ai_clean_text
+        } else {
+            &self.transcript_text
+        };
+        let current_hash = asr_core::diagram::transcript_fingerprint(active_text);
+        self.diagram_stale = current_hash != saved_hash;
     }
 
     pub fn ensure_audio_player(&mut self, id: u64) -> bool {
@@ -431,6 +776,8 @@ impl State {
             r if (r - 1.0).abs() < 0.05 => 1.25,
             r if (r - 1.25).abs() < 0.05 => 1.5,
             r if (r - 1.5).abs() < 0.05 => 2.0,
+            r if (r - 2.0).abs() < 0.05 => 2.5,
+            r if (r - 2.5).abs() < 0.05 => 3.0,
             _ => 1.0,
         };
         if let Some(ref player) = self.audio_player {
@@ -438,20 +785,105 @@ impl State {
         }
     }
 
+    pub fn add_bookmark(&mut self, job_id: u64, timestamp: String, seconds: f64, note: String, excerpt: String) {
+        let list = self.bookmarks.entry(job_id).or_default();
+        if !list.iter().any(|b| b.timestamp == timestamp && b.excerpt == excerpt) {
+            list.push(Bookmark { timestamp, seconds, note, excerpt });
+            crate::features::save_bookmarks(&self.backend.data_dir, &self.bookmarks);
+        }
+    }
+
+    pub fn remove_bookmark(&mut self, job_id: u64, idx: usize) {
+        if let Some(list) = self.bookmarks.get_mut(&job_id)
+            && idx < list.len()
+        {
+            list.remove(idx);
+            crate::features::save_bookmarks(&self.backend.data_dir, &self.bookmarks);
+            self.set_status("Đã xoá dấu trang.", false);
+        }
+    }
+
+    pub fn run_fts_search(&mut self) {
+        let q = self.fts_query_edit.text.clone();
+        self.fts_hits = crate::features::search_all_jobs(&self.backend, &self.jobs, &self.bookmarks, &q);
+    }
+
+    pub fn refresh_tasks_and_insights(&mut self) {
+        let (tasks, insights) =
+            crate::features::collect_tasks_and_insights(&self.backend, &self.jobs, &self.bookmarks);
+        self.project_tasks = tasks;
+        self.activity_insights = insights;
+    }
+
+    pub fn toggle_project_task(&mut self, job_id: u64, action_idx: usize) {
+        if let Ok(tr) = self.backend.runner.transcript(job_id)
+            && let Ok(Some(mut val)) = tr.note()
+            && let Some(arr) = val.get_mut("actions").and_then(|v| v.as_array_mut())
+            && let Some(item) = arr.get_mut(action_idx).and_then(|v| v.as_object_mut())
+        {
+            let cur = item.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+            item.insert("done".into(), serde_json::json!(!cur));
+            let html = crate::backend::note_value_to_email_html(&val);
+            let _ = tr.save_note(&val, &html);
+            if self.selected_job == Some(job_id) {
+                self.note_json = Some(val);
+            }
+            self.refresh_tasks_and_insights();
+        }
+    }
+
     pub fn rebuild_diagram_pixels(&mut self) {
         self.diagram_pixels = None;
+        self.diagram_hitboxes.clear();
         let Some(ref val) = self.diagram_json else {
             return;
         };
-        let Ok(diag) = serde_json::from_value::<asr_core::diagram::ProcessDiagram>(val.clone())
-        else {
-            return;
-        };
-        let Ok(rendered) = asr_core::diagram_render::render_diagram(&diag) else {
-            return;
-        };
-        if let Some((w, h, rgba)) = rasterize_svg_with_system_fonts(&rendered.svg, 1400) {
-            self.diagram_pixels = Some(Pixels::from_rgba(w, h, rgba));
+        let focus = self
+            .diagram_editing_node
+            .as_ref()
+            .map(|(id, _)| id.as_str())
+            .or(self.diagram_focus_node.as_deref());
+        let base_dim = if self.diagram_fullscreen { 2200.0 } else { 1500.0 };
+        let max_dim = (base_dim * self.diagram_zoom.max(1.0)).clamp(1500.0, 3600.0) as u32;
+        let use_dark = self.diagram_dark || self.dark_mode;
+        if let Some(r) = crate::diagram_ui::rasterize_diagram_with_hitboxes(val, use_dark, focus, max_dim) {
+            self.diagram_pixels = Some(Pixels::from_rgba(r.width, r.height, r.rgba));
+            self.diagram_svg_size = r.svg_size;
+            self.diagram_hitboxes = r.hitboxes;
+        }
+    }
+
+    pub fn save_diagram_node_note(&mut self, node_id: &str, text: &str, position: Option<(f64, f64)>) {
+        let Some(id) = self.selected_job else { return };
+        let Some(mut diag) = self.diagram_json.clone() else { return };
+        crate::diagram_ui::upsert_attached_node_note(&mut diag, node_id, text, position);
+        let key = crate::diagram_ui::variant_cache_key(
+            &self.diagram_strategy,
+            &self.diagram_uncertainty_mode,
+            &self.diagram_source,
+        );
+        self.diagram_variants.insert(key, diag.clone());
+        let payload = crate::diagram_ui::build_persist_payload(
+            &diag,
+            &self.diagram_variants,
+            &self.diagram_strategy,
+            &self.diagram_uncertainty_mode,
+            &self.diagram_source,
+        );
+        match self.backend.runner.transcript(id).and_then(|tr| tr.save_diagram(&payload)) {
+            Ok(_) => {
+                self.diagram_json = Some(diag);
+                self.rebuild_diagram_pixels();
+                self.set_status(
+                    if text.trim().is_empty() {
+                        "Đã xoá ghi chú nút."
+                    } else {
+                        "Đã lưu ghi chú nút trên sơ đồ."
+                    },
+                    false,
+                );
+            }
+            Err(e) => self.set_status(format!("Lưu ghi chú nút lỗi: {e}"), true),
         }
     }
 
@@ -484,9 +916,39 @@ impl State {
                 )
             })
             .collect();
+        let actions: Vec<TextEdit> = val
+            .get("actions")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| a.get("task").and_then(|v| v.as_str()))
+                    .map(|s| TextEdit::new(s.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pending: Vec<(TextEdit, TextEdit)> = val
+            .get("pending")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .map(|p| {
+                        let t = p
+                            .get("row")
+                            .and_then(|r| r.get("title"))
+                            .and_then(|v| v.as_str())
+                            .or_else(|| p.get("title").and_then(|v| v.as_str()))
+                            .unwrap_or("");
+                        let r = p.get("reason").and_then(|v| v.as_str()).unwrap_or("");
+                        (TextEdit::new(t.to_owned()), TextEdit::new(r.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.note_summary_edit = TextEdit::new(summary);
         self.note_discussion_edit = TextEdit::new(discussion);
         self.note_rows_edit = rows;
+        self.note_actions_edit = actions;
+        self.note_pending_edit = pending;
         self.note_editing = true;
     }
 
@@ -528,7 +990,26 @@ impl State {
                     })
                 })
                 .collect();
-            obj.insert("items".into(), serde_json::Value::Array(items));
+            obj.insert("rows".into(), serde_json::Value::Array(items));
+            let actions: Vec<serde_json::Value> = self
+                .note_actions_edit
+                .iter()
+                .filter(|a| !a.text.trim().is_empty())
+                .map(|a| serde_json::json!({ "task": a.text.trim(), "done": false }))
+                .collect();
+            obj.insert("actions".into(), serde_json::Value::Array(actions));
+            let pending: Vec<serde_json::Value> = self
+                .note_pending_edit
+                .iter()
+                .filter(|(t, r)| !t.text.trim().is_empty() || !r.text.trim().is_empty())
+                .map(|(t, r)| {
+                    serde_json::json!({
+                        "row": { "title": t.text.trim(), "agreed": "", "note": "" },
+                        "reason": r.text.trim(),
+                    })
+                })
+                .collect();
+            obj.insert("pending".into(), serde_json::Value::Array(pending));
         }
         let html = crate::backend::note_value_to_email_html(&val);
         match self
@@ -540,6 +1021,7 @@ impl State {
             Ok(_) => {
                 self.note_json = Some(val);
                 self.note_editing = false;
+        self.note_open_evidence = None;
                 self.set_status("Đã lưu thay đổi biên bản.", false);
             }
             Err(e) => self.set_status(format!("Lưu biên bản lỗi: {e}"), true),
@@ -550,6 +1032,8 @@ impl State {
         self.ai_settings = self.backend.workspace.ai_settings();
         self.key_hints = self.backend.workspace.key_hints().unwrap_or_default();
         self.glossary = self.backend.workspace.glossary();
+        self.summary_profiles = self.backend.workspace.summary_profiles();
+        self.diagram_examples = self.backend.workspace.diagram_examples();
         self.mcp_status = self.backend.mcp_status();
         let active_ids: Vec<u64> = self
             .jobs
@@ -590,45 +1074,29 @@ fn save_group_styles(data_dir: &std::path::Path, styles: &BTreeMap<String, Group
     }
 }
 
-const PATRICK_HAND_TTF: &[u8] = include_bytes!("../assets/PatrickHand-Regular.ttf");
-
-static SYSTEM_FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
-
-fn system_fontdb() -> Arc<resvg::usvg::fontdb::Database> {
-    SYSTEM_FONTS
-        .get_or_init(|| {
-            let mut db = resvg::usvg::fontdb::Database::new();
-            db.load_font_data(PATRICK_HAND_TTF.to_vec());
-            db.load_system_fonts();
-            Arc::new(db)
-        })
-        .clone()
+fn load_diagram_view(data_dir: &std::path::Path) -> (f32, bool) {
+    let path = data_dir.join("diagram-view.json");
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return (1.0, false);
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (1.0, false);
+    };
+    let zoom = val
+        .get("zoom")
+        .and_then(|v| v.as_f64())
+        .map(|z| (z as f32).clamp(0.6, 2.5))
+        .unwrap_or(1.0);
+    let dark = val.get("dark").and_then(|v| v.as_bool()).unwrap_or(false);
+    (zoom, dark)
 }
 
-fn rasterize_svg_with_system_fonts(svg: &str, max_dim: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let mut opt = resvg::usvg::Options::default();
-    opt.font_family = "Patrick Hand".into();
-    opt.fontdb = system_fontdb();
-    let tree = resvg::usvg::Tree::from_str(svg, &opt).ok()?;
-    let size = tree.size();
-    let (sw, sh) = (size.width().max(1.0), size.height().max(1.0));
-    let scale = (max_dim as f32 / sw.max(sh)).min(2.0);
-    let w = (sw * scale).ceil().max(1.0) as u32;
-    let h = (sh * scale).ceil().max(1.0) as u32;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
-    let tf = resvg::tiny_skia::Transform::from_scale(scale, scale);
-    resvg::render(&tree, tf, &mut pixmap.as_mut());
-    // tiny_skia produces premultiplied RGBA; convert to straight RGBA for Rune Pixels::from_rgba
-    let mut rgba = pixmap.take();
-    for px in rgba.chunks_exact_mut(4) {
-        let a = px[3] as u32;
-        if a > 0 && a < 255 {
-            px[0] = ((px[0] as u32 * 255 + a / 2) / a).min(255) as u8;
-            px[1] = ((px[1] as u32 * 255 + a / 2) / a).min(255) as u8;
-            px[2] = ((px[2] as u32 * 255 + a / 2) / a).min(255) as u8;
-        }
+fn save_diagram_view(data_dir: &std::path::Path, zoom: f32, dark: bool) {
+    let path = data_dir.join("diagram-view.json");
+    let val = serde_json::json!({ "zoom": zoom, "dark": dark });
+    if let Ok(json) = serde_json::to_string_pretty(&val) {
+        let _ = std::fs::write(path, json);
     }
-    Some((w, h, rgba))
 }
 
 fn build_goodnotes_previews() -> Vec<(&'static str, &'static str, &'static str, Pixels)> {

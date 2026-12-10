@@ -236,13 +236,32 @@ fn source_label_color<'a>(color: &'a str, fill: &str, fill_style: &str) -> &'a s
 }
 
 fn resolve_color(v: &str) -> Result<String, String> {
-    match v {
+    let trimmed = v.trim();
+    if trimmed.starts_with('#') && (trimmed.len() == 4 || trimmed.len() == 7) {
+        return Ok(trimmed.to_owned());
+    }
+    match trimmed {
         "code-fg" => Ok(CANH_CHU.into()),
         "lit-dark" => Ok(LIT_DARK.into()),
         "lit-light" => Ok(LIT_LIGHT.into()),
-        other => token_light(other)
-            .map(str::to_owned)
-            .ok_or_else(|| format!("color '{other}' is not a valid token")),
+        other => {
+            if let Some(c) = token_light(other) {
+                return Ok(c.to_owned());
+            }
+            let alias = match other.to_ascii_lowercase().as_str() {
+                "tint" | "muted" | "gray" | "grey" | "neutral" | "secondary" | "subtle" => "l2",
+                "blue" | "primary" | "accent" | "info" => "l4",
+                "teal" | "cyan" | "mint" => "l3",
+                "green" | "ok" | "success" => "node",
+                "purple" | "violet" | "indigo" => "l6",
+                "pink" | "magenta" | "rose" => "hot",
+                "red" | "error" | "danger" => "err",
+                "yellow" | "amber" | "orange" | "warning" => "warn",
+                "black" | "dark" | "text" => "ink",
+                _ => "ink",
+            };
+            Ok(token_light(alias).unwrap_or("#1F2328").to_owned())
+        }
     }
 }
 
@@ -250,17 +269,37 @@ fn resolve_fill(v: Option<&str>) -> Result<String, String> {
     let Some(v) = v else {
         return Ok("transparent".into());
     };
-    if v.is_empty() {
+    let trimmed = v.trim();
+    if trimmed.is_empty() {
         return Ok("transparent".into());
     }
-    match v {
+    if trimmed.starts_with('#') && (trimmed.len() == 4 || trimmed.len() == 7) {
+        return Ok(trimmed.to_owned());
+    }
+    match trimmed {
+        "none" | "transparent" | "clear" | "white" | "paper" => Ok("transparent".into()),
         "code" => Ok(CANH_NEN.into()),
         "ink" => Ok(token_light("ink").unwrap().into()),
         "lit-dark" => Ok(LIT_DARK.into()),
         "lit-light" => Ok(LIT_LIGHT.into()),
-        other => fill_light(other)
-            .map(str::to_owned)
-            .ok_or_else(|| format!("fill '{other}' is not a valid fill token")),
+        other => {
+            if let Some(c) = fill_light(other) {
+                return Ok(c.to_owned());
+            }
+            let alias = match other.to_ascii_lowercase().as_str() {
+                "tint" | "light" | "subtle" | "muted" | "neutral" | "gray" | "grey"
+                | "surface" | "card" | "bg" | "accent-soft" => "soft",
+                "blue" | "primary" | "accent" | "info" => "l4",
+                "teal" | "cyan" | "mint" => "l3",
+                "green" | "ok" | "success" => "node",
+                "purple" | "violet" | "indigo" => "l6",
+                "pink" | "magenta" | "rose" => "hot",
+                "red" | "error" | "danger" => "err",
+                "yellow" | "amber" | "orange" | "warning" => "warn",
+                _ => "soft",
+            };
+            Ok(fill_light(alias).unwrap_or("#F2F6FB").to_owned())
+        }
     }
 }
 
@@ -1623,6 +1662,77 @@ fn m_sequence(e: &Value) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+fn fit_tree_node_size(shape: &str, raw_txt: &str, sz: f64, base_w: f64, base_h: f64) -> (f64, f64) {
+    if raw_txt.trim().is_empty() {
+        return (base_w, base_h);
+    }
+    let mut w = base_w.max(24.0);
+    let mut h = base_h.max(24.0);
+    match shape {
+        "diamond" => {
+            let max_inner_w = (w * 0.56).max(24.0);
+            let rendered = if rong_chu(raw_txt, sz) > max_inner_w {
+                wrap_swimlane_text(raw_txt, sz, max_inner_w)
+            } else {
+                raw_txt.to_owned()
+            };
+            let tw = measured_text_width(&rendered, sz, false);
+            let th = chieu_cao_chu_ve(&rendered, sz, false);
+            if tw / w + th / h > 0.92 || th > h * 0.58 {
+                // Keep natural line breaks intact when reasonable so diamonds don't wrap into 4 narrow lines.
+                let natural_w = measured_text_width(raw_txt, sz, false);
+                w = w.max((natural_w / 0.56).min(340.0));
+                let max_inner_w2 = (w * 0.56).max(24.0);
+                let rendered2 = if rong_chu(raw_txt, sz) > max_inner_w2 {
+                    wrap_swimlane_text(raw_txt, sz, max_inner_w2)
+                } else {
+                    raw_txt.to_owned()
+                };
+                let tw2 = measured_text_width(&rendered2, sz, false);
+                let th2 = chieu_cao_chu_ve(&rendered2, sz, false);
+                let tw_pad2 = tw2 + 20.0;
+                let th_pad2 = th2 + 14.0;
+                w = w.max(tw_pad2 / 0.58);
+                let frac_x = (tw_pad2 / w).min(0.62);
+                h = h.max(th_pad2 / (0.94 - frac_x)).max(th_pad2 * 1.85);
+            }
+        }
+        "ellipse" => {
+            let max_inner_w = (w * 0.72).max(24.0);
+            let rendered = if rong_chu(raw_txt, sz) > max_inner_w {
+                wrap_swimlane_text(raw_txt, sz, max_inner_w)
+            } else {
+                raw_txt.to_owned()
+            };
+            let tw = measured_text_width(&rendered, sz, false);
+            let th = chieu_cao_chu_ve(&rendered, sz, false);
+            if w < tw / 0.72 + 12.0 {
+                w = (tw / 0.72 + 16.0).ceil();
+            }
+            if h < th / 0.72 + 8.0 {
+                h = (th / 0.72 + 12.0).ceil();
+            }
+        }
+        _ => {
+            let max_inner_w = (w - 16.0).max(24.0);
+            let rendered = if rong_chu(raw_txt, sz) > max_inner_w {
+                wrap_swimlane_text(raw_txt, sz, max_inner_w)
+            } else {
+                raw_txt.to_owned()
+            };
+            let tw = measured_text_width(&rendered, sz, false);
+            let th = chieu_cao_chu_ve(&rendered, sz, false);
+            if w < tw + 16.0 {
+                w = (tw + 24.0).ceil();
+            }
+            if h < th + 14.0 {
+                h = (th + 20.0).ceil();
+            }
+        }
+    }
+    (w.ceil(), h.ceil())
+}
+
 fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
     let ex = req_f64(e, "x", "tree")?;
     let ey = req_f64(e, "y", "tree")?;
@@ -1638,59 +1748,116 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
     let mut dem = 0usize;
 
-    fn leaf_count(n: &Value) -> usize {
-        let ch = n.get("children").and_then(Value::as_array);
-        match ch {
-            Some(arr) if !arr.is_empty() => arr.iter().map(leaf_count).sum(),
-            _ => 1,
+    struct TreeNodeLayout<'a> {
+        val: &'a Value,
+        w: f64,
+        h: f64,
+        sz: f64,
+        shape: &'a str,
+        raw_txt: &'a str,
+        subtree_span: f64,
+        children: Vec<TreeNodeLayout<'a>>,
+    }
+
+    fn measure<'a>(
+        n: &'a Value,
+        lvl: usize,
+        nw: f64,
+        nh: f64,
+        dx: f64,
+        ngang: bool,
+        def_size: f64,
+        level_max_depth: &mut Vec<f64>,
+    ) -> TreeNodeLayout<'a> {
+        let base_w = f64_at(n, "w", nw);
+        let base_h = f64_at(n, "h", nh);
+        let sz = f64_at(n, "size", def_size);
+        let shape = str_at(n, "shape").unwrap_or("box");
+        let raw_txt = str_at(n, "text").unwrap_or("");
+        let (w, h) = fit_tree_node_size(shape, raw_txt, sz, base_w, base_h);
+
+        let depth = if ngang { w } else { h };
+        let default_depth = if ngang { nw } else { nh };
+        if lvl >= level_max_depth.len() {
+            level_max_depth.resize(lvl + 1, default_depth);
         }
+        level_max_depth[lvl] = level_max_depth[lvl].max(depth);
+
+        let children: Vec<TreeNodeLayout<'a>> = n
+            .get("children")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(|c| measure(c, lvl + 1, nw, nh, dx, ngang, def_size, level_max_depth))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let own_span = (if ngang { h } else { w }) + dx;
+        let children_span: f64 = children.iter().map(|c| c.subtree_span).sum();
+        let subtree_span = own_span.max(children_span);
+
+        TreeNodeLayout {
+            val: n,
+            w,
+            h,
+            sz,
+            shape,
+            raw_txt,
+            subtree_span,
+            children,
+        }
+    }
+
+    let mut level_max_depth = Vec::new();
+    let root_layout = measure(root, 0, nw, nh, dx, ngang, def_size, &mut level_max_depth);
+
+    let mut level_offset = Vec::with_capacity(level_max_depth.len());
+    let mut acc = 0.0;
+    for &d in &level_max_depth {
+        level_offset.push(acc);
+        acc += d + dy;
     }
 
     #[allow(clippy::too_many_arguments)]
     fn dat(
-        n: &Value,
+        node: &TreeNodeLayout<'_>,
         lvl: usize,
         start: f64,
         e: &Value,
         ex: f64,
         ey: f64,
-        nw: f64,
-        nh: f64,
-        dx: f64,
-        dy: f64,
         ngang: bool,
         lines_only: bool,
         base_id: &str,
-        def_size: f64,
+        level_offset: &[f64],
+        level_max_depth: &[f64],
         dem: &mut usize,
         out: &mut Vec<Value>,
     ) -> String {
-        let ch = n.get("children").and_then(Value::as_array);
-        let o = (if ngang { nh } else { nw }) + dx;
-        let span = leaf_count(n) as f64 * o;
-        let ctr = start + span / 2.0;
+        let n = node.val;
+        let ctr = start + node.subtree_span / 2.0;
         let generated_id = format!("{base_id}.{dem}");
         *dem += 1;
         let nid = str_at(n, "id").unwrap_or(&generated_id).to_owned();
-        let w = f64_at(n, "w", nw);
-        let sz = f64_at(n, "size", def_size);
-        let shape = str_at(n, "shape").unwrap_or("box");
-        let raw_txt = str_at(n, "text").unwrap_or("");
-        let h = f64_at(n, "h", nh);
+        let w = node.w;
+        let h = node.h;
+        let lvl_off = level_offset[lvl];
+        let _ = level_max_depth;
         let (x, y) = if ngang {
-            (ex + lvl as f64 * (nw + dy), ey + ctr - h / 2.0)
+            (ex + lvl_off, ey + ctr - h / 2.0)
         } else {
-            (ex + ctr - w / 2.0, ey + lvl as f64 * (nh + dy))
+            (ex + ctr - w / 2.0, ey + lvl_off)
         };
         let mut b = json!({
-            "t": shape,
+            "t": node.shape,
             "id": nid,
             "x": x,
             "y": y,
             "w": w,
             "h": h,
-            "text": raw_txt,
-            "size": sz
+            "text": node.raw_txt,
+            "size": node.sz
         });
         for k in ["color", "fill", "fillStyle", "dashed", "sharp", "weight"] {
             if let Some(v) = n.get(k).or_else(|| e.get(k))
@@ -1701,9 +1868,10 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
         }
         out.push(b);
 
-        if let Some(children) = ch {
-            let mut s = start;
-            for c in children {
+        if !node.children.is_empty() {
+            let children_span: f64 = node.children.iter().map(|c| c.subtree_span).sum();
+            let mut s = start + (node.subtree_span - children_span) / 2.0;
+            for c in &node.children {
                 let cid = dat(
                     c,
                     lvl + 1,
@@ -1711,29 +1879,26 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
                     e,
                     ex,
                     ey,
-                    nw,
-                    nh,
-                    dx,
-                    dy,
                     ngang,
                     lines_only,
                     base_id,
-                    def_size,
+                    level_offset,
+                    level_max_depth,
                     dem,
                     out,
                 );
-                s += leaf_count(c) as f64 * o;
+                s += c.subtree_span;
                 let mut a = json!({
                     "t": "arrow",
                     "from": nid,
                     "to": cid,
-                    "color": str_at(c, "edgeColor").or_else(|| str_at(e, "edgeColor")).unwrap_or("ink"),
+                    "color": str_at(c.val, "edgeColor").or_else(|| str_at(e, "edgeColor")).unwrap_or("ink"),
                     "fromSide": if ngang { "right" } else { "bottom" },
                     "toSide": if ngang { "left" } else { "top" },
                     "head": if lines_only { "none" } else { "arrow" },
-                    "dashed": c.get("edgeDashed").cloned().unwrap_or(Value::Null)
+                    "dashed": c.val.get("edgeDashed").cloned().unwrap_or(Value::Null)
                 });
-                if let Some(edge_txt) = str_at(c, "edge") {
+                if let Some(edge_txt) = str_at(c.val, "edge") {
                     a.as_object_mut()
                         .unwrap()
                         .insert("text".into(), json!(edge_txt));
@@ -1745,7 +1910,18 @@ fn m_tree(e: &Value) -> Result<Vec<Value>, String> {
     }
 
     dat(
-        root, 0, 0.0, e, ex, ey, nw, nh, dx, dy, ngang, lines_only, base_id, def_size, &mut dem,
+        &root_layout,
+        0,
+        0.0,
+        e,
+        ex,
+        ey,
+        ngang,
+        lines_only,
+        base_id,
+        &level_offset,
+        &level_max_depth,
+        &mut dem,
         &mut out,
     );
     Ok(out)
@@ -3944,25 +4120,38 @@ fn compile_scene(
             });
 
             if let Some(txt) = label_txt {
-                let fs = f64_at(e, "size", 20.0);
+                let mut fs = f64_at(e, "size", 20.0);
                 let is_ghost = bool_at(e, "ghost", false) || c == "transparent";
-                let rendered_txt = if !is_ghost && w > 36.0 {
+                let is_mono = bool_at(e, "mono", false);
+                let (rendered_txt, tw, th) = if !is_ghost && w > 36.0 && h > 24.0 {
                     let max_inner_w = match t {
                         "diamond" => (w * 0.56).max(24.0),
                         "ellipse" => (w * 0.72).max(24.0),
                         _ => (w - 16.0).max(24.0),
                     };
-                    if rong_chu(txt, fs) > max_inner_w {
-                        wrap_swimlane_text(txt, fs, max_inner_w)
-                    } else {
-                        txt.to_owned()
+                    let max_inner_h = match t {
+                        "diamond" => (h * 0.56).max(18.0),
+                        "ellipse" => (h * 0.70).max(18.0),
+                        _ => (h - 14.0).max(18.0),
+                    };
+                    loop {
+                        let cand = if rong_chu(txt, fs) > max_inner_w {
+                            wrap_swimlane_text(txt, fs, max_inner_w)
+                        } else {
+                            txt.to_owned()
+                        };
+                        let cw = measured_text_width(&cand, fs, is_mono);
+                        let ch = chieu_cao_chu_ve(&cand, fs, is_mono);
+                        if (ch <= max_inner_h && cw <= max_inner_w + 4.0) || fs <= 11.0 {
+                            break (cand, cw, ch);
+                        }
+                        fs = (fs - 1.0).max(11.0);
                     }
                 } else {
-                    txt.to_owned()
+                    let cw = measured_text_width(txt, fs, is_mono);
+                    let ch = chieu_cao_chu_ve(txt, fs, is_mono);
+                    (txt.to_owned(), cw, ch)
                 };
-                let is_mono = bool_at(e, "mono", false);
-                let tw = measured_text_width(&rendered_txt, fs, is_mono);
-                let th = chieu_cao_chu_ve(&rendered_txt, fs, is_mono);
                 let align = str_at(e, "align").unwrap_or("center").to_owned();
                 let valign = str_at(e, "valign").unwrap_or("middle").to_owned();
                 let tx = match align.as_str() {
@@ -4374,8 +4563,12 @@ fn compile_scene(
                     con -= l;
                 }
 
+                let p_first = pts[0];
+                let p_last = *pts.last().unwrap();
+                let mostly_horizontal =
+                    (p_last.1 - p_first.1).abs() <= (p_last.0 - p_first.0).abs() * 0.35;
                 let short_vertical = !tu_do && !ngang && tong < th + 28.0;
-                let short_label = !tu_do && ngang && tong < tw + 28.0;
+                let short_label = !tu_do && ngang && mostly_horizontal && tong < tw + 28.0;
                 if tu_do || short_vertical || short_label {
                     let dx = e
                         .get("labelDx")
@@ -7471,5 +7664,85 @@ mod tests {
         assert!(out.drawio_xml.contains("rhombus"));
         assert!(out.drawio_xml.contains("Thanh toán") && out.drawio_xml.contains("phút?"));
         assert!(out.drawio_xml.contains("edge=\"1\""));
+    }
+
+    #[test]
+    fn tree_macro_fits_diamonds_avoids_sibling_overlap_and_places_edge_labels() {
+        let spec = json!({
+            "t": "tree",
+            "id": "d",
+            "x": 0,
+            "y": 0,
+            "nw": 170,
+            "nh": 110,
+            "dx": 30,
+            "dy": 56,
+            "size": 16,
+            "root": {
+                "shape": "diamond",
+                "w": 250,
+                "text": "User gửi yêu cầu\nmua thuốc online?",
+                "children": [
+                    {
+                        "edge": "có sẵn đơn",
+                        "w": 250,
+                        "h": 56,
+                        "text": "Kiểm tra đơn thuốc hợp lệ\n(Dược sĩ Long Châu)"
+                    },
+                    {
+                        "edge": "không có đơn",
+                        "shape": "diamond",
+                        "w": 250,
+                        "h": 56,
+                        "text": "Người dùng mô tả\ntriệu chứng/bệnh?",
+                        "children": [
+                            {
+                                "edge": "có yêu cầu",
+                                "w": 250,
+                                "h": 56,
+                                "color": "l4",
+                                "fill": "l4",
+                                "text": "Dược sĩ/Bác sĩ tư vấn\n& Kê đơn (OneClinic)"
+                            },
+                            {
+                                "edge": "không rõ",
+                                "w": 250,
+                                "h": 56,
+                                "color": "warn",
+                                "fill": "warn",
+                                "text": "Cần họp liên thông\n(IT & Kế toán)?"
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        let expanded = m_tree(&spec).unwrap();
+        let node = |id: &str| {
+            expanded
+                .iter()
+                .find(|e| str_at(e, "id") == Some(id))
+                .unwrap()
+        };
+        let d2 = node("d.2");
+        assert!(
+            d2["h"].as_f64().unwrap() > 110.0,
+            "diamond d.2 should expand vertically to fit text, got h={}",
+            d2["h"]
+        );
+        let d3 = node("d.3");
+        let d4 = node("d.4");
+        let d3_right = d3["x"].as_f64().unwrap() + d3["w"].as_f64().unwrap();
+        let d4_left = d4["x"].as_f64().unwrap();
+        assert!(
+            d4_left >= d3_right + 29.0,
+            "siblings d.3 (right={d3_right}) and d.4 (left={d4_left}) must not overlap"
+        );
+        let rendered = render_spec_elements(&[spec], builtin_icons()).unwrap();
+        assert!(
+            rendered.errors.is_empty(),
+            "expected zero lint errors, got: {:?}",
+            rendered.errors
+        );
     }
 }

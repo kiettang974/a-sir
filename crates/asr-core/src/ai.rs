@@ -4,17 +4,31 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const MAX_OUTPUT_TOKENS: u32 = 16_000;
-const SUMMARY_TIMEOUT: Duration = Duration::from_secs(180);
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(90);
+const CHAT_TIMEOUT: Duration = Duration::from_secs(25);
 const PING_TIMEOUT: Duration = Duration::from_secs(6);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const ANTHROPIC_VERSION: &str = "2023-06-01";
+
+fn shared_http_client() -> Result<&'static reqwest::blocking::Client, AiError> {
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    res.as_ref().map_err(|e| AiError::Network(e.clone()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,11 +186,35 @@ pub struct HttpClient {
     model: String,
     key: String,
     base_url: String,
+    custom_openai: bool,
 }
 
 impl HttpClient {
     pub fn new(provider: Provider, model: &str, key: &str) -> Self {
         Self::with_base_url(provider, model, key, provider.base_url())
+    }
+
+    /// Creates a client for any local/self-hosted OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, etc.).
+    pub fn openai_compatible(base_url: &str, model: &str, key: &str) -> Self {
+        let trimmed = base_url.trim().trim_end_matches('/');
+        let mut c = Self::with_base_url(Provider::ChatGpt, model, key, trimmed);
+        c.custom_openai = true;
+        c
+    }
+
+    /// Runs a plain-text completion (used for custom note generation).
+    pub fn complete_text(&self, system: &str, user: &str) -> Result<String, AiError> {
+        let (url, headers, body) = self.request(system, user, None, 4096);
+        let reply = self.send(&url, &headers, &body, SUMMARY_TIMEOUT)?;
+        self.read_text(&reply)
+    }
+
+    /// Fast single-attempt chat completion with short timeout so fallback models trigger immediately.
+    pub fn complete_chat(&self, system: &str, user: &str) -> Result<String, AiError> {
+        let (url, headers, body) = self.request(system, user, None, 1536);
+        let client = shared_http_client()?;
+        let reply = self.send_with_retries(client, &url, &headers, &body, 0, Some(CHAT_TIMEOUT))?;
+        self.read_text(&reply)
     }
 
     fn with_base_url(provider: Provider, model: &str, key: &str, base_url: &str) -> Self {
@@ -185,6 +223,7 @@ impl HttpClient {
             model: model.trim().to_owned(),
             key: key.to_owned(),
             base_url: base_url.to_owned(),
+            custom_openai: false,
         }
     }
 
@@ -374,6 +413,7 @@ impl HttpClient {
                         model: id.clone(),
                         key: self.key.clone(),
                         base_url: self.base_url.clone(),
+                        custom_openai: self.custom_openai,
                     };
                     let client_ref = &probe_client;
                     scope.spawn(move || {
@@ -516,9 +556,11 @@ impl HttpClient {
                     "messages": [{ "role": "user", "content": content }],
                 });
                 if let Some(schema) = schema {
-                    body["temperature"] = json!(0.2);
+                    // Structured output (sơ đồ / biên bản): greedy decoding so the same input
+                    // gives the same result every time.
+                    body["temperature"] = json!(0.0);
                     body["output_config"] = json!({
-                        "effort": "high",
+                        "effort": "medium",
                         "format": { "type": "json_schema", "schema": schema },
                     });
                 }
@@ -549,14 +591,25 @@ impl HttpClient {
                     }
                     Value::Array(blocks)
                 };
-                let mut body = json!({
-                    "model": self.model,
-                    "max_completion_tokens": max_tokens,
-                    "messages": [
-                        { "role": "developer", "content": system },
-                        { "role": "user", "content": user_content },
-                    ],
-                });
+                let mut body = if self.custom_openai {
+                    json!({
+                        "model": self.model,
+                        "max_tokens": max_tokens,
+                        "messages": [
+                            { "role": "system", "content": system },
+                            { "role": "user", "content": user_content },
+                        ],
+                    })
+                } else {
+                    json!({
+                        "model": self.model,
+                        "max_completion_tokens": max_tokens,
+                        "messages": [
+                            { "role": "developer", "content": system },
+                            { "role": "user", "content": user_content },
+                        ],
+                    })
+                };
                 if let Some(schema) = schema {
                     let lower = self.model.trim().to_ascii_lowercase();
                     let is_reasoning = lower.starts_with("o1")
@@ -564,7 +617,8 @@ impl HttpClient {
                         || lower.starts_with("o4")
                         || lower.starts_with("gpt-5");
                     if !is_reasoning {
-                        body["temperature"] = json!(0.2);
+                        body["temperature"] = json!(0.0);
+                        body["seed"] = json!(20260);
                     }
                     body["response_format"] = json!({
                         "type": "json_schema",
@@ -576,10 +630,18 @@ impl HttpClient {
             }
             Provider::Gemini => {
                 let mut config = json!({ "maxOutputTokens": max_tokens });
+                let lower_model = self.model.trim().to_ascii_lowercase();
                 if let Some(schema) = schema {
-                    config["temperature"] = json!(0.2);
+                    config["temperature"] = json!(0.0);
+                    config["seed"] = json!(20260);
                     config["responseMimeType"] = json!("application/json");
                     config["responseJsonSchema"] = schema.clone();
+                    if lower_model.starts_with("gemini-2.5-flash") {
+                        config["thinkingConfig"] = json!({ "thinkingBudget": 512 });
+                    }
+                } else if lower_model.starts_with("gemini-2.5-flash") {
+                    config["temperature"] = json!(0.2);
+                    config["thinkingConfig"] = json!({ "thinkingBudget": 0 });
                 }
                 let mut parts = vec![json!({ "text": full_user })];
                 for (_name, mime, b64) in &binaries {
@@ -608,31 +670,8 @@ impl HttpClient {
         body: &Value,
         timeout: Duration,
     ) -> Result<Value, AiError> {
-        let provider_label = self.provider.label();
-        let model_name = self.model.as_str();
-        let network = |e: reqwest::Error| {
-            if e.is_timeout() {
-                AiError::Network(format!(
-                    "Quá thời gian chờ phản hồi từ {provider_label} ({model_name}). Kiểm tra mạng hoặc thử model nhanh hơn."
-                ))
-            } else if e.is_connect() {
-                AiError::Network(format!(
-                    "Không kết nối được tới máy chủ {provider_label}. Kiểm tra Internet, VPN, proxy hoặc tường lửa. (Chi tiết: {})",
-                    e.without_url()
-                ))
-            } else {
-                AiError::Network(format!(
-                    "{provider_label} ({model_name}): {}",
-                    e.without_url()
-                ))
-            }
-        };
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(timeout)
-            .build()
-            .map_err(network)?;
-        self.send_with_retries(&client, url, headers, body, 3)
+        let client = shared_http_client()?;
+        self.send_with_retries(client, url, headers, body, 3, Some(timeout))
     }
 
     fn send_with(
@@ -642,7 +681,7 @@ impl HttpClient {
         headers: &[(&'static str, String)],
         body: &Value,
     ) -> Result<Value, AiError> {
-        self.send_with_retries(client, url, headers, body, 3)
+        self.send_with_retries(client, url, headers, body, 3, None)
     }
 
     fn send_with_retries(
@@ -652,6 +691,7 @@ impl HttpClient {
         headers: &[(&'static str, String)],
         body: &Value,
         max_retries: u32,
+        timeout: Option<Duration>,
     ) -> Result<Value, AiError> {
         let provider_label = self.provider.label();
         let model_name = self.model.as_str();
@@ -679,6 +719,9 @@ impl HttpClient {
                 .post(url)
                 .header("content-type", "application/json")
                 .body(body_str.clone());
+            if let Some(t) = timeout {
+                request = request.timeout(t);
+            }
             for (name, value) in headers {
                 request = request.header(*name, value);
             }
@@ -825,12 +868,12 @@ fn retry_delay(attempt: u32, retry_after_secs: Option<u64>) -> Duration {
         return Duration::from_millis(1);
     }
     if let Some(secs) = retry_after_secs {
-        return Duration::from_secs(secs.clamp(1, 30));
+        return Duration::from_secs(secs.clamp(1, 3));
     }
-    let base_ms = (1000u64.saturating_mul(1u64 << attempt)).min(15_000);
+    let base_ms = (800u64.saturating_mul(1u64 << attempt)).min(3_000);
     let jitter_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| (d.subsec_millis() as u64) % 500)
+        .map(|d| (d.subsec_millis() as u64) % 300)
         .unwrap_or(0);
     Duration::from_millis(base_ms + jitter_ms)
 }

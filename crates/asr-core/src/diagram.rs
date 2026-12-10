@@ -1134,7 +1134,7 @@ pub fn generate_with_examples(
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
 
-    const MAX_REPAIR_ROUNDS: usize = 3;
+    const MAX_REPAIR_ROUNDS: usize = 1;
     let mut best: Option<(ProcessDiagram, Vec<String>)> = None;
     let mut previous_errors = Vec::new();
 

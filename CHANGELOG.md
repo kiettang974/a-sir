@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.0.0 (2026-12-11)
+
+- Ra mắt mốc phiên bản 1.0 với trải nghiệm nhất quán hơn khi ghi âm, xem bản chép lời, tạo sơ đồ và quản lý hàng đợi.
+- Cải thiện thao tác ở cửa sổ hẹp, khả năng dùng bàn phím, độ tương phản và thông tin hướng dẫn khi gặp lỗi.
+- Bổ sung xác nhận trước khi dọn hàng đợi và cách khôi phục thao tác rõ ràng hơn.
+
 ## v0.10.1 (2026-12-11)
 
 - Cải thiện khả năng thao tác hàng đợi ở cửa sổ hẹp, giúp người dùng thu gọn và mở lại danh sách khi cần.

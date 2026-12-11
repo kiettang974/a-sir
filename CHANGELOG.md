@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.0.1 (2026-12-11)
+
+- Gói tải về trên macOS gồm ứng dụng A-Sir có icon và hướng dẫn cài đặt rõ ràng.
+
 ## v1.0.0 (2026-12-11)
 
 - Ra mắt mốc phiên bản 1.0 với trải nghiệm nhất quán hơn khi ghi âm, xem bản chép lời, tạo sơ đồ và quản lý hàng đợi.

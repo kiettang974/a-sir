@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.0.3 (2026-12-11)
+
+- Tải ứng dụng macOS dưới dạng DMG có shortcut Applications; tải ứng dụng Windows trực tiếp dưới dạng EXE.
+- Enter xuống dòng trong ghi chú sơ đồ; click ra ngoài để tự lưu và đóng ô nhập.
+- Giảm lần vẽ lại sơ đồ không cần thiết khi lưu ghi chú.
+
 ## v1.0.2 (2026-12-11)
 
 - Ghi chú trên sơ đồ tự lưu khi rời ô nhập; giảm lần vẽ lại không cần thiết để thao tác mượt hơn.

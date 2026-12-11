@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "asr-studio"
-version = "1.0.2-rune"
+version = "1.0.3-rune"
 dependencies = [
  "asr-core",
  "resvg",

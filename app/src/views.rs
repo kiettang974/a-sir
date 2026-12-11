@@ -28,6 +28,7 @@ const ERR_RED: Color = Color { r: 0.765, g: 0.125, b: 0.125, a: 1.0 }; // #c3202
 const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 const PAPER_LIGHT: Color = Color { r: 0.910, g: 0.933, b: 0.961, a: 1.0 }; // #e8eef5
 const CARD_SELECTED_LIGHT: Color = Color { r: 0.937, g: 0.961, b: 1.0, a: 1.0 }; // #eff5ff
+const CARD_SELECTED_DARK: Color = Color { r: 0.145, g: 0.196, b: 0.290, a: 1.0 }; // #25324a
 const BORDER_STRONG: Color = Color { r: 0.580, g: 0.639, b: 0.722, a: 1.0 }; // #94a3b8
 const DIAGRAM_PAPER_LIGHT: Color = Color { r: 0.992, g: 0.984, b: 0.969, a: 1.0 }; // #fdfbf7
 const TOUR_RING: Color = Color { r: 0.961, g: 0.620, b: 0.043, a: 1.0 }; // #f59e0b amber spotlight ring
@@ -753,6 +754,7 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                     s.settings_tab = SettingsTab::Speech;
                     s.refresh_settings();
                 }))
+                .child(text("Model cần để chép lời tại máy. API key chỉ dùng cho tính năng AI trực tuyến.").font(type_::BODY).color(t.text_secondary).wrap())
                 .child(btn("ob-ai", "Nhập API key AI", !has_key, t, |s, _| {
                     s.view = MainView::Settings;
                     s.settings_tab = SettingsTab::Ai;
@@ -828,6 +830,23 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                         .font(type_::LABEL)
                         .color(ACCENT),
                 ),
+        );
+    }
+    if s.clear_queue_confirm {
+        let count = s.jobs.iter().filter(|job| !matches!(job.state, JobState::Running { .. })).count();
+        shell = shell.child(
+            col().key("clear-queue-confirm").w_full().padding(space::S3).gap(space::S2)
+                .fill(t.card).border(1.5, ERR_RED)
+                .child(text(format!("Xoá {count} bản ghi khỏi danh sách? Tệp chép lời đã xuất sẽ được giữ lại.")).font(type_::LABEL).color(t.text).wrap())
+                .child(row().gap(space::S2)
+                    .child(btn("clear-queue-cancel", "Huỷ", false, t, |s, _| s.clear_queue_confirm = false))
+                    .child(btn("clear-queue-confirm-action", "Xoá khỏi danh sách", true, t, |s, _| {
+                        let removed = s.backend.runner.clear_removable();
+                        s.merge_selection.clear();
+                        s.clear_queue_confirm = false;
+                        s.sync_jobs(s.backend.runner.jobs());
+                        s.set_status(format!("Đã dọn {} bản ghi. Tệp chép lời đã xuất vẫn được giữ.", removed.len()), false);
+                    })))
         );
     }
     if s.status_error
@@ -1113,7 +1132,7 @@ fn floating_toast(msg: &str, error: bool, working: bool, is_hint: bool, t: tok::
 fn nav_rail(s: &State, t: tok::Theme) -> El {
     let tour_key = tour_target_key(s);
     let nav_btn = |key: &'static str, icon: Icon, label: &'static str, active: bool, f: Box<dyn Fn(&mut State, &mut Tx)>| {
-        let fg = if active { ACCENT } else { t.text };
+        let fg = t.text;
         let is_spot = tour_key == Some(key);
         let mut r = row()
             .key(key)
@@ -1154,7 +1173,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
 
     col()
         .key("nav-rail")
-        .w(158.0)
+        .w(202.0)
         .h_full()
         .px(space::S3)
         .pb(space::S3)
@@ -1163,7 +1182,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
         .fill(if s.dark_mode { t.card } else { PAPER_LIGHT })
         .border(1.0, t.card_border)
         // Top utility group (exact Tauri .app-nav-utilities)
-        .child(nav_btn("nav-add-file", Icon::Plus, "Thêm file ghi âm", false, Box::new(|s, tx| {
+            .child(nav_btn("nav-add-file", Icon::Plus, "Thêm file âm thanh", false, Box::new(|s, tx| {
             let group = s.selected_group.clone();
             let exts: Vec<String> = asr_core::audio::EXTENSIONS
                 .iter()
@@ -1190,7 +1209,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
                 }
             });
         })))
-        .child(nav_btn("nav-add-text", Icon::FileText, "Nhập text", false, Box::new(|s, tx| {
+            .child(nav_btn("nav-add-text", Icon::FileText, "Nhập văn bản", false, Box::new(|s, tx| {
             let group = s.selected_group.clone();
             let opts = FileDialogOptions {
                 title: "Nhập file văn bản (.txt, .md)".into(),
@@ -1372,11 +1391,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             false,
             t,
             |s, _| {
-                s.backend.runner.clear_removable();
-                s.merge_selection.clear();
-                let jobs = s.backend.runner.jobs();
-                s.sync_jobs(jobs);
-                s.set_status("Đã dọn các bản ghi có thể xoá.", false);
+                s.clear_queue_confirm = true;
             },
         ));
     }
@@ -1586,7 +1601,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                     .gap(space::S2)
                     .child(status_dot)
                     .child(
-                        text(name)
+                        text(name.clone())
                             .font(type_::LABEL)
                             .color(t.text)
                             .truncate()
@@ -1596,10 +1611,13 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             );
         if is_running || is_failed || is_queued {
             card_body = card_body.child(
-                text(status)
+                text(match &job.state {
+                    JobState::Failed { message } => format!("Lỗi: {message}"),
+                    _ => status.clone(),
+                })
                     .font(type_::LABEL)
                     .color(status_color)
-                    .truncate()
+                    .wrap()
                     .w_full()
                     .min_w(0.0),
             );
@@ -1607,6 +1625,9 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
 
         row()
             .key(format!("job-card-{id}"))
+            .role("button")
+            .label(format!("Mở bản ghi {name}. Trạng thái: {status}"))
+            .focusable(true)
             .w_full()
             .padding(space::S2)
             .gap(space::S2)
@@ -1614,7 +1635,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .cursor(Cursor::Pointer)
             .radius(radius::MD)
             .fill(if selected || in_merge {
-                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+                if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
             } else {
                 t.card
             })
@@ -1623,7 +1644,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
                 if selected || in_merge { ACCENT } else { t.card_border },
             )
             .hover(if selected || in_merge {
-                if s.dark_mode { ACCENT.alpha(0.20) } else { CARD_SELECTED_LIGHT }
+                if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
             } else {
                 t.hover
             })
@@ -1671,7 +1692,7 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
             .gap(space::S1)
             .radius(radius::MD)
             .fill(if is_selected_group {
-                if s.dark_mode { ACCENT.alpha(0.12) } else { CARD_SELECTED_LIGHT }
+                if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
             } else {
                 t.bg
             })
@@ -1923,7 +1944,7 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
             s.record_tab = RecordTab::Chat;
         }));
 
-    let body = match s.record_tab {
+    let mut body = match s.record_tab {
         RecordTab::Transcript => transcript_tab(s, id, t),
         RecordTab::AiClean => ai_clean_tab(s, id, t),
         RecordTab::Note => note_tab(s, id, &title, t),
@@ -1931,6 +1952,14 @@ fn record_pane(s: &State, t: tok::Theme) -> El {
         RecordTab::Chat => chat_tab(s, id, t),
         RecordTab::Context => context_tab(s, id, t),
     };
+    if let Some(asr_core::Job { state: JobState::Failed { message }, .. }) = job {
+        body = col().w_full().gap(space::S2)
+            .child(row().key("job-failure-reason").w_full().padding(space::S2).gap(space::S2)
+                .fill(t.card).border(1.0, ERR_RED)
+                .child(text(format!("Không thể chép lời: {message}")).font(type_::BODY).color(t.text).wrap())
+                .child(btn("job-failure-retry", "Thử lại", false, t, move |s, _| { s.backend.runner.retry(id); })))
+            .child(body);
+    }
 
     let header_bar = if s.rename_open {
         let save_rename = move |s: &mut State| {
@@ -3473,7 +3502,7 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .items_center()
                     .radius(radius::MD)
                     .fill(if active {
-                        if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+                        if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
                     } else {
                         t.bg
                     })
@@ -5336,9 +5365,6 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .color(t.text_secondary)
                     .wrap(),
                 )
-                .child(action_btn(s, "diag-gen-empty", "Tạo sơ đồ AI", true, false, t, move |s, _| {
-                    trigger_diagram_generate(s, id, false);
-                })),
         );
     }
 
@@ -5562,6 +5588,7 @@ fn context_tab(s: &State, id: u64, t: tok::Theme) -> El {
 }
 
 fn live_recording_pane(s: &State, t: tok::Theme) -> El {
+    let model_ready = s.backend.models.are_ready();
     let profile_card = |key: &'static str, kind: RecordingType, icon: Icon, title: &'static str, desc: &'static str| {
         let active = s.live_type == kind;
         col()
@@ -5576,7 +5603,7 @@ fn live_recording_pane(s: &State, t: tok::Theme) -> El {
             .gap(space::S1)
             .radius(radius::MD)
             .fill(if active {
-                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+                if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
             } else {
                 t.card
             })
@@ -5619,7 +5646,7 @@ fn live_recording_pane(s: &State, t: tok::Theme) -> El {
         );
 
     let toggle_btn = if !s.live_active {
-        action_ibtn(s, "live-start", Icon::Mic, "Bắt đầu ghi âm", true, s.is_btn_busy("live-stop"), t, |s, _| {
+        action_ibtn(s, "live-start", Icon::Mic, if model_ready { "Bắt đầu ghi âm" } else { "Bắt đầu ghi âm (cần tải model)" }, true, s.is_btn_busy("live-stop") || !model_ready, t, |s, _| {
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
@@ -6851,7 +6878,7 @@ fn settings_ai(s: &State, t: tok::Theme) -> El {
             .gap(4.0)
             .radius(radius::MD)
             .fill(if active {
-                if s.dark_mode { ACCENT.alpha(0.16) } else { CARD_SELECTED_LIGHT }
+                if s.dark_mode { CARD_SELECTED_DARK } else { CARD_SELECTED_LIGHT }
             } else {
                 t.card
             })

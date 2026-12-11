@@ -513,11 +513,7 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                 let oy = (p.h - sh * fit) * 0.5;
                 let sx = (p.x - ox) / fit;
                 let sy = (p.y - oy) / fit;
-                if let Some((prev_nid, _)) = s.diagram_editing_node.take() {
-                    let txt = s.diagram_note_edit.text.clone();
-                    s.save_diagram_node_note(&prev_nid, &txt, None);
-                    s.diagram_note_pos = None;
-                }
+                s.finish_diagram_note_edit();
                 if let Some(hb) = diagram_ui::hit_test(&s.diagram_hitboxes, sx, sy).cloned() {
                     let existing = s
                         .diagram_json
@@ -539,8 +535,6 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                     s.diagram_focus_node = Some(hb.base_id);
                     s.rebuild_diagram_pixels();
                     tx.focus("fs-node-note-input", true);
-                } else {
-                    s.rebuild_diagram_pixels();
                 }
             })
             .on_drag(|s: &mut State, d: &mut Drag, tx| {
@@ -609,8 +603,7 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
             );
         }
 
-        if let Some((ref edit_nid, _)) = s.diagram_editing_node {
-            let nid_submit = edit_nid.clone();
+        if s.diagram_editing_node.is_some() {
             let (left, top) = s.diagram_note_pos.unwrap_or((16.0, 16.0));
             fs_stage = fs_stage.child(
                 col()
@@ -632,13 +625,8 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                             .color(t.text)
                             .wrap()
                             .on_edit(|s: &mut State| &mut s.diagram_note_edit)
-                            .on_submit(move |s: &mut State, _| {
-                                let txt = s.diagram_note_edit.text.clone();
-                                s.save_diagram_node_note(&nid_submit, &txt, None);
-                                s.diagram_editing_node = None;
-                                s.diagram_note_pos = None;
-                                s.rebuild_diagram_pixels();
-                            }),
+                            .on_submit(|s: &mut State, _| s.finish_diagram_note_edit())
+                            .on_focus_lost(|s: &mut State, _| s.finish_diagram_note_edit()),
                     ),
             );
         }
@@ -5085,10 +5073,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                                     tx.focus("diag-node-note-input", true);
                                     return;
                                 }
-                                if let Some((prev_nid, _)) = s.diagram_editing_node.take() {
-                                    let txt = s.diagram_note_edit.text.clone();
-                                    s.save_diagram_node_note(&prev_nid, &txt, None);
-                                }
+                                s.finish_diagram_note_edit();
                                 let existing = s
                                     .diagram_json
                                     .as_ref()
@@ -5103,11 +5088,8 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                                 s.diagram_focus_node = Some(hb.base_id);
                                 s.rebuild_diagram_pixels();
                                 tx.focus("diag-node-note-input", true);
-                            } else if let Some((prev_nid, _)) = s.diagram_editing_node.take() {
-                                let txt = s.diagram_note_edit.text.clone();
-                                s.save_diagram_node_note(&prev_nid, &txt, None);
-                                s.diagram_note_pos = None;
-                                s.rebuild_diagram_pixels();
+                            } else if s.diagram_editing_node.is_some() {
+                                s.finish_diagram_note_edit();
                             }
                         }
                     }
@@ -5128,8 +5110,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
             }
 
             // Minimal Tauri-style floating inline note editor (Enter or click outside auto-saves; Esc cancels)
-            if let Some((ref edit_nid, _)) = s.diagram_editing_node {
-                let nid_submit = edit_nid.clone();
+            if s.diagram_editing_node.is_some() {
                 let (left, top) = s.diagram_note_pos.unwrap_or((16.0, 16.0));
                 stage_hit = stage_hit.child(
                     col()
@@ -5151,13 +5132,8 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                                 .color(t.text)
                                 .wrap()
                                 .on_edit(|s: &mut State| &mut s.diagram_note_edit)
-                                .on_submit(move |s: &mut State, _| {
-                                    let txt = s.diagram_note_edit.text.clone();
-                                    s.save_diagram_node_note(&nid_submit, &txt, None);
-                                    s.diagram_editing_node = None;
-                                    s.diagram_note_pos = None;
-                                    s.rebuild_diagram_pixels();
-                                }),
+                                .on_submit(|s: &mut State, _| s.finish_diagram_note_edit())
+                                .on_focus_lost(|s: &mut State, _| s.finish_diagram_note_edit()),
                         ),
                 );
             }

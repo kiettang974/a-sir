@@ -891,6 +891,16 @@ impl State {
         }
     }
 
+    pub fn finish_diagram_note_edit(&mut self) {
+        let Some((node_id, _)) = self.diagram_editing_node.take() else {
+            return;
+        };
+        let text = self.diagram_note_edit.text.clone();
+        self.diagram_note_pos = None;
+        self.diagram_focus_node = None;
+        self.save_diagram_node_note(&node_id, &text, None);
+    }
+
     pub fn begin_note_edit(&mut self) {
         let Some(ref val) = self.note_json else {
             return;

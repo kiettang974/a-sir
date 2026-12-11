@@ -1,5 +1,9 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.0.2 (2026-12-11)
+
+- Ghi chú trên sơ đồ tự lưu khi rời ô nhập; giảm lần vẽ lại không cần thiết để thao tác mượt hơn.
+
 ## v1.0.1 (2026-12-11)
 
 - Gói tải về trên macOS gồm ứng dụng A-Sir có icon và hướng dẫn cài đặt rõ ràng.

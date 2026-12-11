@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v0.10.1 (2026-12-11)
+
+- Cải thiện khả năng thao tác hàng đợi ở cửa sổ hẹp, giúp người dùng thu gọn và mở lại danh sách khi cần.
+- Làm rõ trạng thái và lựa chọn trong các màn hình ghi âm, sơ đồ, bản ghi và hàng đợi; tăng độ tương phản và khả năng dùng bàn phím.
+- Yêu cầu xác nhận trước khi xoá hàng đợi và bổ sung hướng xử lý khi một tác vụ gặp lỗi.
+
 ## v0.9.8 (2026-12-02)
 
 - Tự căn sơ đồ theo vùng vẽ khi mở hoặc thu gọn phần cần xác nhận để nội dung không bị che.

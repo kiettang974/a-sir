@@ -19,8 +19,8 @@
 
 ## Quy ước đánh version & ghi bản mô tả cập nhật
 
-Cập nhật đồng bộ trong `app/tauri.conf.json`, `app/Cargo.toml` và `CHANGELOG.md` trước khi push nhánh `release` (hoặc tạo bản phát hành mới):
+Cập nhật đồng bộ phiên bản trong `app/Cargo.toml`, `scripts/bundle-macos-rune.sh` và `CHANGELOG.md` trước khi push nhánh `release` (hoặc tạo bản phát hành mới). Ứng dụng hiện dùng Rune; không dùng cấu hình hay workflow Tauri cũ.
 
 - **Bản cập nhật nhỏ** (sửa lỗi, tinh chỉnh UI/UX): tăng phần patch `0.Y.X` (`X` từ `1` đến tối đa `10`; vượt `10` thì chuyển lên `0.(Y+1).0`).
 - **Bản cập nhật lớn** (tính năng mới đáng kể): tăng phần minor `0.Y.0` (`Y` từ `1` đến tối đa `10`; vượt `10` thì chuyển lên `1.0.0`).
-- Viết bản mô tả cập nhật trong `CHANGELOG.md` bằng tiếng Việt tự nhiên, nêu tính năng mới và lỗi đã sửa theo góc nhìn người dùng. Bỏ qua tên file và mã nội bộ. Workflow `.github/workflows/release.yml` lấy nội dung từ mục `## v<version>` để đưa lên GitHub Release.
+- Viết bản mô tả cập nhật trong `CHANGELOG.md` bằng tiếng Việt tự nhiên, nêu tính năng mới và lỗi đã sửa theo góc nhìn người dùng. Bỏ qua tên file và mã nội bộ. Workflow `.github/workflows/release.yml` build trực tiếp ứng dụng Rust/Rune trên macOS và Windows, không phụ thuộc Tauri.

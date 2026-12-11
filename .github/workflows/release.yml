@@ -52,6 +52,18 @@ jobs:
       - name: Build Rune application
         run: cargo build --release -p asr-studio
 
+      - name: Stage macOS release binary
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          cp target/release/asr-studio dist/asr-studio
+
+      - name: Stage Windows release binary
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p dist
+          cp target/release/asr-studio.exe dist/asr-studio.exe
+
       - name: Bundle macOS application with icon
         if: runner.os == 'macOS'
         run: |
@@ -63,9 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: |
-            ${{ matrix.binary }}
-            dist/A-Sir-Rune-macOS.zip
+          path: dist/*
           if-no-files-found: error
 
   publish:

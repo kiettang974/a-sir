@@ -355,7 +355,7 @@ fn itab_pill(
     t: tok::Theme,
     f: impl Fn(&mut State) + 'static,
 ) -> El {
-    let fg = if active { ACCENT } else { t.text };
+    let fg = t.text;
     let border_col = if active {
         ACCENT
     } else {
@@ -388,7 +388,7 @@ fn tab_pill(
     t: tok::Theme,
     f: impl Fn(&mut State) + 'static,
 ) -> El {
-    let fg = if active { ACCENT } else { t.text };
+    let fg = t.text;
     let border_col = if active {
         ACCENT
     } else {
@@ -415,7 +415,7 @@ fn tab_pill(
 pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
     let t = asir_theme(s.dark_mode);
     let mut main_row = row().w_full().h_full().fill(t.bg).child(nav_rail(s, t));
-    if s.view == MainView::Records {
+    if s.view == MainView::Records && s.narrow_queue_open {
         main_row = main_row.child(queue_sidebar(s, t));
     }
     let content = match s.view {
@@ -1246,7 +1246,12 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
         .child(el().h(space::S1))
         // Main nav group (exact Tauri .app-nav-items)
         .child(nav_btn("nav-records", Icon::FileText, "Bản ghi", s.view == MainView::Records, Box::new(|s, _| {
-            s.view = MainView::Records;
+            if s.view == MainView::Records {
+                s.narrow_queue_open = !s.narrow_queue_open;
+            } else {
+                s.view = MainView::Records;
+                s.narrow_queue_open = true;
+            }
         })))
         .child(nav_btn("nav-live", Icon::Mic, "Ghi âm trực tiếp", s.view == MainView::LiveRecording, Box::new(|s, _| {
             s.view = MainView::LiveRecording;

@@ -8,14 +8,16 @@ Vào trang [Releases](../../releases) và tải bản phù hợp:
 
 | Hệ điều hành | File cần tải |
 | --- | --- |
-| macOS 13.3 trở lên | `A-Sir_*.dmg` |
+| macOS 13 trở lên | `A-Sir-Rune-macOS.zip` |
 | Windows 10/11 (64-bit) | `A-Sir_*_x64-setup.exe` hoặc `.msi` |
 
-**macOS:** mở file `.dmg`, kéo A-Sir vào thư mục Applications. Nếu macOS chặn vì app chưa ký, bấm chuột phải vào app, chọn Open. Hoặc chạy lệnh:
+**macOS:** giải nén ZIP, kéo `A-Sir-Rune.app` vào thư mục Applications, rồi mở Terminal và dán lệnh sau để gỡ cờ quarantine của đúng ứng dụng vừa cài:
 
 ```bash
-xattr -cr "/Applications/A-Sir.app"
+xattr -dr com.apple.quarantine "/Applications/A-Sir-Rune.app"
 ```
+
+Sau đó mở A-Sir từ Applications. Bản tải về chưa được Apple notarize nên macOS có thể vẫn hiện cảnh báo khi mở lần đầu.
 
 **Windows:** chạy file cài đặt rồi làm theo hướng dẫn.
 

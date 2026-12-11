@@ -52,11 +52,20 @@ jobs:
       - name: Build Rune application
         run: cargo build --release -p asr-studio
 
+      - name: Bundle macOS application with icon
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          ./scripts/bundle-macos-rune.sh "$PWD/dist/A-Sir-Rune.app"
+          ditto -c -k --sequesterRsrc --keepParent dist/A-Sir-Rune.app dist/A-Sir-Rune-macOS.zip
+
       - name: Upload application binary
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.binary }}
+          path: |
+            ${{ matrix.binary }}
+            dist/A-Sir-Rune-macOS.zip
           if-no-files-found: error
 
   publish:
@@ -80,8 +89,8 @@ jobs:
         run: |
           test -s dist/asr-studio
           test -s dist/asr-studio.exe
+          test -s dist/A-Sir-Rune-macOS.zip
           cd dist
-          zip -j asr-studio-macos.zip asr-studio
           zip -j asr-studio-windows.zip asr-studio.exe
 
       - name: Publish GitHub Release
@@ -95,11 +104,22 @@ jobs:
             found { print }
           ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
-          gh release create "$GITHUB_REF_NAME" \
-            dist/asr-studio-macos.zip \
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "A-Sir $GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --latest
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "A-Sir $GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --latest
+          fi
+          gh release upload "$GITHUB_REF_NAME" \
+            dist/A-Sir-Rune-macOS.zip \
             dist/asr-studio-windows.zip \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "A-Sir $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --latest
+            --clobber

@@ -47,6 +47,10 @@ jobs:
           "GGML_NATIVE=OFF" >> $env:GITHUB_ENV
           "CMAKE_BUILD_PARALLEL_LEVEL=4" >> $env:GITHUB_ENV
 
+      - name: Refresh cached sherpa-onnx native libraries (macOS)
+        if: runner.os == 'macOS'
+        run: rm -rf target/sherpa-onnx-prebuilt
+
       - name: Build Rune application
         run: cargo build --release -p asr-studio
 

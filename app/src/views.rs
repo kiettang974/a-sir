@@ -1245,7 +1245,7 @@ fn nav_rail(s: &State, t: tok::Theme) -> El {
         .child(divider())
         .child(el().h(space::S1))
         // Main nav group (exact Tauri .app-nav-items)
-        .child(nav_btn("nav-records", Icon::FileText, "Bản ghi", s.view == MainView::Records, Box::new(|s, _| {
+        .child(nav_btn("nav-records", Icon::FileText, if s.view == MainView::Records && !s.narrow_queue_open { "Hiện danh sách" } else { "Bản ghi" }, s.view == MainView::Records, Box::new(|s, _| {
             if s.view == MainView::Records {
                 s.narrow_queue_open = !s.narrow_queue_open;
             } else {
@@ -1305,6 +1305,14 @@ fn queue_sidebar(s: &State, t: tok::Theme) -> El {
         .items_center()
         .gap(space::S1)
         .child(text("Bản ghi").font(type_::TITLE).color(t.text).grow(1.0))
+        .child(icon_only_btn(
+            "queue-hide",
+            Icon::Close,
+            "Thu gọn danh sách bản ghi",
+            false,
+            t,
+            |s, _| s.narrow_queue_open = false,
+        ))
         .child(icon_only_btn(
             "queue-new-grp-ico",
             if s.new_group_open { Icon::Close } else { Icon::FolderPlus },

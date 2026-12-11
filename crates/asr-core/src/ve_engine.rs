@@ -2227,9 +2227,9 @@ fn m_swimlane(e: &Value) -> Result<Vec<Value>, String> {
         let lane_w = lane_widths[lane_idx];
         let inset = (lane_w * 0.1).min(12.0);
         let decision = k == "decision";
-        // AI specs sometimes give decision diamonds nearly the full lane width. Keep
-        // them visually subordinate to the lane while wrapping long labels as needed.
-        let max_width = if decision {
+        // Keep diamonds requested at lane width or wider compact. Other diamonds
+        // can use the inset lane width to avoid wrapping short labels.
+        let max_width = if decision && f64_at(n, "w", 0.0) >= lane_w {
             (lane_w * 0.68).min(lane_w - 2.0 * inset)
         } else {
             lane_w - 2.0 * inset

@@ -60,6 +60,7 @@ jobs:
 
       - name: Stage Windows release binary
         if: runner.os == 'Windows'
+        shell: bash
         run: |
           mkdir -p dist
           cp target/release/asr-studio.exe dist/A-Sir-Rune-Windows.exe

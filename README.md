@@ -8,18 +8,18 @@ Vào trang [Releases](../../releases) và tải bản phù hợp:
 
 | Hệ điều hành | File cần tải |
 | --- | --- |
-| macOS 13 trở lên | `A-Sir-Rune-macOS.zip` |
-| Windows 10/11 (64-bit) | `A-Sir_*_x64-setup.exe` hoặc `.msi` |
+| macOS 13 trở lên | `A-Sir-Rune-macOS.dmg` |
+| Windows 10/11 (64-bit) | `A-Sir-Rune-Windows.exe` |
 
-**macOS:** giải nén ZIP, kéo `A-Sir-Rune.app` vào thư mục Applications, rồi mở Terminal và dán lệnh sau để gỡ cờ quarantine của đúng ứng dụng vừa cài:
+**macOS:** mở DMG, kéo `A-Sir-Rune.app` vào Applications. Mở Terminal và dán lệnh sau:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/A-Sir-Rune.app"
 ```
 
-Sau đó mở A-Sir từ Applications. Bản tải về chưa được Apple notarize nên macOS có thể vẫn hiện cảnh báo khi mở lần đầu.
+Sau đó mở A-Sir từ Applications. Bản tải về chưa được Apple notarize.
 
-**Windows:** chạy file cài đặt rồi làm theo hướng dẫn.
+**Windows:** tải và chạy `A-Sir-Rune-Windows.exe`.
 
 Lần đầu mở, A-Sir hướng dẫn tải model chép lời và cho phép bỏ qua bước nhập API key. Sau đó, bạn có thể thêm key của Gemini, ChatGPT hoặc Claude trong **Cấu hình → Tài khoản AI**. Để kiểm tra phiên bản mới, mở **Cấu hình → Cập nhật**.
 

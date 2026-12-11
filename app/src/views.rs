@@ -621,11 +621,10 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                             .key("fs-node-note-input")
                             .w_full()
                             .label("Ghi chú nút")
-                            .placeholder("Ghi chú… (Enter để lưu)", t.text_secondary)
+                            .placeholder("Nhập ghi chú… (click ra ngoài để lưu)", t.text_secondary)
                             .color(t.text)
                             .wrap()
                             .on_edit(|s: &mut State| &mut s.diagram_note_edit)
-                            .on_submit(|s: &mut State, _| s.finish_diagram_note_edit())
                             .on_focus_lost(|s: &mut State, _| s.finish_diagram_note_edit()),
                     ),
             );
@@ -5109,7 +5108,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 );
             }
 
-            // Minimal Tauri-style floating inline note editor (Enter or click outside auto-saves; Esc cancels)
+            // Enter adds a line; leaving the field saves the note.
             if s.diagram_editing_node.is_some() {
                 let (left, top) = s.diagram_note_pos.unwrap_or((16.0, 16.0));
                 stage_hit = stage_hit.child(
@@ -5128,11 +5127,10 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                                 .key("diag-node-note-input")
                                 .w_full()
                                 .label("Ghi chú nút")
-                                .placeholder("Ghi chú… (Enter để lưu)", t.text_secondary)
+                                .placeholder("Nhập ghi chú… (click ra ngoài để lưu)", t.text_secondary)
                                 .color(t.text)
                                 .wrap()
                                 .on_edit(|s: &mut State| &mut s.diagram_note_edit)
-                                .on_submit(|s: &mut State, _| s.finish_diagram_note_edit())
                                 .on_focus_lost(|s: &mut State, _| s.finish_diagram_note_edit()),
                         ),
                 );

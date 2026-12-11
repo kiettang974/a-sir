@@ -62,14 +62,18 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           mkdir -p dist
-          cp target/release/asr-studio.exe dist/asr-studio.exe
+          cp target/release/asr-studio.exe dist/A-Sir-Rune-Windows.exe
 
       - name: Bundle macOS application with icon
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
           ./scripts/bundle-macos-rune.sh "$PWD/dist/A-Sir-Rune.app"
-          ditto -c -k --sequesterRsrc --keepParent dist/A-Sir-Rune.app dist/A-Sir-Rune-macOS.zip
+          mkdir -p dist/dmg/A-Sir-Rune.app
+          ditto dist/A-Sir-Rune.app dist/dmg/A-Sir-Rune.app
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "A-Sir" -srcfolder dist/dmg -ov -format UDZO dist/A-Sir-Rune-macOS.dmg
+          rm -rf dist/dmg
 
       - name: Upload application binary
         uses: actions/upload-artifact@v4
@@ -98,10 +102,8 @@ jobs:
       - name: Package release binaries
         run: |
           test -s dist/asr-studio
-          test -s dist/asr-studio.exe
-          test -s dist/A-Sir-Rune-macOS.zip
-          cd dist
-          zip -j asr-studio-windows.zip asr-studio.exe
+          test -s dist/A-Sir-Rune-Windows.exe
+          test -s dist/A-Sir-Rune-macOS.dmg
 
       - name: Publish GitHub Release
         env:
@@ -114,6 +116,20 @@ jobs:
             found { print }
           ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
+          cat >> "$RUNNER_TEMP/release-notes.md" <<'EOF'
+
+          ### Cài đặt trên macOS
+
+          Mở `A-Sir-Rune-macOS.dmg`, kéo `A-Sir-Rune.app` vào Applications. Mở Terminal và dán:
+
+          ```bash
+          xattr -dr com.apple.quarantine "/Applications/A-Sir-Rune.app"
+          ```
+
+          ### Windows
+
+          Tải và chạy `A-Sir-Rune-Windows.exe`.
+          EOF
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" \
               --repo "$GITHUB_REPOSITORY" \
@@ -129,7 +145,7 @@ jobs:
               --latest
           fi
           gh release upload "$GITHUB_REF_NAME" \
-            dist/A-Sir-Rune-macOS.zip \
-            dist/asr-studio-windows.zip \
+            dist/A-Sir-Rune-macOS.dmg \
+            dist/A-Sir-Rune-Windows.exe \
             --repo "$GITHUB_REPOSITORY" \
             --clobber

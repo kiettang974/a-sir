@@ -514,6 +514,7 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                 let sx = (p.x - ox) / fit;
                 let sy = (p.y - oy) / fit;
                 s.finish_diagram_note_edit();
+                if s.diagram_editing_node.is_some() { return; }
                 if let Some(hb) = diagram_ui::hit_test(&s.diagram_hitboxes, sx, sy).cloned() {
                     let existing = s
                         .diagram_json
@@ -836,7 +837,14 @@ pub fn root_view(s: &State, _cx: &mut Cx<State>) -> El {
                     })))
         );
     }
-    if s.status_error
+    if s.diagram_conflict && s.diagram_editing_node.is_some() {
+        shell = shell.child(row().absolute(16.0, 60.0).padding(space::S2).fill(t.card)
+            .gap(space::S2).items_center()
+            .child(text("Sơ đồ đã đổi. Sao chép ghi chú trước khi tải lại.").font(type_::LABEL).color(t.text).wrap())
+            .child(btn("reload-external-diagram", "Bỏ nháp và tải lại", false, t, |s, _| {
+                s.discard_diagram_draft();
+            })));
+    } else if s.status_error
         && let Some(msg) = &s.status_msg
     {
         shell = shell.child(floating_toast(msg, true, false, false, t));
@@ -2962,6 +2970,7 @@ fn trigger_note_generate(s: &mut State, id: u64, mode_override: Option<crate::fe
     let mode = note_mode;
     let lang = note_lang.clone();
     let local_cfg = local_llm_snap.clone();
+    let expected = s.note_json.clone();
     s.btn_busy("note-gen", "Đang tạo nội dung…");
     s.start_working(format!("Đang tạo {}…", mode.label()), 22);
     std::thread::spawn(move || {
@@ -3060,7 +3069,7 @@ fn trigger_note_generate(s: &mut State, id: u64, mode_override: Option<crate::fe
                 serde_json::to_value(&draft).map_err(|e| e.to_string())?
             };
             let html = note_value_to_email_html(&val);
-            tr.save_note(&val, &html)?;
+            tr.save_note_checked(&val, &html, expected.as_ref())?;
             Ok(val)
         })();
         if let Some(h) = handle {
@@ -3068,6 +3077,8 @@ fn trigger_note_generate(s: &mut State, id: u64, mode_override: Option<crate::fe
                 s.stop_working();
                 match res {
                     Ok(val) => {
+                        s.btn_clear("note-gen");
+                        if s.selected_job != Some(id) || s.note_editing { return; }
                         s.note_json = Some(val);
                         s.refresh_tasks_and_insights();
                         s.btn_flash("note-gen", "✓ Đã tạo xong", false);
@@ -3211,11 +3222,7 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                 let Some(cur) = s.note_json.clone() else { return };
                 let terms = s.backend.workspace.glossary();
                 let res = asr_core::summary::sync_note_value_glossary(cur, &terms);
-                let html = note_value_to_email_html(&res.draft);
-                if let Ok(tr) = s.backend.runner.transcript(id) {
-                    let _ = tr.save_note(&res.draft, &html);
-                }
-                s.note_json = Some(res.draft);
+                if !s.persist_note(id, res.draft) { return; }
                 s.btn_flash(
                     "note-sync-gl",
                     format!("✓ Đã sửa {} chỗ", res.replacements),
@@ -3618,7 +3625,6 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .gap(space::S2)
                     .child(action_btn(s, "note-save-edit", "Lưu biên bản", true, false, t, |s, _| {
                         s.save_note_edit();
-                        s.btn_flash("note-edit-toggle", "✓ Đã lưu", false);
                     }))
                     .child(btn("note-cancel-edit", "Huỷ", false, t, |s, _| {
                         s.note_editing = false;
@@ -3716,6 +3722,9 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                             .child(btn(format!("nr-del-{i}"), "Xoá", false, t, move |s, _| {
                                 if i < s.note_rows_edit.len() {
                                     s.note_rows_edit.remove(i);
+                                    if let Some(items) = s.edit_items["rows"].as_array_mut() && i < items.len() {
+                                        items.remove(i);
+                                    }
                                 }
                             })),
                     )
@@ -3784,6 +3793,9 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .child(btn(format!("nact-del-{i}"), "Xoá", false, t, move |s, _| {
                         if i < s.note_actions_edit.len() {
                             s.note_actions_edit.remove(i);
+                            if let Some(items) = s.edit_items["actions"].as_array_mut() && i < items.len() {
+                                items.remove(i);
+                            }
                         }
                     })),
             );
@@ -3816,6 +3828,9 @@ fn note_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                     .child(btn(format!("npend-del-{i}"), "Xoá", false, t, move |s, _| {
                         if i < s.note_pending_edit.len() {
                             s.note_pending_edit.remove(i);
+                            if let Some(items) = s.edit_items["pending"].as_array_mut() && i < items.len() {
+                                items.remove(i);
+                            }
                         }
                     })),
             );
@@ -4363,9 +4378,7 @@ fn trigger_diagram_generate(s: &mut State, id: u64, force: bool) {
             &umode,
             &source,
         );
-        if let Ok(tr) = s.backend.runner.transcript(id) {
-            let _ = tr.save_diagram(&payload);
-        }
+        if !s.persist_diagram(id, payload) { return; }
         s.diagram_json = Some(cached.clone());
         s.diagram_initial = Some(cached);
         s.diagram_editing_node = None;
@@ -4383,6 +4396,7 @@ fn trigger_diagram_generate(s: &mut State, id: u64, force: bool) {
     let backend = s.backend.clone();
     let handle = s.handle.clone();
     let variants_snap = s.diagram_variants.clone();
+    let expected = s.diagram_base.clone();
     let local_cfg = s.local_llm.clone();
     s.btn_busy("diag-gen", "Đang tạo sơ đồ…");
     s.start_working(
@@ -4448,21 +4462,18 @@ fn trigger_diagram_generate(s: &mut State, id: u64, force: bool) {
             let val = serde_json::to_value(&diag).map_err(|e| e.to_string())?;
             let payload =
                 diagram_ui::build_persist_payload(&val, &variants_snap, &strategy, &umode, &source);
-            tr.save_diagram(&payload)?;
-            Ok(val)
+            tr.save_diagram_checked(&payload, expected.as_ref())?;
+            Ok(payload)
         })();
         if let Some(h) = handle {
             h.update(move |s, _| {
                 s.stop_working();
                 match res {
-                    Ok(val) => {
-                        let k = diagram_ui::variant_cache_key(&strategy, &umode, &source);
-                        s.diagram_variants.insert(k, val.clone());
-                        s.diagram_json = Some(val.clone());
-                        s.diagram_initial = Some(val);
-                        s.diagram_editing_node = None;
+                    Ok(payload) => {
+                        s.btn_clear("diag-gen");
+                        if s.selected_job != Some(id) || s.diagram_editing_node.is_some() { return; }
+                        s.apply_diagram(Some(payload));
                         s.diagram_focus_node = None;
-                        s.recompute_diagram_stale();
                         s.rebuild_diagram_pixels();
                         s.btn_flash("diag-gen", "✓ Đã tạo sơ đồ", false);
                         s.set_status("Đã tạo và lưu sơ đồ.", false);
@@ -4777,17 +4788,17 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                             obj.insert("uncertaintyMode".into(), serde_json::json!(mid));
                         }
                         let k = diagram_ui::variant_cache_key(&s.diagram_strategy, &mid, &s.diagram_source);
-                        s.diagram_variants.insert(k, cur.clone());
+                        let mut variants = s.diagram_variants.clone();
+                        variants.insert(k, cur.clone());
                         let payload = diagram_ui::build_persist_payload(
                             &cur,
-                            &s.diagram_variants,
+                            &variants,
                             &s.diagram_strategy,
                             &mid,
                             &s.diagram_source,
                         );
-                        if let Ok(tr) = s.backend.runner.transcript(id) {
-                            let _ = tr.save_diagram(&payload);
-                        }
+                        if !s.persist_diagram(id, payload) { return; }
+                        s.diagram_variants = variants;
                         s.diagram_json = Some(cur);
                         s.rebuild_diagram_pixels();
                         s.btn_flash("diag-unc-btn", "✓ Đã cập nhật", false);
@@ -5073,6 +5084,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                                     return;
                                 }
                                 s.finish_diagram_note_edit();
+                                if s.diagram_editing_node.is_some() { return; }
                                 let existing = s
                                     .diagram_json
                                     .as_ref()
@@ -5203,6 +5215,7 @@ fn diagram_tab(s: &State, id: u64, title: &str, t: tok::Theme) -> El {
                         .fill(t.bg)
                         .child(text(format!("{nlabel}: {ntext}")).font(type_::BODY).color(t.text).grow(1.0).wrap())
                         .child(btn(format!("unote-edit-{nid}"), "Sửa", false, t, move |s, tx| {
+                            if s.diagram_editing_node.is_some() { return; }
                             s.diagram_note_edit = TextEdit::new(ntxt_edit.clone());
                             s.diagram_editing_node = Some((nid_edit.clone(), nlbl_edit.clone()));
                             s.diagram_focus_node = Some(nid_edit.clone());
@@ -7839,11 +7852,7 @@ pub fn pump_chat_actions(s: &mut State) -> bool {
             if let Some(cur) = s.note_json.clone() {
                 let terms = s.backend.workspace.glossary();
                 let res = asr_core::summary::sync_note_value_glossary(cur, &terms);
-                let html = note_value_to_email_html(&res.draft);
-                if let Ok(tr) = s.backend.runner.transcript(id) {
-                    let _ = tr.save_note(&res.draft, &html);
-                }
-                s.note_json = Some(res.draft);
+                if !s.persist_note(id, res.draft) { return true; }
             }
         }
         A::AddBookmark { timestamp, note } => {

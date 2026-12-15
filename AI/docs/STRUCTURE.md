@@ -44,6 +44,7 @@ Vị trí file trên máy (đặt trong `app/src/main.rs` `main`):
 ### Máy chủ MCP tùy chọn
 
 - [tools/asr-studio-mcp](../../tools/asr-studio-mcp/README.md) chạy riêng với ứng dụng desktop. `server.py` đăng ký công cụ và tài nguyên MCP Apps, `goodnotes_pdf.py` dựng SVG và PDF.
+- `revisions.py` và `crates/asr-core/src/transcript.rs` cùng khóa tệp, so sánh phiên bản và lưu bản cũ ở `.asr-history/<tên tệp JSON>/`. `app/src/main.rs` gọi `State::poll_documents` trong `app/src/state.rs` để nhận thay đổi mà không ghi đè bản nháp đang sửa.
 - `views/app.js` và `views/style.css` hiển thị biên bản, công việc và sơ đồ. `views/build.mjs` đóng gói giao diện. `views/probe.py` kiểm tra stdio và `views/test.mjs` kiểm tra tương tác bằng dữ liệu giả.
 
 ## 2. Từng file

@@ -15,6 +15,7 @@ from mcp.server.apps import Apps
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 
+import revisions
 from goodnotes_pdf import (
     PAGE_SIZES_MM,
     TEMPLATE_STYLES,
@@ -24,7 +25,7 @@ from goodnotes_pdf import (
     render_html_to_pdf,
 )
 
-VIEW_URI = "ui://asr-studio/meeting-v1.html"
+VIEW_URI = "ui://asr-studio/meeting-v2.html"
 view_file = Path(__file__).with_name("views") / "meeting.html"
 apps = Apps()
 view_meta = None
@@ -38,7 +39,9 @@ mcp = MCPServer(
     instructions=(
         "Local MCP server for ASR Studio recordings (read, search, and text-import pipeline). "
         "Read tools: list_recordings, get_transcript, get_meeting_note, get_diagram, get_ai_edits, "
-        "search_recordings, list_action_items. "
+        "search_recordings, list_action_items, document_history. "
+        "Read the current revision before replacing documents. Use update_action for individual tasks. "
+        "On conflict, show the difference before retrying. Use restore_document to roll back. "
         "Text-to-ASR-Studio pipeline (without Whisper): import_text_recording -> save_ai_fixed -> "
         "save_diagram -> save_meeting_note. All saved files follow ASR Studio's exact schemas."
     ),
@@ -382,7 +385,7 @@ def get_meeting_note(recording_id: str) -> dict[str, Any]:
     if "note" not in files:
         raise ValueError(f"Recording {rec['id']!r} does not have a _note.json file.")
 
-    data = _safe_load_json(files["note"])
+    data, revision = revisions.read(files["note"])
     if not isinstance(data, dict):
         raise ValueError(f"Failed to parse JSON in {files['note']}")
 
@@ -392,6 +395,7 @@ def get_meeting_note(recording_id: str) -> dict[str, Any]:
             {
                 "title": row.get("title", ""),
                 "agreed": _strip_html(row.get("agreed", "")),
+                "fields": row.get("fields", {}),
                 "note": row.get("note", ""),
                 "uncertain": row.get("uncertain") or [],
                 "evidence": row.get("evidence") or [],
@@ -413,9 +417,12 @@ def get_meeting_note(recording_id: str) -> dict[str, Any]:
 
     return {
         "recording_id": rec["id"],
+        "revision": revision,
         "file": str(files["note"]),
         "used_model": data.get("usedModel"),
         "intro": data.get("intro", ""),
+        "summary": data.get("summary", ""),
+        "greeting": data.get("greeting", ""),
         "discussion": data.get("discussion") or [],
         "agreed_items": agreed_items,
         "actions": data.get("actions") or [],
@@ -467,7 +474,7 @@ def get_diagram(
     if "diagram" not in files:
         raise ValueError(f"Recording {rec['id']!r} does not have a _diagram.json file.")
 
-    data = _safe_load_json(files["diagram"])
+    data, revision = revisions.read(files["diagram"])
     if not isinstance(data, dict):
         raise ValueError(f"Failed to parse JSON in {files['diagram']}")
 
@@ -496,8 +503,10 @@ def get_diagram(
 
     result: dict[str, Any] = {
         "recording_id": rec["id"],
+        "revision": revision,
         "file": str(files["diagram"]),
         "active_variant": active_key,
+        "requested_variant": variant,
         "available_variants": list(variants.keys()) if isinstance(variants, dict) else [],
         "title": source.get("title") or data.get("title"),
         "summary": source.get("summary") or data.get("summary"),
@@ -722,19 +731,25 @@ def list_action_items(
     for rec in sorted(recordings.values(), key=lambda r: r["latest_mtime"], reverse=True):
         if "note" not in rec["files"]:
             continue
-        note = _safe_load_json(rec["files"]["note"])
+        try:
+            note, revision = revisions.read(rec["files"]["note"])
+        except (ValueError, OSError):
+            continue
         if not isinstance(note, dict):
             continue
 
-        for act in note.get("actions") or []:
+        for index, act in enumerate(note.get("actions") or []):
             if only_unassigned and act.get("owner"):
                 continue
             actions.append(
                 {
                     "recording_id": rec["id"],
                     "task": act.get("task", ""),
+                    "action_index": index,
+                    "revision": revision,
+                    "done": bool(act.get("done")),
                     "owner": act.get("owner"),
-                    "deadline": act.get("deadline"),
+                    "deadline": act.get("deadline") or act.get("due"),
                     "missing": act.get("missing") or [],
                     "evidence": act.get("evidence") or [],
                 }
@@ -754,6 +769,7 @@ def list_action_items(
                 )
 
     return {
+        "filters": {"folder": folder, "only_unassigned": only_unassigned},
         "action_count": len(actions),
         "pending_count": len(pending),
         "actions": actions,
@@ -916,11 +932,17 @@ def _layout_ve_elements(
     return ve_elements
 
 
-def _render_note_html(
-    greeting: str,
-    intro: str,
-    rows: list[dict[str, Any]],
-) -> str:
+def _render_note_html(value: dict[str, Any]) -> str:
+    greeting = str(value.get("greeting") or "")
+    intro = str(value.get("intro") or value.get("summary") or "")
+    rows = value.get("rows") or []
+    discussion = "".join(f"<li>{html.escape(str(item))}</li>" for item in value.get("discussion") or [])
+    tasks = []
+    for action in value.get("actions") or []:
+        parts = [action.get("task"), action.get("owner"), action.get("deadline") or action.get("due")]
+        text = " · ".join(html.escape(str(part)) for part in parts if part)
+        tasks.append(f"<li>{'✓ ' if action.get('done') else ''}{text}</li>")
+    action_html = "<p><b>Việc cần làm</b></p><ul>" + "".join(tasks) + "</ul>" if tasks else ""
     font = "font-family:'Times New Roman',Times,serif;font-size:11pt;"
     th_style = (
         f"background:#2F5D46;color:#ffffff;border:1px solid #2F5D46;"
@@ -933,11 +955,9 @@ def _render_note_html(
         bg = "#FFFFFF" if idx % 2 == 1 else "#F3F5F7"
         title = html.escape(str(row.get("title", "")))
         agreed_raw = str(row.get("agreed", ""))
-        # Preserve basic <b> / <br> formatting if already HTML, otherwise convert newlines
-        if "<b>" in agreed_raw or "<br>" in agreed_raw:
-            agreed_html = agreed_raw
-        else:
-            agreed_html = html.escape(agreed_raw).replace("\n", "<br>")
+        agreed_html = html.escape(agreed_raw).replace("\n", "<br>")
+        for tag in ("b", "/b", "br"):
+            agreed_html = agreed_html.replace(f"&lt;{tag}&gt;", f"<{tag}>")
         note_text = html.escape(str(row.get("note", ""))).replace("\n", "<br>")
         body_rows.append(
             f'<tr style="background:{bg}">'
@@ -951,7 +971,7 @@ def _render_note_html(
     return (
         '<!doctype html><html lang="vi"><meta charset="utf-8"><body>'
         f'<p style="{font}">{html.escape(greeting)}</p>'
-        f'<p style="{font}">{html.escape(intro)}</p>'
+        f'<p style="{font}">{html.escape(intro)}</p><ul>{discussion}</ul>'
         '<table style="border-collapse:collapse;width:100%">'
         "<thead><tr>"
         f'<th style="{th_style}">#</th>'
@@ -960,7 +980,7 @@ def _render_note_html(
         f'<th style="{th_style}">Ghi chú</th>'
         "</tr></thead>"
         f"<tbody>{''.join(body_rows)}</tbody>"
-        "</table></body></html>"
+        f"</table>{action_html}</body></html>"
     )
 
 
@@ -1111,8 +1131,11 @@ def save_diagram(
     uncertainties: list[dict[str, Any]] | None = None,
     provider: str = "MCP",
     model: str = "mcp-client",
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
     """Generate and save an ASR Studio compatible <name>_diagram.json with automatic node layout.
+
+    Existing documents require expected_revision from get_diagram. Omit only for creation.
 
     Args:
         recording_id: Recording ID from import_text_recording or list_recordings.
@@ -1163,21 +1186,21 @@ def save_diagram(
         "veElements": ve_elements,
     }
 
+    previous, _ = revisions.read(diagram_path)
     payload = {
         "activeKey": "auto::inline",
         **variant_body,
         "transcriptHash": transcript_hash,
         "variants": {
+            **((previous or {}).get("variants") or {}),
             "auto::inline": variant_body,
         },
     }
 
-    diagram_path.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    revision = revisions.save(diagram_path, payload, expected_revision)
 
     return {
+        "revision": revision,
         "recording_id": rec["id"],
         "diagram_json": str(diagram_path),
         "title": title,
@@ -1197,8 +1220,11 @@ def save_meeting_note(
     intro: str = "",
     greeting: str = "",
     used_model: str = "mcp-client",
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
     """Save structured meeting summary as <name>_note.json and <name>_note.html in ASR Studio format.
+
+    Existing documents require expected_revision from get_meeting_note. Omit only for creation.
 
     Args:
         recording_id: Recording ID from import_text_recording or list_recordings.
@@ -1246,6 +1272,7 @@ def save_meeting_note(
         formatted_actions.append(
             {
                 "task": str(act.get("task", "")),
+                "done": bool(act.get("done", False)),
                 "owner": owner,
                 "deadline": deadline,
                 "missing": missing,
@@ -1271,7 +1298,9 @@ def save_meeting_note(
             }
         )
 
+    previous, _ = revisions.read(note_json_path)
     payload = {
+        **(previous or {}),
         "actions": formatted_actions,
         "discussion": [str(d) for d in discussion],
         "fallbackFrom": None,
@@ -1282,16 +1311,13 @@ def save_meeting_note(
         "usedModel": used_model,
     }
 
-    note_json_path.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    note_html_path.write_text(
-        _render_note_html(greeting=greeting, intro=intro, rows=rows),
-        encoding="utf-8",
+    revision = revisions.save(
+        note_json_path, payload, expected_revision,
+        _render_note_html(payload),
     )
 
     return {
+        "revision": revision,
         "recording_id": rec["id"],
         "note_json": str(note_json_path),
         "note_html": str(note_html_path),
@@ -1299,6 +1325,71 @@ def save_meeting_note(
         "action_count": len(formatted_actions),
         "pending_count": len(formatted_pending),
     }
+
+
+def _document_path(recording_id: str, kind: str) -> Path:
+    if kind not in ("note", "diagram"):
+        raise ValueError("Choose note or diagram")
+    root = _get_data_dir()
+    parent, base = _recording_base_path(root, _resolve_recording(root, recording_id))
+    return parent / f"{base}_{kind}.json"
+
+
+@mcp.tool()
+def update_action(recording_id: str, action_index: int, expected_revision: str,
+                  done: bool | None = None, task: str | None = None,
+                  owner: str | None = None, deadline: str | None = None) -> dict[str, Any]:
+    """Edit one task by zero-based index and note revision. Empty owner/deadline clears the field."""
+    path = _document_path(recording_id, "note")
+    value, current = revisions.read(path)
+    if not value or current != expected_revision:
+        raise ValueError("Conflict: reload the meeting note before updating.")
+    actions = value.get("actions") or []
+    if not 0 <= action_index < len(actions):
+        raise ValueError("Unknown action")
+    item = actions[action_index]
+    if task is not None:
+        if not task.strip():
+            raise ValueError("Empty task")
+        item["task"] = task.strip()
+    if done is not None:
+        item["done"] = done
+    if owner is not None:
+        item["owner"] = owner.strip() or None
+    if deadline is not None:
+        item["deadline"] = deadline.strip() or None
+        item.pop("due", None)
+    if owner is not None or deadline is not None:
+        item["missing"] = [msg for key, msg in (
+            (item.get("owner"), "Chưa giao người phụ trách"),
+            (item.get("deadline") or item.get("due"), "Chưa đặt thời hạn"),
+        ) if not key]
+    page = _render_note_html(value)
+    return {"revision": revisions.save(path, value, current, page), "action": item}
+
+
+@mcp.tool()
+def document_history(recording_id: str, kind: str) -> dict[str, Any]:
+    """List local versions of a note or diagram, newest first. Version IDs are Unix nanoseconds."""
+    path = _document_path(recording_id, kind)
+    _, revision = revisions.read(path)
+    versions = sorted((p.stem for p in revisions.history(path).glob("*.snapshot")
+                       if p.stem.isdecimal()), key=int, reverse=True)
+    return {"revision": revision, "versions": versions}
+
+
+@mcp.tool()
+def restore_document(recording_id: str, kind: str, version: str, expected_revision: str) -> dict[str, Any]:
+    """Restore a note or diagram version from document_history. Archives current content first."""
+    path = _document_path(recording_id, kind)
+    if not version.isascii() or not version.isdecimal():
+        raise ValueError("Invalid version")
+    snapshot = json.loads((revisions.history(path) / f"{version}.snapshot").read_bytes())
+    value = snapshot["data"]
+    page = None
+    if kind == "note":
+        page = snapshot.get("html") or _render_note_html(value)
+    return {"revision": revisions.save(path, value, expected_revision, page)}
 
 
 @mcp.tool()

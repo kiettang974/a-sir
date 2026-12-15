@@ -11,17 +11,32 @@ try {
   page.on("pageerror", e=>errors.push(e.message));
   page.on("request", r=>{if (/^https?:/.test(r.url())) errors.push(r.url())});
   await page.setContent('<iframe sandbox="allow-scripts" width="620" height="650"></iframe>');
-  await page.evaluate(source=>{
+  await page.evaluate(({source,original})=>{
+    const note=structuredClone(original);
     const frame = document.querySelector("iframe");
     window.send = msg=>frame.contentWindow.postMessage({jsonrpc:"2.0",...msg},"*");
     window.onmessage = ({data})=>{
       if(data.method==="ui/initialize") window.send({id:data.id,result:{
         protocolVersion:data.params.protocolVersion,hostInfo:{name:"Test",version:"1"},
-        hostCapabilities:{},hostContext:{theme:"light"}}});
+        hostCapabilities:{serverTools:{}},hostContext:{theme:"light"}}});
+      if(data.method==="tools/call"){
+        const {name,arguments:args}=data.params;
+        let content={};
+        if(name==="get_meeting_note") content=note;
+        if(name==="update_action" && args.expected_revision===note.revision){
+          note.actions[args.action_index].done=args.done;
+          note.revision="updated";
+        }
+        if(name==="document_history") content={revision:note.revision,versions:["1700000000000000000"]};
+        if(name==="restore_document" && args.expected_revision==="updated"){
+          Object.assign(note,structuredClone(original));
+        }
+        window.send({id:data.id,result:{content:[],structuredContent:content}});
+      }
       if(data.method==="ui/notifications/initialized") window.ready=true;
     };
     frame.srcdoc=source;
-  },html);
+  },{source:html,original:results.get_meeting_note.structuredContent});
   await page.waitForFunction(()=>window.ready);
   const ui=page.frameLocator("iframe");
   const show = params=>page.evaluate(params=>window.send({method:"ui/notifications/tool-result",params}),params);
@@ -29,6 +44,13 @@ try {
   await ui.getByText("Đã chốt (1)").click();
   await ui.locator("summary").click();
   await ui.getByText(/Đồng ý/).waitFor();
+  await ui.getByText("Công việc (2)").click();
+  await ui.getByRole("button",{name:"Hoàn thành"}).first().click();
+  await ui.getByText("Đã hoàn thành").waitFor();
+  await ui.getByText("Lịch sử").click();
+  await ui.getByText("Khôi phục",{exact:true}).click();
+  await ui.getByText("Xác nhận khôi phục").click();
+  await ui.getByText("Đã hoàn thành").waitFor({state:"detached"});
   await show(results.list_action_items);
   await ui.locator("select").first().selectOption("Lan");
   assert.equal(await ui.locator("article").count(),1);

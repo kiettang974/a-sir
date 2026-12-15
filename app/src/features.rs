@@ -888,7 +888,7 @@ pub fn collect_tasks_and_insights(
                         continue;
                     }
                     let owner = a.get("owner").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
-                    let due = a.get("due").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
+                    let due = a.get("deadline").or_else(|| a.get("due")).and_then(|v| v.as_str()).unwrap_or("").trim().to_owned();
                     let done = a.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
                     insights.total_tasks += 1;
                     if done {

@@ -1,5 +1,11 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.2.0 (2026-12-15)
+
+- A-Sir tự cập nhật biên bản và sơ đồ đang mở khi bạn lưu thay đổi từ ứng dụng trò chuyện. Nếu đang sửa, bạn có thể giữ bản nháp để đối chiếu với bản mới trước khi lưu.
+- Trong ứng dụng hỗ trợ gọi công cụ từ MCP Apps, bạn có thể đánh dấu công việc đã hoàn thành, mở lại công việc và khôi phục phiên bản cũ của biên bản hoặc sơ đồ.
+- Khi sửa biên bản trên máy, A-Sir giữ lại người phụ trách, thời hạn, trạng thái công việc và trích dẫn.
+
 ## v1.1.0 (2026-12-15)
 
 - Khi cài thêm máy chủ ASR Studio MCP, bạn có thể xem biên bản, mở trích dẫn và lọc công việc ngay trong ứng dụng trò chuyện hỗ trợ MCP Apps.

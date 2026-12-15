@@ -113,8 +113,14 @@ pub fn output_dir() -> PathBuf {
 
 impl Backend {
     pub fn start(on_queue: impl Fn(&Queue) + Send + Sync + 'static) -> Result<Self, String> {
-        let data_dir = app_data_dir();
-        let out_dir = output_dir();
+        Self::start_at(app_data_dir(), output_dir(), on_queue)
+    }
+
+    pub(crate) fn start_at(
+        data_dir: PathBuf,
+        out_dir: PathBuf,
+        on_queue: impl Fn(&Queue) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let recordings_dir = data_dir.join("recordings");
         let _ = std::fs::create_dir_all(&data_dir);
         let _ = std::fs::create_dir_all(&out_dir);

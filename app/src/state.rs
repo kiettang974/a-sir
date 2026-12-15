@@ -165,6 +165,13 @@ pub struct State {
     pub ai_clean_line_edit: TextEdit,
     pub ai_clean_provider: Option<Provider>,
     pub ai_clean_prov_open: bool,
+    note_stamps: BTreeMap<u64, Option<std::time::SystemTime>>,
+    last_document_poll: Option<std::time::Instant>,
+    document_conflict: bool,
+    pub diagram_conflict: bool,
+    pub edit_items: serde_json::Value,
+    edit_base: serde_json::Value,
+    pub diagram_base: Option<serde_json::Value>,
     pub note_json: Option<serde_json::Value>,
     pub note_provider: Option<Provider>,
     pub note_prov_open: bool,
@@ -376,6 +383,13 @@ impl State {
             ai_clean_line_edit: TextEdit::new(""),
             ai_clean_provider: None,
             ai_clean_prov_open: false,
+            note_stamps: BTreeMap::new(),
+            last_document_poll: None,
+            document_conflict: false,
+            diagram_conflict: false,
+            edit_items: serde_json::Value::Null,
+            edit_base: serde_json::Value::Null,
+            diagram_base: None,
             note_json: None,
             note_provider: None,
             note_prov_open: false,
@@ -558,11 +572,7 @@ impl State {
         {
             let cur = item.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
             item.insert("done".into(), serde_json::json!(!cur));
-            let html = crate::backend::note_value_to_email_html(&val);
-            if let Ok(tr) = self.backend.runner.transcript(id) {
-                let _ = tr.save_note(&val, &html);
-            }
-            self.note_json = Some(val);
+            self.persist_note(id, val);
         }
     }
 
@@ -619,6 +629,7 @@ impl State {
             self.transcript_lines.clear();
             self.ai_clean_text.clear();
             self.note_json = None;
+            self.diagram_base = None;
             self.diagram_json = None;
             self.diagram_pixels = None;
         }
@@ -630,10 +641,121 @@ impl State {
         self.reload_selected();
     }
 
+    pub fn apply_diagram(&mut self, saved: Option<serde_json::Value>) {
+        self.diagram_base = saved;
+        let default_src = if !self.ai_clean_text.trim().is_empty() { "cleaned" } else { "raw" };
+        if let Some(saved) = self.diagram_base.as_ref() {
+            let (variants, strat, umode, src_mode) =
+                crate::diagram_ui::hydrate_variants(saved, default_src);
+            let clean = crate::diagram_ui::strip_variants(saved);
+            self.diagram_variants = variants;
+            self.diagram_strategy = strat;
+            self.diagram_uncertainty_mode = umode;
+            self.diagram_source = src_mode;
+            self.diagram_initial = Some(clean.clone());
+            self.diagram_json = Some(clean);
+        } else {
+            self.diagram_variants.clear();
+            self.diagram_strategy = "auto".into();
+            self.diagram_uncertainty_mode = "off".into();
+            self.diagram_source = default_src.into();
+            self.diagram_initial = None;
+            self.diagram_json = None;
+        }
+        self.recompute_diagram_stale();
+    }
+
+    pub fn poll_documents(&mut self) -> bool {
+        if self.last_document_poll.is_some_and(|t| t.elapsed().as_secs() < 2) {
+            return false;
+        }
+        self.last_document_poll = Some(std::time::Instant::now());
+        let mut changed = false;
+        if self.view == MainView::Tasks {
+            let stamps = self.jobs.iter().filter_map(|job| {
+                let tr = self.backend.runner.transcript(job.id).ok()?;
+                Some((job.id, tr.note_path().metadata().and_then(|m| m.modified()).ok()))
+            }).collect();
+            if self.note_stamps != stamps {
+                self.note_stamps = stamps;
+                self.refresh_tasks_and_insights();
+                changed = true;
+            }
+        }
+        let Some(id) = self.selected_job else { return changed };
+        let Ok(tr) = self.backend.runner.transcript(id) else { return changed };
+        let mut blocked = false;
+        if let Ok(note) = tr.note() && note != self.note_json {
+            if self.note_editing {
+                blocked = true;
+            } else {
+                self.note_json = note;
+                self.note_open_evidence = None;
+                changed = true;
+            }
+        }
+        self.diagram_conflict = false;
+        if let Ok(diagram) = tr.diagram() && diagram != self.diagram_base {
+            if self.diagram_editing_node.is_some() || self.diagram_drag_note.is_some() {
+                self.diagram_conflict = true;
+                blocked = true;
+            } else {
+                self.diagram_focus_node = None;
+                self.apply_diagram(diagram);
+                self.rebuild_diagram_pixels();
+                changed = true;
+            }
+        }
+        if blocked && !self.document_conflict {
+            self.set_status("Có bản mới trên đĩa. Hãy sao chép nội dung đang sửa trước khi huỷ để tải lại.", true);
+            changed = true;
+        }
+        if self.document_conflict && !blocked {
+            self.set_status("Đã đồng bộ bản mới nhất.", false);
+            changed = true;
+        }
+        self.document_conflict = blocked;
+        changed
+    }
+
+    pub fn persist_note(&mut self, id: u64, value: serde_json::Value) -> bool {
+        if self.selected_job != Some(id) { return false; }
+        let html = crate::backend::note_value_to_email_html(&value);
+        match self.backend.runner.transcript(id).and_then(|tr|
+            tr.save_note_checked(&value, &html, self.note_json.as_ref())) {
+            Ok(_) => {
+                self.note_json = Some(value);
+                self.refresh_tasks_and_insights();
+                true
+            }
+            Err(e) => {
+                self.set_status(format!("Lưu biên bản lỗi: {e}"), true);
+                false
+            }
+        }
+    }
+
+    pub fn persist_diagram(&mut self, id: u64, payload: serde_json::Value) -> bool {
+        if self.selected_job != Some(id) { return false; }
+        match self.backend.runner.transcript(id).and_then(|tr|
+            tr.save_diagram_checked(&payload, self.diagram_base.as_ref())) {
+            Ok(_) => {
+                self.diagram_base = Some(payload);
+                true
+            }
+            Err(e) => {
+                self.set_status(format!("Lưu sơ đồ lỗi: {e}"), true);
+                false
+            }
+        }
+    }
+
     pub fn reload_selected(&mut self) {
         let Some(id) = self.selected_job else {
             return;
         };
+        self.document_conflict = false;
+        self.diagram_conflict = false;
         self.context = self.backend.workspace.context_store().load(id);
         self.context_notes_edit = TextEdit::new(self.context.notes.clone());
 
@@ -671,26 +793,7 @@ impl State {
                 self.ai_clean_text = tr.read_ai_cleaned().ok().flatten().unwrap_or_default();
                 self.ai_clean_meta = tr.load_ai_clean_meta();
                 self.note_json = tr.note().ok().flatten();
-                let default_src = if !self.ai_clean_text.trim().is_empty() { "cleaned" } else { "raw" };
-                if let Some(saved) = tr.diagram().ok().flatten() {
-                    let (variants, strat, umode, src_mode) =
-                        crate::diagram_ui::hydrate_variants(&saved, default_src);
-                    let clean = crate::diagram_ui::strip_variants(&saved);
-                    self.diagram_variants = variants;
-                    self.diagram_strategy = strat;
-                    self.diagram_uncertainty_mode = umode;
-                    self.diagram_source = src_mode;
-                    self.diagram_initial = Some(clean.clone());
-                    self.diagram_json = Some(clean);
-                } else {
-                    self.diagram_variants.clear();
-                    self.diagram_strategy = "auto".into();
-                    self.diagram_uncertainty_mode = "off".into();
-                    self.diagram_source = default_src.into();
-                    self.diagram_initial = None;
-                    self.diagram_json = None;
-                }
-                self.recompute_diagram_stale();
+                self.apply_diagram(tr.diagram().ok().flatten());
             }
             Err(_) => {
                 self.transcript_text.clear();
@@ -698,6 +801,7 @@ impl State {
                 self.ai_clean_text.clear();
                 self.ai_clean_meta = None;
                 self.note_json = None;
+                self.diagram_base = None;
                 self.diagram_json = None;
                 self.diagram_initial = None;
                 self.diagram_variants.clear();
@@ -825,10 +929,24 @@ impl State {
             && let Some(arr) = val.get_mut("actions").and_then(|v| v.as_array_mut())
             && let Some(item) = arr.get_mut(action_idx).and_then(|v| v.as_object_mut())
         {
+            let displayed = self.project_tasks.iter().find(|t| t.job_id == job_id && t.action_idx == action_idx);
             let cur = item.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
-            item.insert("done".into(), serde_json::json!(!cur));
+            if !displayed.is_some_and(|t| t.done == cur && item.get("task").and_then(|t| t.as_str()) == Some(t.task.as_str())) {
+                self.refresh_tasks_and_insights();
+                self.set_status("Danh sách đã thay đổi. Hãy chọn lại công việc.", true);
+                return;
+            }
+            if self.selected_job == Some(job_id) && self.note_editing {
+                self.set_status("Hãy lưu biên bản đang sửa trước.", true);
+                return;
+            }
+            let expected = val.clone();
+            val["actions"][action_idx]["done"] = serde_json::json!(!cur);
             let html = crate::backend::note_value_to_email_html(&val);
-            let _ = tr.save_note(&val, &html);
+            if let Err(e) = tr.save_note_checked(&val, &html, Some(&expected)) {
+                self.set_status(e, true);
+                return;
+            }
             if self.selected_job == Some(job_id) {
                 self.note_json = Some(val);
             }
@@ -866,38 +984,38 @@ impl State {
             &self.diagram_uncertainty_mode,
             &self.diagram_source,
         );
-        self.diagram_variants.insert(key, diag.clone());
+        let mut variants = self.diagram_variants.clone();
+        variants.insert(key, diag.clone());
         let payload = crate::diagram_ui::build_persist_payload(
             &diag,
-            &self.diagram_variants,
+            &variants,
             &self.diagram_strategy,
             &self.diagram_uncertainty_mode,
             &self.diagram_source,
         );
-        match self.backend.runner.transcript(id).and_then(|tr| tr.save_diagram(&payload)) {
-            Ok(_) => {
-                self.diagram_json = Some(diag);
-                self.rebuild_diagram_pixels();
-                self.set_status(
-                    if text.trim().is_empty() {
-                        "Đã xoá ghi chú nút."
-                    } else {
-                        "Đã lưu ghi chú nút trên sơ đồ."
-                    },
-                    false,
-                );
-            }
-            Err(e) => self.set_status(format!("Lưu ghi chú nút lỗi: {e}"), true),
+        if self.persist_diagram(id, payload) {
+            self.diagram_variants = variants;
+            self.diagram_json = Some(diag);
+            self.diagram_editing_node = None;
+            self.diagram_note_pos = None;
+            self.diagram_focus_node = None;
+            self.rebuild_diagram_pixels();
+            self.set_status(if text.trim().is_empty() { "Đã xoá ghi chú nút." } else { "Đã lưu ghi chú nút trên sơ đồ." }, false);
         }
     }
 
-    pub fn finish_diagram_note_edit(&mut self) {
-        let Some((node_id, _)) = self.diagram_editing_node.take() else {
-            return;
-        };
-        let text = self.diagram_note_edit.text.clone();
+    pub fn discard_diagram_draft(&mut self) {
+        self.diagram_editing_node = None;
         self.diagram_note_pos = None;
         self.diagram_focus_node = None;
+        self.diagram_drag_note = None;
+        self.last_document_poll = None;
+        self.poll_documents();
+    }
+
+    pub fn finish_diagram_note_edit(&mut self) {
+        let Some((node_id, _)) = self.diagram_editing_node.clone() else { return };
+        let text = self.diagram_note_edit.text.clone();
         self.save_diagram_node_note(&node_id, &text, None);
     }
 
@@ -963,6 +1081,8 @@ impl State {
         self.note_rows_edit = rows;
         self.note_actions_edit = actions;
         self.note_pending_edit = pending;
+        self.edit_base = val.clone();
+        self.edit_items = val.clone();
         self.note_editing = true;
     }
 
@@ -970,10 +1090,11 @@ impl State {
         let Some(id) = self.selected_job else {
             return;
         };
-        let mut val = self
-            .note_json
-            .clone()
-            .unwrap_or_else(|| serde_json::json!({}));
+        if self.note_json.as_ref() != Some(&self.edit_base) {
+            self.set_status("Biên bản đã đổi. Hãy sao chép bản nháp trước khi tải lại.", true);
+            return;
+        }
+        let mut val = self.edit_base.clone();
         if let Some(obj) = val.as_object_mut() {
             obj.insert(
                 "summary".into(),
@@ -988,57 +1109,41 @@ impl State {
                 .map(|l| serde_json::Value::String(l.to_owned()))
                 .collect();
             obj.insert("discussion".into(), serde_json::Value::Array(disc));
-            let items: Vec<serde_json::Value> = self
-                .note_rows_edit
-                .iter()
-                .filter(|(t, c, n)| {
-                    !t.text.trim().is_empty()
-                        || !c.text.trim().is_empty()
-                        || !n.text.trim().is_empty()
-                })
-                .map(|(t, c, n)| {
-                    serde_json::json!({
-                        "title": t.text.trim(),
-                        "agreed": c.text.trim(),
-                        "note": n.text.trim(),
-                    })
-                })
-                .collect();
-            obj.insert("rows".into(), serde_json::Value::Array(items));
-            let actions: Vec<serde_json::Value> = self
-                .note_actions_edit
-                .iter()
-                .filter(|a| !a.text.trim().is_empty())
-                .map(|a| serde_json::json!({ "task": a.text.trim(), "done": false }))
-                .collect();
+            let mut rows = Vec::new();
+            for (i,(title, agreed, note)) in self.note_rows_edit.iter().enumerate() {
+                if [title, agreed, note].iter().all(|e| e.text.trim().is_empty()) { continue; }
+                let mut row = self.edit_items["rows"][i].clone();
+                row["title"] = serde_json::json!(title.text.trim());
+                row["agreed"] = serde_json::json!(agreed.text.trim());
+                row["note"] = serde_json::json!(note.text.trim());
+                rows.push(row);
+            }
+            obj.insert("rows".into(), serde_json::Value::Array(rows));
+            let mut actions = Vec::new();
+            for (i, edit) in self.note_actions_edit.iter().enumerate() {
+                if edit.text.trim().is_empty() { continue; }
+                let mut action = self.edit_items["actions"][i].clone();
+                if action.is_null() { action = serde_json::json!({"done":false}); }
+                action["task"] = serde_json::json!(edit.text.trim());
+                actions.push(action);
+            }
             obj.insert("actions".into(), serde_json::Value::Array(actions));
-            let pending: Vec<serde_json::Value> = self
-                .note_pending_edit
-                .iter()
-                .filter(|(t, r)| !t.text.trim().is_empty() || !r.text.trim().is_empty())
-                .map(|(t, r)| {
-                    serde_json::json!({
-                        "row": { "title": t.text.trim(), "agreed": "", "note": "" },
-                        "reason": r.text.trim(),
-                    })
-                })
-                .collect();
+            let mut pending = Vec::new();
+            for (i,(title, reason)) in self.note_pending_edit.iter().enumerate() {
+                if title.text.trim().is_empty() && reason.text.trim().is_empty() { continue; }
+                let mut item = self.edit_items["pending"][i].clone();
+                if item.is_null() { item = serde_json::json!({"row":{"agreed":"","note":""}}); }
+                item["row"]["title"] = serde_json::json!(title.text.trim());
+                item["reason"] = serde_json::json!(reason.text.trim());
+                pending.push(item);
+            }
             obj.insert("pending".into(), serde_json::Value::Array(pending));
         }
-        let html = crate::backend::note_value_to_email_html(&val);
-        match self
-            .backend
-            .runner
-            .transcript(id)
-            .and_then(|tr| tr.save_note(&val, &html))
-        {
-            Ok(_) => {
-                self.note_json = Some(val);
-                self.note_editing = false;
-        self.note_open_evidence = None;
-                self.set_status("Đã lưu thay đổi biên bản.", false);
-            }
-            Err(e) => self.set_status(format!("Lưu biên bản lỗi: {e}"), true),
+        if self.persist_note(id, val) {
+            self.note_editing = false;
+            self.note_open_evidence = None;
+            self.set_status("Đã lưu thay đổi biên bản.", false);
+            self.btn_flash("note-edit-toggle", "✓ Đã lưu", false);
         }
     }
 
@@ -1156,4 +1261,57 @@ fn build_goodnotes_previews() -> Vec<(&'static str, &'static str, &'static str, 
             (*id, *name, *desc, px)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn external_updates_preserve_edits_and_action_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Backend::start_at(root.path().join("data"), root.path().join("out"), |_| {}).unwrap();
+        let source = root.path().join("demo.txt");
+        std::fs::write(&source, "Test").unwrap();
+        let id = backend.runner.import_text_in_group(source, None, None).unwrap();
+        let tr = backend.runner.transcript(id).unwrap();
+        let mut state = State::new(backend);
+        state.select_job(id);
+        let mut note = json!({"actions":[{"task":"A","owner":"Lan","deadline":"20/12","done":true}]});
+        tr.save_note(&note, "A").unwrap();
+        tr.save_diagram(&json!({"title":"Test"})).unwrap();
+        assert!(state.poll_documents());
+        assert_eq!(state.diagram_base.as_ref().unwrap()["title"], "Test");
+        state.diagram_editing_node = Some(("id".into(), "Label".into()));
+        state.diagram_note_edit.text = "Draft".into();
+        tr.save_diagram(&json!({"title":"New"})).unwrap();
+        state.last_document_poll = None;
+        assert!(state.poll_documents());
+        state.finish_diagram_note_edit();
+        assert!(state.diagram_editing_node.is_some());
+        assert_eq!(state.diagram_note_edit.text, "Draft");
+        state.discard_diagram_draft();
+        assert_eq!(state.diagram_base.as_ref().unwrap()["title"], "New");
+        state.begin_note_edit();
+        state.note_actions_edit[0].text = "B".into();
+        note["actions"][0]["task"] = json!("C");
+        tr.save_note(&note, "C").unwrap();
+        state.last_document_poll = None;
+        assert!(state.poll_documents());
+        assert!(state.document_conflict);
+        state.save_note_edit();
+        assert!(state.note_editing);
+        assert_eq!(state.note_actions_edit[0].text, "B");
+        assert_eq!(tr.note().unwrap(), Some(note));
+        state.note_editing = false;
+        state.last_document_poll = None;
+        assert!(state.poll_documents());
+        state.begin_note_edit();
+        state.note_actions_edit[0].text = "D".into();
+        state.save_note_edit();
+        assert!(!state.note_editing);
+        let saved = tr.note().unwrap().unwrap();
+        assert_eq!(saved["actions"][0], json!({"task":"D","owner":"Lan","deadline":"20/12","done":true}));
+    }
 }

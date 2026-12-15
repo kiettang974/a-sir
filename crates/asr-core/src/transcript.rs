@@ -206,24 +206,36 @@ impl Transcript {
         unreachable!("candidates never run out")
     }
 
+    pub fn note_path(&self) -> PathBuf {
+        self.sidecar("_note", "json")
+    }
+
     /// The saved meeting-note draft, if there is one. Its shape belongs to the page.
     pub fn note(&self) -> Result<Option<Value>, String> {
-        match fs::read(self.sidecar("_note", "json")) {
+        match fs::read(self.note_path()) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map(Some)
                 .map_err(|e| format!("bản nháp bị hỏng: {e}")),
-            Err(_) => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("không đọc được biên bản: {e}")),
         }
     }
 
     /// Saves the working draft and the finished page beside the transcript and returns the
     /// page's path. These two are the app's own working files, so each save replaces the last.
     pub fn save_note(&self, draft: &Value, html: &str) -> Result<PathBuf, String> {
-        let page = self.sidecar("_note", "html");
-        save_atomic(&self.sidecar("_note", "json"), draft.to_string().as_bytes())
-            .map_err(|e| e.to_string())?;
-        save_atomic(&page, html.as_bytes()).map_err(|e| e.to_string())?;
-        Ok(page)
+        self.save_note_checked(draft, html, self.note()?.as_ref())
+    }
+
+    pub fn save_note_checked(
+        &self,
+        draft: &Value,
+        html: &str,
+        expected: Option<&Value>,
+    ) -> Result<PathBuf, String> {
+        let path = self.note_path();
+        save_document(&path, draft, expected, Some(html))?;
+        Ok(path.with_extension("html"))
     }
 
     /// Path of the latest saved process diagram for this recording.
@@ -246,11 +258,86 @@ impl Transcript {
     /// Atomically saves the latest process diagram beside the transcript so a failed write
     /// never corrupts the previously saved diagram.
     pub fn save_diagram(&self, diagram: &Value) -> Result<PathBuf, String> {
+        self.save_diagram_checked(diagram, self.diagram()?.as_ref())
+    }
+
+    pub fn save_diagram_checked(
+        &self,
+        diagram: &Value,
+        expected: Option<&Value>,
+    ) -> Result<PathBuf, String> {
         let path = self.diagram_path();
-        let bytes = serde_json::to_vec_pretty(diagram).map_err(|e| e.to_string())?;
-        save_atomic(&path, &bytes).map_err(|e| format!("không lưu được sơ đồ: {e}"))?;
+        save_document(&path, diagram, expected, None)?;
         Ok(path)
     }
+}
+
+// Same lock, snapshot schema and commit order as tools/asr-studio-mcp/revisions.py.
+fn save_document(
+    path: &Path,
+    value: &Value,
+    expected: Option<&Value>,
+    html: Option<&str>,
+) -> Result<(), String> {
+    use std::io::ErrorKind;
+    let history = path
+        .with_file_name(".asr-history")
+        .join(path.file_name().unwrap());
+    fs::create_dir_all(&history).map_err(|e| e.to_string())?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(history.join("lock"))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock()
+        .map_err(|_| "Tệp đang được lưu ở nơi khác. Hãy thử lại.")?;
+    let read = |p: &Path| match fs::read_to_string(p) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    };
+    let old = read(path)?
+        .map(|s| serde_json::from_str::<Value>(&s))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    if old.as_ref() != expected {
+        return Err("Nội dung đã thay đổi ở nơi khác. Hãy sao chép phần đang sửa rồi mở lại bản mới trước khi lưu.".into());
+    }
+    let page = path.with_extension("html");
+    let prior = if html.is_some() { read(&page)? } else { None };
+    if old.as_ref() == Some(value) && prior.as_deref() == html {
+        return Ok(());
+    }
+    if let Some(data) = old {
+        let mut version = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        while history.join(format!("{version}.snapshot")).exists() {
+            version += 1;
+        }
+        let snapshot = serde_json::json!({"data":data,"html":prior});
+        save_atomic(
+            &history.join(format!("{version}.snapshot")),
+            snapshot.to_string().as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(content) = html {
+        save_atomic(&page, content.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = save_atomic(path, value.to_string().as_bytes()) {
+        if html.is_some() {
+            let rollback = match prior {
+                Some(content) => save_atomic(&page, content.as_bytes()),
+                None => fs::remove_file(&page),
+            };
+            rollback.map_err(|err| format!("{e}. Không thể khôi phục HTML: {err}"))?;
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 fn suffixed_path(txt: &Path, suffix: &str) -> PathBuf {
@@ -335,6 +422,32 @@ mod tests {
             fs::read_to_string(&second).unwrap(),
             "[00:00:00 --> 00:00:01] tài liệu\n"
         );
+    }
+
+    #[test]
+    fn document_versions_reject_stale_edits_and_keep_previous_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = transcript(dir.path(), "");
+        let first = json!({"rows":[]});
+        let second = json!({"rows":[{"title":"B"}]});
+        let page = t.save_note_checked(&first, "A", None).unwrap();
+        t.save_note_checked(&second, "B", Some(&first)).unwrap();
+        assert!(t.save_note_checked(&first, "C", Some(&first)).is_err());
+        assert_eq!(fs::read_to_string(page).unwrap(), "B");
+        let history = dir.path().join(".asr-history/họp_note.json");
+        let backup = fs::read_dir(&history)
+            .unwrap()
+            .flatten()
+            .find(|e| e.path().extension().is_some())
+            .unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(backup.path()).unwrap()).unwrap();
+        assert_eq!(saved, json!({"data":first,"html":"A"}));
+        let lock = fs::File::open(history.join("lock")).unwrap();
+        lock.lock().unwrap();
+        assert!(t.save_note_checked(&first, "C", Some(&second)).is_err());
+        t.save_diagram_checked(&first, None).unwrap();
+        assert!(t.save_diagram_checked(&second, None).is_err());
+        assert_eq!(t.diagram().unwrap(), Some(first));
     }
 
     #[test]

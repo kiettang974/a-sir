@@ -167,11 +167,14 @@ fn main() {
     spec.poll = Some(|s, _t, tx| {
         // Keep audio player playhead & animated 5-stage process loader running smoothly (~20fps).
         let chat_busy = views::pump_chat_actions(s);
+        let changed = s.poll_documents();
         let active = s.audio_player.as_ref().is_some_and(|p| p.is_playing()) || s.working_msg.is_some() || chat_busy;
         if active {
             tx.wake_after(std::time::Duration::from_millis(50));
+        } else if s.selected_job.is_some() || s.view == state::MainView::Tasks {
+            tx.wake_after(std::time::Duration::from_secs(2));
         }
-        active
+        active || changed
     });
     let app = App::new(spec).on_key_capture(handle_global_key);
 

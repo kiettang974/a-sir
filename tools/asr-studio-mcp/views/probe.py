@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as directory:
         request(None,"notifications/initialized")
         tools = request(2,"tools/list")["tools"]
         views = {t["name"]:t["_meta"]["ui"]["resourceUri"] for t in tools if "ui" in t.get("_meta",{})}
-        assert len(tools)==15 and set(views)=={"get_diagram","get_meeting_note","list_action_items"}
+        assert set(views)=={"get_diagram","get_meeting_note","list_action_items"}
         assert len(set(views.values()))==1
         resource = request(3,"resources/read",uri=views["get_diagram"])["contents"][0]
         assert resource["mimeType"]=="text/html;profile=mcp-app"
@@ -58,6 +58,35 @@ with tempfile.TemporaryDirectory() as directory:
         roles = request(8,"tools/call",name="get_diagram",arguments={"recording_id":"demo","variant":"roles"})
         svg = roles["_meta"]["diagramSvg"]
         assert all(part in svg for part in ("A &amp; B","Bắt đầu","Chuyển","<polygon"))
+        def call(name, **args):
+            return request(9, "tools/call", name=name, arguments=dict(recording_id="demo", **args))
+
+        before = results["get_meeting_note"]["structuredContent"]
+        args = dict(action_index=0, expected_revision=before["revision"], done=True)
+        changed = call("update_action", **args)["structuredContent"]
+        assert changed["action"]["done"] and changed["action"]["owner"] == "Lan"
+        page = (root / "demo_note.html").read_text()
+        assert "Lan" in page and "20/12" in page and "&lt;img" in page and "<img" not in page
+        assert call("update_action", **args)["isError"]
+        assert call("save_meeting_note", discussion=[], agreed_items=[])["isError"]
+        versions = call("document_history", kind="note")["structuredContent"]
+        assert len(versions["versions"]) == 1
+        restore = dict(kind="note", version=versions["versions"][0])
+        assert call("restore_document", **restore, expected_revision=before["revision"])["isError"]
+        call("restore_document", **restore, expected_revision=versions["revision"])
+        restored = call("get_meeting_note")["structuredContent"]
+        assert restored["actions"] == before["actions"]
+        assert len(call("document_history", kind="note")["structuredContent"]["versions"]) == 2
+        assert call("restore_document", kind="note", version="../", expected_revision=restored["revision"])["isError"]
+        original = results["get_diagram"]["structuredContent"]
+        diagram = dict(title="Test",summary="Demo",nodes=[{"id":"z","text":"Start"}],edges=[])
+        # save_diagram uses the raw transcript to compute its fingerprint.
+        (root / "demo.txt").write_text("Demo")
+        saved = call("save_diagram", expected_revision=original["revision"], **diagram)["structuredContent"]
+        assert call("save_diagram", expected_revision=original["revision"], **diagram)["isError"]
+        versions = call("document_history", kind="diagram")["structuredContent"]
+        call("restore_document", kind="diagram", version=versions["versions"][0], expected_revision=saved["revision"])
+        assert call("get_diagram")["structuredContent"]["title"] == original["title"]
         print(json.dumps({"html":resource["text"],"results":results}))
     finally:
         p.terminate()

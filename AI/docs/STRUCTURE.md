@@ -41,6 +41,11 @@ Vị trí file trên máy (đặt trong `app/src/main.rs` `main`):
 - `Paths.output` = `~/Documents/ASR Studio`: `.txt`, `.srt`, `_fixed.txt`, `_note.json`, `_note.html`.
 - Model: `~/Library/Application Support/asr-studio/models` (`ggml-large-v3-turbo.bin`, `ggml-large-v3.bin`, `ggml-phowhisper-medium-q5_0.bin`, `qwen3-asr-1.7b/`, `ggml-silero-v5.1.2.bin`).
 
+### Máy chủ MCP tùy chọn
+
+- [tools/asr-studio-mcp](../../tools/asr-studio-mcp/README.md) chạy riêng với ứng dụng desktop. `server.py` đăng ký công cụ và tài nguyên MCP Apps, `goodnotes_pdf.py` dựng SVG và PDF.
+- `views/app.js` và `views/style.css` hiển thị biên bản, công việc và sơ đồ. `views/build.mjs` đóng gói giao diện. `views/probe.py` kiểm tra stdio và `views/test.mjs` kiểm tra tương tác bằng dữ liệu giả.
+
 ## 2. Từng file
 
 ### crates/asr-core/src

@@ -1,5 +1,10 @@
 # Lịch sử cập nhật A-Sir
 
+## v1.1.0 (2026-12-15)
+
+- Khi cài thêm máy chủ ASR Studio MCP, bạn có thể xem biên bản, mở trích dẫn và lọc công việc ngay trong ứng dụng trò chuyện hỗ trợ MCP Apps.
+- Phóng to và di chuyển sơ đồ, kể cả quy trình phân theo vai trò. Ứng dụng trò chuyện chưa hỗ trợ giao diện tương tác vẫn nhận được kết quả dạng văn bản.
+
 ## v1.0.3 (2026-12-11)
 
 - Tải ứng dụng macOS dưới dạng DMG có shortcut Applications; tải ứng dụng Windows trực tiếp dưới dạng EXE.

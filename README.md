@@ -47,3 +47,7 @@ Bộ cài nằm trong `target/release/bundle/`. Chạy thử khi đang phát tri
 | Bản chép lời và biên bản | `~/Documents/ASR Studio/` | `%USERPROFILE%\Documents\ASR Studio\` |
 
 Gỡ app không xóa các thư mục này. Muốn dọn sạch, hãy xóa chúng bằng tay.
+
+## Xem biên bản trong ứng dụng trò chuyện
+
+[Cài ASR Studio MCP](tools/asr-studio-mcp/README.md) để tra cứu bản ghi, xem biên bản, lọc công việc và đọc sơ đồ. Máy chủ này được cài riêng.

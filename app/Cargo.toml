@@ -1,6 +1,6 @@
 [package]
 name = "asr-studio"
-version = "1.0.3-rune"
+version = "1.1.0-rune"
 edition = "2024"
 
 [dependencies]

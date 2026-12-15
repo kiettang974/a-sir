@@ -1,0 +1,11 @@
+[project]
+name = "asr-studio-mcp"
+version = "0.1.0"
+description = "Local MCP server for querying and searching ASR Studio recordings, transcripts, meeting notes, and diagrams."
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.3.0",
+]
+
+[project.scripts]
+asr-studio-mcp = "server:main"

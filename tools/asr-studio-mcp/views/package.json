@@ -1,0 +1,13 @@
+{
+  "name": "asr-studio-views",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "esbuild": "0.25.12",
+    "playwright": "1.56.1"
+  }
+}
